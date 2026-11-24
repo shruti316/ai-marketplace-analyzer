@@ -137,7 +137,20 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
       return;
     }
 
-    // 4. Sonata Brand Store Detection
+    // 4. AJIO Detection
+    if (trimmed.includes('ajio.com')) {
+      const ajioMatch = inputUrl.match(/\/p\/([a-zA-Z0-9_-]+)/i);
+      setDetectedPlatform({
+        name: 'AJIO (Reliance Retail)',
+        id: 'ajio',
+        iconColor: '#2C4152',
+        detectedId: ajioMatch ? ajioMatch[1] : undefined,
+        idType: 'Style Code',
+      });
+      return;
+    }
+
+    // 5. Sonata Brand Store Detection
     if (trimmed.includes('sonatawatches.in')) {
       const sonataMatch = inputUrl.match(/(?:[-_/])([a-z0-9]{8,15})\.html/i) || inputUrl.match(/([a-z0-9]{8,15})$/i);
       setDetectedPlatform({
@@ -227,6 +240,9 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
     try {
       const text = await navigator.clipboard.readText();
       analyzeUrl(text);
+      if (text && (text.startsWith('http://') || text.startsWith('https://'))) {
+        handleExtractPreview(text);
+      }
     } catch {
       // Clipboard read permission declined
     }
@@ -260,8 +276,8 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
   };
 
   // Step 1: Extract Listing Details for Editable Preview
-  const handleExtractPreview = async () => {
-    const trimmed = url.trim();
+  const handleExtractPreview = async (overrideUrl?: string) => {
+    const trimmed = (overrideUrl || url).trim();
     if (!trimmed) {
       setValidationError('Please paste or type a valid marketplace product URL.');
       return;
@@ -431,7 +447,7 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
         {!preview && url.trim().length > 10 && (
           <button
             type="button"
-            onClick={handleExtractPreview}
+            onClick={() => handleExtractPreview()}
             disabled={isExtractingPreview || isAnalyzing}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[var(--accent)] bg-[var(--heather)]/40 hover:bg-[var(--heather)]/70 border border-[var(--line)] transition-all cursor-pointer"
           >
@@ -706,7 +722,7 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
               variant="secondary"
               size="md"
               disabled={!url.trim() || isExtractingPreview || isAnalyzing}
-              onClick={handleExtractPreview}
+              onClick={() => handleExtractPreview()}
               isLoading={isExtractingPreview}
               rightIcon={<Edit3 className="w-3.5 h-3.5 text-[var(--accent)]" />}
               className="w-full sm:w-auto"

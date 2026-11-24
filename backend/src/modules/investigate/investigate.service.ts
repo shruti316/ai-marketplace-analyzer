@@ -77,6 +77,7 @@ export class InvestigateService {
     const isAmazon = hostname === 'amazon.in' || hostname === 'www.amazon.in' || /^([a-z0-9-]+\.)*amazon\.in$/.test(hostname);
     const isFlipkart = hostname === 'flipkart.com' || hostname === 'www.flipkart.com' || /^([a-z0-9-]+\.)*flipkart\.com$/.test(hostname);
     const isMyntra = hostname === 'myntra.com' || hostname === 'www.myntra.com' || /^([a-z0-9-]+\.)*myntra\.com$/.test(hostname);
+    const isAjio = hostname === 'ajio.com' || hostname === 'www.ajio.com' || /^([a-z0-9-]+\.)*ajio\.com$/.test(hostname);
     const isNykaa = hostname.includes('nykaa.com') || hostname.includes('nykaa.in');
     const isDecathlon = hostname === 'decathlon.in' || hostname.endsWith('.decathlon.in');
     const isCroma = hostname === 'croma.com' || hostname.endsWith('.croma.com');
@@ -84,8 +85,8 @@ export class InvestigateService {
     const isSonata = hostname === 'sonatawatches.in' || hostname.endsWith('.sonatawatches.in');
 
     const isLookAlike =
-      (hostname.includes('amazon') || hostname.includes('flipkart') || hostname.includes('myntra') || hostname.includes('amaz0n')) &&
-      !isAmazon && !isFlipkart && !isMyntra;
+      (hostname.includes('amazon') || hostname.includes('flipkart') || hostname.includes('myntra') || hostname.includes('amaz0n') || hostname.includes('aj1o')) &&
+      !isAmazon && !isFlipkart && !isMyntra && !isAjio;
 
     if (isLookAlike) {
       return {
@@ -125,6 +126,13 @@ export class InvestigateService {
       const styleMatch = parsedUrl.pathname.match(/\/([0-9]{5,10})(?:\/buy)?/);
       if (styleMatch) {
         extractedIdentifier = styleMatch[1];
+      }
+    } else if (isAjio) {
+      platformId = 'PLATFORM_AJIO';
+      platformName = 'AJIO (Reliance Retail Limited)';
+      const ajioMatch = parsedUrl.pathname.match(/\/p\/([a-zA-Z0-9_-]+)/i);
+      if (ajioMatch) {
+        extractedIdentifier = ajioMatch[1];
       }
     } else if (isDecathlon) {
       platformId = 'PLATFORM_DECATHLON';
@@ -257,8 +265,13 @@ export class InvestigateService {
         extracted_identifier: extractedIdentifier || matchedListing.marketplace_product_id,
         canonical_product_id: matchedListing.canonical_product_id,
         suggested_title: liveTitle,
+        suggested_brand: matchedListing.brand_id ? matchedListing.brand_id.replace(/^BRAND_\d+_/, '').replace(/_/g, ' ') : undefined,
+        suggested_category: matchedListing.category,
         suggested_price: livePrice,
         suggested_mrp: liveMrp,
+        suggested_rating: extracted?.claimed_star_rating || null,
+        suggested_review_count: extracted?.ratings_count || null,
+        reviews: extracted?.reviews || [],
         discount_percentage: livePrice && liveMrp && liveMrp > livePrice ? Math.round(((liveMrp - livePrice) / liveMrp) * 100) : null,
         product: {
           canonical_product_id: matchedListing.canonical_product_id,
@@ -308,6 +321,9 @@ export class InvestigateService {
       suggested_category: extracted.category,
       suggested_price: extracted.observed_price || null,
       suggested_mrp: extracted.mrp || null,
+      suggested_rating: extracted.claimed_star_rating || null,
+      suggested_review_count: extracted.ratings_count || null,
+      reviews: extracted.reviews || [],
       discount_percentage: extracted.discount_percent || null,
       effective_offer_price: extracted.effective_offer_price || null,
       reference_market_price: extracted.reference_market_price || null,
@@ -335,6 +351,9 @@ export class InvestigateService {
       cleanSlug = match ? match[1] : '';
     } else if (platformId === 'PLATFORM_MYNTRA') {
       const match = path.match(/\/([^\/]+)\/\d+/i);
+      cleanSlug = match ? match[1] : '';
+    } else if (platformId === 'PLATFORM_AJIO') {
+      const match = path.match(/\/([^\/]+)\/p\//i);
       cleanSlug = match ? match[1] : '';
     } else if (platformId === 'PLATFORM_DECATHLON') {
       const match = path.match(/\/p\/\d+\/([^\/\?]+)/i) || path.match(/\/([^\/]+)\/p\//i);

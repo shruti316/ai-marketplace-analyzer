@@ -8,6 +8,7 @@ import { DecathlonAdapter } from './decathlon_adapter';
 import { CromaAdapter } from './croma_adapter';
 import { AdidasAdapter } from './adidas_adapter';
 import { SonataWatchAdapter } from './sonata_adapter';
+import { AjioAdapter } from './ajio_adapter';
 import { GenericEcomAdapter } from './generic_adapter';
 
 export * from './adapter_interface';
@@ -19,6 +20,7 @@ export * from './decathlon_adapter';
 export * from './croma_adapter';
 export * from './adidas_adapter';
 export * from './sonata_adapter';
+export * from './ajio_adapter';
 export * from './generic_adapter';
 
 export class MarketplaceAdapterRegistry {
@@ -29,6 +31,7 @@ export class MarketplaceAdapterRegistry {
       new AmazonIndiaAdapter(),
       new FlipkartAdapter(),
       new MyntraAdapter(),
+      new AjioAdapter(),
       new NykaaAdapter(),
       new DecathlonAdapter(),
       new CromaAdapter(),

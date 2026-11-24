@@ -77,12 +77,16 @@ export const InvestigationWorkspacePage: React.FC = () => {
       setDetectedPlatform('Flipkart');
     } else if (trimmed.includes('myntra.com')) {
       setDetectedPlatform('Myntra');
+    } else if (trimmed.includes('ajio.com')) {
+      setDetectedPlatform('AJIO');
     } else if (trimmed.includes('decathlon.in')) {
       setDetectedPlatform('Decathlon India');
     } else if (trimmed.includes('croma.com')) {
       setDetectedPlatform('Croma');
     } else if (trimmed.includes('adidas.co.in') || trimmed.includes('adidas.com')) {
       setDetectedPlatform('Adidas India');
+    } else if (trimmed.includes('sonatawatches.in')) {
+      setDetectedPlatform('Sonata Watches');
     } else if (trimmed.includes('nykaa.com') || trimmed.includes('nykaa.in') || trimmed.includes('nykaafashion')) {
       setDetectedPlatform('Nykaa');
     } else if (trimmed.includes('nike.com') || trimmed.includes('nike.in')) {
@@ -91,8 +95,6 @@ export const InvestigationWorkspacePage: React.FC = () => {
       setDetectedPlatform('Plum Goodness');
     } else if (trimmed.includes('tatacliq.com')) {
       setDetectedPlatform('Tata CLiQ');
-    } else if (trimmed.includes('ajio.com')) {
-      setDetectedPlatform('AJIO');
     } else if (trimmed.includes('purplle.com')) {
       setDetectedPlatform('Purplle');
     } else if (trimmed.includes('sugarcosmetics.com')) {
@@ -141,7 +143,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
         ? res.product?.title || ''
         : (res as any).suggested_title || '';
 
-      // Clean up title if it defaulted to a raw marketplace domain name, tracking ref, or bare numeric ID
+      // Clean up title if it defaulted to a raw marketplace domain name, tracking ref, bot block title, or bare numeric ID
       const lowerT = extractedTitle.toLowerCase().trim();
       if (
         !extractedTitle ||
@@ -149,7 +151,12 @@ export const InvestigationWorkspacePage: React.FC = () => {
         lowerT === 'amazon' ||
         lowerT.includes('flipkart.com') ||
         lowerT === 'flipkart' ||
+        lowerT.includes('buy products online at best price in india') ||
+        lowerT.includes('online shopping india') ||
+        lowerT.includes('page not found') ||
+        lowerT.includes('something went wrong') ||
         lowerT.includes('decathlon') ||
+        lowerT.includes('ajio') ||
         lowerT.startsWith('ref=') ||
         lowerT.startsWith('asc_df') ||
         /^\d+$/.test(extractedTitle.trim())
@@ -167,6 +174,9 @@ export const InvestigationWorkspacePage: React.FC = () => {
           } else if (trimmed.includes('flipkart')) {
             const m = path.match(/\/([^\/]+)\/p\//i);
             if (m) slug = m[1];
+          } else if (trimmed.includes('ajio.com')) {
+            const m = path.match(/\/p\/([^\/\?]+)/i);
+            if (m) slug = m[1].replace(/_\w+$/, '');
           }
           if (!slug) {
             const parts = path
@@ -211,6 +221,8 @@ export const InvestigationWorkspacePage: React.FC = () => {
         if (lowerUrl.includes('decathlon')) inferredBrand = 'Decathlon';
         else if (lowerUrl.includes('croma')) inferredBrand = 'Croma';
         else if (lowerUrl.includes('adidas')) inferredBrand = 'Adidas';
+        else if (lowerUrl.includes('ajio')) inferredBrand = 'AJIO';
+        else if (lowerUrl.includes('sonata')) inferredBrand = 'Sonata';
         else if (lowerUrl.includes('nykaa')) inferredBrand = 'Nykaa';
         else if (lowerUrl.includes('layasa')) inferredBrand = 'Layasa';
         else if (extractedTitle && !/^\d+$/.test(extractedTitle.split(' ')[0])) {
@@ -512,7 +524,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
               <span>1. Product Listing URL</span>
             </span>
             <span className="text-[11px] font-mono text-[var(--text-3)]">
-              Supported: Amazon · Flipkart · Myntra · Decathlon · Croma · Adidas & Webstores
+              Supported: Amazon · Flipkart · Myntra · AJIO · Decathlon · Croma · Adidas · Sonata & Webstores
             </span>
           </label>
 
@@ -524,8 +536,15 @@ export const InvestigationWorkspacePage: React.FC = () => {
               type="url"
               value={url}
               onChange={(e) => handleUrlChange(e.target.value)}
+              onPaste={(e) => {
+                const pasted = e.clipboardData.getData('text');
+                if (pasted && (pasted.startsWith('http://') || pasted.startsWith('https://'))) {
+                  handleUrlChange(pasted);
+                  setTimeout(() => handleAutoFill(pasted), 80);
+                }
+              }}
               disabled={isAnalyzing || isAutoFilling}
-              placeholder="Paste marketplace product link (e.g. Amazon, Flipkart, Myntra, Decathlon, Croma, Adidas, or webstore link)"
+              placeholder="Paste marketplace product link (e.g. Amazon, Flipkart, Myntra, AJIO, Decathlon, Croma, Adidas, Sonata)"
               className="w-full pl-11 pr-28 py-3.5 rounded-xl border border-[var(--line)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 outline-none text-xs sm:text-sm text-[var(--ink)] placeholder:text-[var(--text-3)] transition-all bg-[var(--canvas)]/50"
             />
             <button

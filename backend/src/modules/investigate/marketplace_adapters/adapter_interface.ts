@@ -76,6 +76,16 @@ export interface ExtractedProductData {
   seller_name: string | null;
   seller_rating?: number | null;
   fulfillment_type: string | null;
+  claimed_star_rating?: number | null;
+  ratings_count?: number | null;
+  reviews?: Array<{
+    review_text: string;
+    rating?: number;
+    reviewer_name?: string;
+    date?: string;
+    source_marketplace?: string;
+    source_url?: string;
+  }>;
   main_image_url?: string;
   gallery_images: string[];
   specs: Record<string, string>;

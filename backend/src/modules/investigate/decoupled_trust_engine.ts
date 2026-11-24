@@ -627,7 +627,16 @@ export class DecoupledTrustEngine {
     // Evidence coverage calculation
     const coveragePercent = Math.round((assessedDimensions.length / 4.0) * 100);
     const isManualPrice = input?.priceVerificationStatus === 'MANUALLY_ENTERED';
-    const isSparseEvidence = assessedDimensions.length <= 2 || coveragePercent < 75 || product_quality.score === null || isManualPrice;
+
+    // Sparse Evidence Guard: activates when empirical evidence is genuinely sparse:
+    // 1. Assessed dimensions <= 2 (coverage < 75%)
+    // 2. OR price is manually entered AND reviews are unassessed/quarantined (product_quality.score === null)
+    // 3. OR price is manually entered AND seller reliability is unassessed (seller_reliability.score === null)
+    const isSparseEvidence =
+      assessedDimensions.length <= 2 ||
+      coveragePercent < 75 ||
+      (isManualPrice && product_quality.score === null) ||
+      (isManualPrice && seller_reliability.score === null);
 
     let avgConfidence = assessedDimensions.length > 0
       ? (
@@ -640,6 +649,8 @@ export class DecoupledTrustEngine {
 
     if (isSparseEvidence) {
       avgConfidence = Math.min(0.52, avgConfidence);
+    } else if (product_quality.score === null) {
+      avgConfidence = Math.min(0.72, avgConfidence);
     }
 
     // -------------------------------------------------------------------------
@@ -916,6 +927,10 @@ export class DecoupledTrustEngine {
         rationale = isManualPrice
           ? `Assessment is based on sparse evidence (${coveragePercent}% coverage) with self-reported pricing. Empirical product quality is unassessed. Trust score capped at ${finalScore}/100. Proceed with caution.`
           : `Assessment is based on partial evidence (${coveragePercent}% coverage). While platform parameters are healthy, empirical product quality is unassessed. Proceed with caution.`;
+      } else if (product_quality.score === null) {
+        // Zero-Penalty Invariant: 3 dimensions verified (75% coverage), but reviews unassessed
+        recommendation = 'PROCEED_WITH_CAUTION';
+        rationale = `Assessment is based on verified platform, seller governance, and pricing corridor evidence (75% coverage). Customer reviews and empirical product quality are unassessed. Proceed with caution.`;
       } else {
         recommendation = 'PROCEED_CONFIDENTLY';
         rationale = 'All evaluated dimensions indicate healthy parameters, verified seller governance, and genuine market pricing.';

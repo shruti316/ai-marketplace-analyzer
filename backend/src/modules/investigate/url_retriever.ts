@@ -20,12 +20,23 @@ export function isJunkBotBlockTitle(t?: string | null): boolean {
     clean === 'flipkart' ||
     clean === 'myntra.com' ||
     clean === 'myntra' ||
+    clean === 'ajio' ||
+    clean === 'ajio.com' ||
     clean === 'decathlon.in' ||
+    clean === 'decathlon' ||
     clean === 'croma.com' ||
     clean === 'croma' ||
     clean === 'adidas' ||
     clean === 'adidas india' ||
     clean === 'robot check' ||
+    clean.includes('buy products online at best price') ||
+    clean.includes('all categories | flipkart') ||
+    clean.includes('online shopping india | buy mobiles') ||
+    clean.includes('online shopping site for mobile') ||
+    clean.includes('page not found') ||
+    clean.includes('404 not found') ||
+    clean.includes('something went wrong') ||
+    clean.includes('an error occurred') ||
     clean.includes('captcha') ||
     clean.includes('access denied') ||
     clean.includes('service unavailable') ||
@@ -446,6 +457,9 @@ export class UrlRetrieverService {
             conflicting_sources: conflictingSources,
             note: validatedPrice.explanation || '',
           },
+          claimed_star_rating: jsonLdData.rating || embeddedStateData.rating || null,
+          ratings_count: jsonLdData.ratings_count || embeddedStateData.ratings_count || null,
+          reviews: jsonLdData.reviews || embeddedStateData.reviews || [],
           main_image_url: resolvedImage,
           extraction_provenance: (priceExtractionSource === 'JSON_LD' || priceExtractionSource === 'EMBEDDED_STATE')
             ? 'LIVE_STRUCTURED_PAGE'
@@ -501,6 +515,9 @@ export class UrlRetrieverService {
           : finalPrice ? 'Unverified price from URL' : 'Automated access restricted or price not found on page. Manual entry available.',
       },
       retrieval_status: finalPrice !== null ? 'CONFIRMED' : 'PRICE_UNAVAILABLE',
+      claimed_star_rating: null,
+      ratings_count: null,
+      reviews: [],
     };
   }
 
@@ -517,6 +534,9 @@ export class UrlRetrieverService {
     image?: string;
     currency?: string;
     availability?: string;
+    rating?: number;
+    ratings_count?: number;
+    reviews?: Array<{ review_text: string; rating?: number; reviewer_name?: string; date?: string }>;
   } {
     const res: {
       title?: string;
@@ -527,6 +547,9 @@ export class UrlRetrieverService {
       image?: string;
       currency?: string;
       availability?: string;
+      rating?: number;
+      ratings_count?: number;
+      reviews?: Array<{ review_text: string; rating?: number; reviewer_name?: string; date?: string }>;
     } = {};
 
     const scriptRegex = /<script\s+[^>]*?type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
@@ -617,6 +640,41 @@ export class UrlRetrieverService {
                 if (!isNaN(parsedMrp) && parsedMrp > 0) res.mrp = parsedMrp;
               }
             }
+
+            // Aggregate Rating (Rating value and review/rating count)
+            if (item.aggregateRating) {
+              const rVal = parseFloat(item.aggregateRating.ratingValue);
+              if (!isNaN(rVal) && rVal >= 1 && rVal <= 5) {
+                res.rating = Math.round(rVal * 10) / 10;
+              }
+              const countVal = parseInt(item.aggregateRating.ratingCount || item.aggregateRating.reviewCount, 10);
+              if (!isNaN(countVal) && countVal > 0) {
+                res.ratings_count = countVal;
+              }
+            }
+
+            // Customer Reviews Array
+            if (item.review) {
+              const reviewList = Array.isArray(item.review) ? item.review : [item.review];
+              const extractedReviews: Array<{ review_text: string; rating?: number; reviewer_name?: string; date?: string }> = [];
+              for (const rev of reviewList) {
+                if (!rev || typeof rev !== 'object') continue;
+                const text = rev.reviewBody || rev.description || rev.name;
+                if (typeof text === 'string' && text.trim().length > 5) {
+                  const revRating = parseFloat(rev.reviewRating?.ratingValue);
+                  const author = typeof rev.author === 'string' ? rev.author : rev.author?.name;
+                  extractedReviews.push({
+                    review_text: text.trim(),
+                    rating: !isNaN(revRating) ? revRating : undefined,
+                    reviewer_name: author ? String(author).trim() : undefined,
+                    date: rev.datePublished ? String(rev.datePublished) : undefined,
+                  });
+                }
+              }
+              if (extractedReviews.length > 0) {
+                res.reviews = extractedReviews;
+              }
+            }
           }
         }
       } catch {
@@ -638,6 +696,9 @@ export class UrlRetrieverService {
     price?: number;
     mrp?: number;
     image?: string;
+    rating?: number;
+    ratings_count?: number;
+    reviews?: Array<{ review_text: string; rating?: number; reviewer_name?: string; date?: string }>;
   } {
     const res: {
       title?: string;
@@ -646,6 +707,9 @@ export class UrlRetrieverService {
       price?: number;
       mrp?: number;
       image?: string;
+      rating?: number;
+      ratings_count?: number;
+      reviews?: Array<{ review_text: string; rating?: number; reviewer_name?: string; date?: string }>;
     } = {};
 
     // 1. Next.js Hydration Payload: <script id="__NEXT_DATA__" type="application/json">
@@ -699,6 +763,44 @@ export class UrlRetrieverService {
               const img = obj.imageUrl || obj.mainImage || obj.image || obj.primaryImage;
               if (typeof img === 'string' && img.startsWith('http')) res.image = img;
               else if (Array.isArray(img) && img[0] && typeof img[0] === 'string') res.image = img[0];
+            }
+
+            // Rating
+            if (!res.rating) {
+              const r = obj.rating ?? obj.ratingValue ?? obj.averageRating ?? obj.avgRating;
+              if (r !== undefined && !isNaN(Number(r)) && Number(r) >= 1 && Number(r) <= 5) {
+                res.rating = Math.round(Number(r) * 10) / 10;
+              }
+            }
+
+            // Ratings Count
+            if (!res.ratings_count) {
+              const rc = obj.ratingCount ?? obj.reviewCount ?? obj.totalReviews ?? obj.ratingsCount;
+              if (rc !== undefined && !isNaN(Number(rc)) && Number(rc) > 0) {
+                res.ratings_count = Number(rc);
+              }
+            }
+
+            // Reviews
+            if (!res.reviews && (Array.isArray(obj.reviews) || Array.isArray(obj.userReviews))) {
+              const rawRevList = Array.isArray(obj.reviews) ? obj.reviews : obj.userReviews;
+              const extractedRev: Array<{ review_text: string; rating?: number; reviewer_name?: string; date?: string }> = [];
+              for (const item of rawRevList) {
+                if (!item || typeof item !== 'object') continue;
+                const txt = item.reviewText || item.text || item.comment || item.reviewBody || item.description;
+                if (typeof txt === 'string' && txt.trim().length > 5) {
+                  const ratingVal = Number(item.rating || item.stars);
+                  extractedRev.push({
+                    review_text: txt.trim(),
+                    rating: !isNaN(ratingVal) ? ratingVal : undefined,
+                    reviewer_name: item.userName || item.author || item.reviewerName,
+                    date: item.date || item.createdAt,
+                  });
+                }
+              }
+              if (extractedRev.length > 0) {
+                res.reviews = extractedRev;
+              }
             }
 
             for (const key of Object.keys(obj)) {

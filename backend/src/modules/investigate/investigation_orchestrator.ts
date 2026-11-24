@@ -11,6 +11,7 @@ import { investigationRepository } from '../investigation_history/investigation_
 import { PipelineInvestigationInput } from './investigate.schemas';
 import { ExtractedProductData } from './marketplace_adapters';
 import { reviewNlpEngine, ReviewItem } from './review_nlp_engine';
+import { reviewRetrieverService, ReviewLifecycleStatus } from './review_retriever';
 import { decoupledTrustEngine, FiveDimensionTrustResult } from './decoupled_trust_engine';
 
 export interface StructuredAspectItem {
@@ -125,6 +126,12 @@ export interface ProductIntelligenceReport {
     published_review_count?: number | null;
     retrieved_review_count?: number;
     reviews_analyzed_count: number;
+    reviews_discovered?: number;
+    reviews_validated?: number;
+    reviews_eligible?: number;
+    reviews_quarantined?: number;
+    lifecycle_status?: ReviewLifecycleStatus;
+    retrieval_provenance?: string;
     sentiment_distribution?: {
       positive_percentage: number;
       neutral_percentage: number;
@@ -139,7 +146,7 @@ export interface ProductIntelligenceReport {
     provenance_status?: string;
     is_production_eligible?: boolean;
     provenance_note?: string;
-    status: 'EVALUATED' | 'NO_REVIEWS' | 'TEST_DATA_EXCLUDED' | 'UNVERIFIED_EXCLUDED';
+    status: 'EVALUATED' | 'NO_REVIEWS' | 'TEST_DATA_EXCLUDED' | 'UNVERIFIED_EXCLUDED' | 'NO_REVIEWS_FOUND' | 'BLOCKED' | 'PARTIAL';
   };
   section_6_visual_packaging: {
     evaluation_state: 'NOT_PROVIDED' | 'NOT_EVALUATED' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
@@ -283,6 +290,8 @@ export class InvestigationOrchestrator {
       : (typeof input.mrp_inr === 'number' && input.mrp_inr > 0 ? input.mrp_inr : null);
     const discountPercent = price && mrp && mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
     const marketplace = extractedData.marketplace || 'Online Marketplace';
+
+    console.log(`[InvestigationOrchestrator][${investigationId}] STEP 1 Intake: "${title}" | Brand: ${brand} | Platform: ${marketplace} | Price: ₹${price} (MRP: ₹${mrp}) | Status: ${extractedData.price_verification_status}`);
 
     // ----------------------------------------------------
     // STEP 2: Website Trust Assessment (Engine A.1)
@@ -528,54 +537,36 @@ export class InvestigationOrchestrator {
     }
 
     // ----------------------------------------------------
-    // STEP 5: Multimodal Inference & ABSA Sentiment via Python
+    // STEP 5: Review Retrieval, Provenance & NLP Engine
     // ----------------------------------------------------
-    let inferReviewItems: ReviewItem[] = [];
-    if (Array.isArray(input.reviews) && input.reviews.length > 0) {
-      inferReviewItems = (input.reviews as any[])
-        .map((r: any) => {
-          if (typeof r === 'string') {
-            return {
-              review_text: r.trim(),
-              source_type: 'MANUAL_USER_IMPORT' as const,
-              validation_status: 'UNVERIFIED' as const,
-            };
-          }
-          return {
-            review_text: (r.review_text || '').trim(),
-            rating: typeof r.rating === 'number' ? r.rating : undefined,
-            reviewer_name: r.reviewer_name,
-            date: r.date,
-            verified_purchase: r.verified_purchase,
-            source_type: r.source_type || 'MANUAL_USER_IMPORT',
-            source_marketplace: r.source_marketplace || marketplace,
-            source_url: r.source_url,
-            product_model: r.product_model,
-            retrieval_method: r.retrieval_method,
-            retrieval_timestamp: r.retrieval_timestamp,
-            validation_status: r.validation_status || 'UNVERIFIED',
-          };
-        })
-        .filter((item: ReviewItem) => item.review_text.length > 0);
-    } else if (typeof input.reviews === 'string' && (input.reviews as string).trim().length > 0) {
-      inferReviewItems = [{
-        review_text: (input.reviews as string).trim(),
-        source_type: 'MANUAL_USER_IMPORT',
-        validation_status: 'UNVERIFIED',
-      }];
-    }
-
-    const hasReviews = inferReviewItems.length > 0;
-    const inferReviews = inferReviewItems.map(i => i.review_text);
-
-    const nlpReport = reviewNlpEngine.analyzeReviews(inferReviewItems, {
+    console.log(`[InvestigationOrchestrator][${investigationId}] STEP 5: Retrieving customer reviews for "${title}" (${marketplace})`);
+    const reviewRetrieval = await reviewRetrieverService.retrieveAndValidateReviews({
+      url: input.url || undefined,
+      marketplace,
+      productTitle: title,
+      brand,
+      skuOrModel: (extractedData as any).sku_identifier || (extractedData as any).sku_or_asin || (input as any).sku || null,
+      canonicalProductId: (extractedData as any).canonical_product_id || null,
+      extractedData,
+      inputReviews: input.reviews,
       claimedStarRating: (input as any).rating ?? (extractedData as any).claimed_star_rating ?? null,
       ratingsCount: (input as any).ratings_count ?? (extractedData as any).ratings_count ?? null,
-      publishedReviewCount: (input as any).ratings_count ?? (extractedData as any).ratings_count ?? null,
-      retrievedReviewCount: inferReviewItems.length,
+    });
+
+    console.log(`[InvestigationOrchestrator][${investigationId}] Reviews: Discovered=${reviewRetrieval.reviews_discovered}, Retrieved=${reviewRetrieval.reviews_retrieved}, Eligible=${reviewRetrieval.reviews_eligible}, Quarantined=${reviewRetrieval.reviews_quarantined}`);
+
+    const eligibleReviewItems = reviewRetrieval.eligible_review_items;
+    const hasReviews = eligibleReviewItems.length > 0;
+    const inferReviews = eligibleReviewItems.map(i => i.review_text);
+
+    const nlpReport = reviewNlpEngine.analyzeReviews(eligibleReviewItems, {
+      claimedStarRating: reviewRetrieval.claimed_star_rating,
+      ratingsCount: reviewRetrieval.published_ratings_count,
+      publishedReviewCount: reviewRetrieval.published_ratings_count,
+      retrievedReviewCount: reviewRetrieval.reviews_retrieved,
       category,
       productTitle: title,
-      targetModel: (extractedData as any).sku_identifier || (input as any).sku || null,
+      targetModel: (extractedData as any).sku_identifier || (extractedData as any).sku_or_asin || (input as any).sku || null,
       targetMarketplace: marketplace,
     });
 
@@ -616,8 +607,8 @@ export class InvestigationOrchestrator {
       sellerName: sellerTrust.seller_name,
       sellerRating: sellerTrust.rating_summary.average_rating,
       fulfillmentType: sellerTrust.fulfillment_channel,
-      claimedStarRating: (input as any).rating ?? (extractedData as any).claimed_star_rating ?? null,
-      ratingsCount: (input as any).ratings_count ?? (extractedData as any).ratings_count ?? null,
+      claimedStarRating: reviewRetrieval.claimed_star_rating,
+      ratingsCount: reviewRetrieval.published_ratings_count,
       nlpReport,
       hasVisionProvided: visualFindings.evaluation_state === 'COMPLETED' && visualFindings.image_uploaded,
       hasOcrExtracted: visualFindings.packaging_ocr?.compliance_status === 'TEXT_EXTRACTED_SUCCESSFULLY',
@@ -634,6 +625,8 @@ export class InvestigationOrchestrator {
     } else {
       mlRiskTier = 'LOW';
     }
+
+    console.log(`[InvestigationOrchestrator][${investigationId}] STEP 6 Decoupled Trust Engine: Score=${mlTrustScore}/100 | Risk=${mlRiskTier} | Rec=${fiveDimensionResult.recommendation} | SparseGuard=${fiveDimensionResult.score_breakdown.sparse_evidence_applied} | NonMasking=${fiveDimensionResult.score_breakdown.non_masking_applied}`);
 
     const identifiedGaps = (inferResult?.identified_gaps || []).map((g: any) => ({
       title: g.title || 'Observational Gap',
@@ -662,12 +655,18 @@ export class InvestigationOrchestrator {
       positive_themes: hasReviews ? nlpReport.positive_themes : [],
       negative_themes: hasReviews ? nlpReport.negative_themes : [],
       complaints: hasReviews ? nlpReport.complaints : [],
-      published_review_count: nlpReport.published_review_count,
-      retrieved_review_count: nlpReport.retrieved_review_count,
+      published_review_count: reviewRetrieval.published_ratings_count,
+      retrieved_review_count: reviewRetrieval.reviews_retrieved,
       reviews_analyzed_count: hasReviews ? nlpReport.reviews_analyzed_count : 0,
+      reviews_discovered: reviewRetrieval.reviews_discovered,
+      reviews_validated: reviewRetrieval.reviews_validated,
+      reviews_eligible: reviewRetrieval.reviews_eligible,
+      reviews_quarantined: reviewRetrieval.reviews_quarantined,
+      lifecycle_status: reviewRetrieval.status,
+      retrieval_provenance: reviewRetrieval.retrieval_provenance,
       sentiment_distribution: nlpReport.sentiment_distribution,
       sample_reviews: hasReviews
-        ? inferReviews.map((r: any) => {
+        ? eligibleReviewItems.slice(0, 5).map((r: any) => {
             const text = typeof r === 'string' ? r : r.review_text || '';
             const sent = reviewNlpEngine.analyzeSentenceSentiment(text);
             const label = sent.score >= 0.15 ? 'POSITIVE' : (sent.score <= -0.15 ? 'CONCERN' : 'NEUTRAL');
@@ -681,8 +680,14 @@ export class InvestigationOrchestrator {
         : [],
       provenance_status: nlpReport.provenance_status,
       is_production_eligible: nlpReport.is_production_eligible,
-      provenance_note: nlpReport.provenance_note,
-      status: nlpReport.status === 'EVALUATED' ? 'EVALUATED' : (nlpReport.status === 'TEST_DATA_EXCLUDED' ? 'TEST_DATA_EXCLUDED' : (nlpReport.status === 'UNVERIFIED_EXCLUDED' ? 'UNVERIFIED_EXCLUDED' : 'NO_REVIEWS')),
+      provenance_note: reviewRetrieval.provenance_note || nlpReport.provenance_note,
+      status: nlpReport.status === 'EVALUATED'
+        ? 'EVALUATED'
+        : (nlpReport.status === 'TEST_DATA_EXCLUDED'
+        ? 'TEST_DATA_EXCLUDED'
+        : (nlpReport.status === 'UNVERIFIED_EXCLUDED'
+        ? 'UNVERIFIED_EXCLUDED'
+        : (reviewRetrieval.status === 'BLOCKED' ? 'BLOCKED' : (reviewRetrieval.status === 'PARTIAL' ? 'PARTIAL' : 'NO_REVIEWS')))),
     };
 
     // ----------------------------------------------------

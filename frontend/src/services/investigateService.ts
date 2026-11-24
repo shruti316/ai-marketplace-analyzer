@@ -221,7 +221,17 @@ export interface ProductIntelligenceReport {
     complaints: string[];
     published_review_count?: number | null;
     retrieved_review_count?: number;
+    reviews_retrieved?: number;
     reviews_analyzed_count: number;
+    reviews_discovered?: number;
+    reviews_validated?: number;
+    reviews_eligible?: number;
+    reviews_quarantined?: number;
+    lifecycle_status?: 'NOT_STARTED' | 'FETCHING_REVIEWS' | 'VALIDATING_REVIEWS' | 'ANALYZING' | 'COMPLETED' | 'PARTIAL' | 'NO_REVIEWS_FOUND' | 'BLOCKED' | 'QUARANTINED' | 'FAILED';
+    retrieval_provenance?: string;
+    provenance_status?: string;
+    is_production_eligible?: boolean;
+    provenance_note?: string;
     sentiment_distribution?: {
       positive_percentage: number;
       neutral_percentage: number;
@@ -233,7 +243,7 @@ export interface ProductIntelligenceReport {
       review_text: string;
       sentiment?: string;
     }>;
-    status: 'EVALUATED' | 'NO_REVIEWS';
+    status: 'EVALUATED' | 'NO_REVIEWS' | 'TEST_DATA_EXCLUDED' | 'UNVERIFIED_EXCLUDED' | 'NO_REVIEWS_FOUND' | 'BLOCKED' | 'PARTIAL';
   };
   section_6_visual_packaging: {
     evaluation_state: 'NOT_PROVIDED' | 'NOT_EVALUATED' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
