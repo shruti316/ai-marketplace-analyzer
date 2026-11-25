@@ -1,0 +1,43 @@
+{
+  "manifest_version": 3,
+  "name": "TrustSphere Marketplace Inspector",
+  "version": "1.0.0",
+  "description": "Extract real-time product listing intelligence and customer reviews for TrustSphere verification.",
+  "permissions": [
+    "activeTab",
+    "storage"
+  ],
+  "host_permissions": [
+    "*://*.amazon.in/*",
+    "*://*.flipkart.com/*",
+    "*://*.myntra.com/*",
+    "http://localhost:5000/*",
+    "http://127.0.0.1:5000/*",
+    "http://localhost:3000/*",
+    "http://127.0.0.1:3000/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Check with TrustSphere"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": false
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.amazon.in/*",
+        "*://*.flipkart.com/*",
+        "*://*.myntra.com/*"
+      ],
+      "js": [
+        "adapters/amazon.js",
+        "adapters/flipkart.js",
+        "adapters/myntra.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

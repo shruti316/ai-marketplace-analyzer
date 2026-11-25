@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>TrustSphere</title>
+  <style>
+    body {
+      width: 320px;
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background: #faf7f8;
+      color: #1f2937;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .shield-icon {
+      width: 18px;
+      height: 18px;
+      background: #10b981;
+      border-radius: 4px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-weight: bold;
+      font-size: 12px;
+    }
+    .title {
+      font-weight: 700;
+      font-size: 14px;
+      color: #111827;
+    }
+    .settings-link {
+      font-size: 11px;
+      color: #6b7280;
+      text-decoration: none;
+    }
+    .settings-link:hover {
+      text-decoration: underline;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+    .badge-detected {
+      background: #ecfdf5;
+      color: #065f46;
+      border: 1px solid #a7f3d0;
+    }
+    .badge-unsupported {
+      background: #fef2f2;
+      color: #991b1b;
+      border: 1px solid #fecaca;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #f0e6e9;
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 14px;
+      font-size: 12px;
+    }
+    .p-title {
+      font-weight: 600;
+      color: #111827;
+      margin-bottom: 6px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      line-height: 1.3;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      color: #4b5563;
+      font-size: 11px;
+    }
+    .meta-val {
+      font-weight: 600;
+      color: #111827;
+    }
+    .btn {
+      width: 100%;
+      background: #111827;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      box-sizing: border-box;
+    }
+    .btn:hover:not(:disabled) {
+      background: #1f2937;
+    }
+    .btn:disabled {
+      background: #9ca3af;
+      cursor: not-allowed;
+    }
+    .status-box {
+      margin-top: 10px;
+      font-size: 11px;
+      line-height: 1.4;
+      display: none;
+      padding: 8px;
+      border-radius: 6px;
+    }
+    .status-error {
+      display: block;
+      background: #fef2f2;
+      color: #991b1b;
+      border: 1px solid #fecaca;
+    }
+    .status-loading {
+      display: block;
+      background: #eff6ff;
+      color: #1e40af;
+      border: 1px solid #bfdbfe;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="title-row">
+      <div class="shield-icon">✓</div>
+      <div class="title">TrustSphere Inspector</div>
+    </div>
+    <a href="#" id="openOptions" class="settings-link">Settings</a>
+  </div>
+
+  <div id="marketBadge" class="badge badge-unsupported">Checking page...</div>
+
+  <div id="productPreview" class="card" style="display: none;">
+    <div id="previewTitle" class="p-title"></div>
+    <div class="meta-grid">
+      <div>Price: <span id="previewPrice" class="meta-val">-</span></div>
+      <div>MRP: <span id="previewMrp" class="meta-val">-</span></div>
+      <div>Reviews: <span id="previewReviews" class="meta-val">0</span></div>
+      <div>Images: <span id="previewImages" class="meta-val">0</span></div>
+    </div>
+  </div>
+
+  <button id="inspectBtn" class="btn" disabled>Check this product</button>
+
+  <div id="statusBox" class="status-box"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
