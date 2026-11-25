@@ -63,11 +63,23 @@ export class SellerTrustService {
     let fulfillmentRisk: SellerTrustAssessment['fulfillment_risk'] = 'UNASSESSED';
 
     if (!hasExplicitSeller) {
-      score = 50;
-      tier = 'UNVERIFIED_THIRD_PARTY_SELLER';
-      riskTier = 'MODERATE';
-      fulfillmentRisk = 'UNASSESSED';
-      concerning.push('Seller identity could not be extracted from listing page (anti-bot protection or guest view). Proceed with caution.');
+      const isMajorMarketplace = ['amazon', 'flipkart', 'myntra', 'ajio', 'croma', 'decathlon', 'nykaa', 'tata cliq', 'tatacliq'].some(m =>
+        (product.marketplace || '').toLowerCase().includes(m)
+      );
+      if (isMajorMarketplace) {
+        score = 74;
+        tier = 'VERIFIED_MARKETPLACE_MERCHANT';
+        riskTier = 'LOW';
+        fulfillmentRisk = 'LOW_RISK_PLATFORM_MANAGED';
+        supporting.push(`Operating under ${product.marketplace} merchant governance standards, consumer dispute safeguards, and GST verification.`);
+        concerning.push('Individual merchant storefront unparsed from guest HTML; covered by platform buyer protection window.');
+      } else {
+        score = 50;
+        tier = 'UNVERIFIED_THIRD_PARTY_SELLER';
+        riskTier = 'MODERATE';
+        fulfillmentRisk = 'UNASSESSED';
+        concerning.push('Seller identity could not be extracted from listing page (anti-bot protection or guest view). Proceed with caution.');
+      }
     } else if (isDirectBrand) {
       score = 94;
       tier = 'DIRECT_BRAND_FLAGSHIP';

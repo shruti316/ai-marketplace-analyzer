@@ -485,8 +485,44 @@ export function getAspectsForCategory(
     };
   }
 
-  // 3. FASHION & APPAREL
-  if (combined.match(/\b(clothing|apparel|dress|shirt|tshirt|t-shirt|pant|jeans|jacket|coat|saree|kurta|kurti|fashion|hoodie|trouser|shoe|footwear)\b/)) {
+  // 3. FOOTWEAR & SHOES (Sneakers, Formal Shoes, Casual Shoes, Sandals)
+  if (combined.match(/\b(shoe|shoes|sneaker|sneakers|footwear|runner|boot|boots|sandal|sandals|loafer|loafers|boldstep|red tape|campus|sparx|asian|bata|woodland)\b/)) {
+    return {
+      sole_comfort: {
+        label: 'Sole Cushioning & Comfort',
+        aliases: ['comfort', 'comfort_usability'],
+        keywords: ['sole', 'cushion', 'cushioning', 'insole', 'arch', 'soft', 'comfortable', 'comfort', 'memory foam', 'bounce', 'foam', 'padded', 'uncomfortable', 'hard sole', 'pain', 'walking', 'daily wear', 'soft base', 'accha', 'badiya', 'dard'],
+      },
+      fit_sizing: {
+        label: 'Fit & Size Accuracy',
+        aliases: ['fit', 'sizing'],
+        keywords: ['fit', 'fitting', 'size', 'sizing', 'tight', 'loose', 'narrow', 'wide', 'toe', 'heel', 'shoe bite', 'bite', 'true to size', 'small', 'large', 'chota', 'bada', 'perfect fit'],
+      },
+      durability_build: {
+        label: 'Durability & Sole Pasting',
+        aliases: ['durability', 'durability_reliability'],
+        keywords: ['durability', 'durable', 'lasting', 'pasting', 'paste', 'sole detachment', 'glue', 'rubber', 'tear', 'rip', 'crack', 'cracked', 'peeling', 'broke', 'broken', 'damage', 'toot gaya', 'talwa', 'sturdy', 'solid'],
+      },
+      material_quality: {
+        label: 'Upper Material & Finish',
+        aliases: ['quality', 'material_build'],
+        keywords: ['material', 'leather', 'mesh', 'canvas', 'synthetic', 'upper', 'stitching', 'stitch', 'finish', 'finishing', 'breathable', 'crease', 'creasing', 'quality', 'premium', 'cheap', 'good quality', 'bad quality', 'shandar', 'ghatiya', 'bekar'],
+      },
+      design_style: {
+        label: 'Design & Aesthetics',
+        aliases: ['design'],
+        keywords: ['design', 'look', 'looks', 'style', 'stylish', 'sneaker', 'color', 'colour', 'appearance', 'aesthetic', 'trendy', 'casual', 'white', 'beautiful', 'mast', 'classy', 'smart'],
+      },
+      authenticity: {
+        label: 'Brand Authenticity',
+        aliases: ['seller_experience'],
+        keywords: ['genuine', 'original', 'authentic', 'fake', 'duplicate', 'first copy', 'copy', 'real', 'asli', 'nakli', 'brand box', 'red tape', 'original red tape', 'box'],
+      },
+    };
+  }
+
+  // 4. FASHION & APPAREL
+  if (combined.match(/\b(clothing|apparel|dress|shirt|tshirt|t-shirt|pant|jeans|jacket|coat|saree|kurta|kurti|fashion|hoodie|trouser)\b/)) {
     return {
       fabric: {
         label: 'Fabric & Material',

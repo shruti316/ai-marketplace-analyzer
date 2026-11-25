@@ -129,7 +129,7 @@ export class ReviewRetrieverService {
       }
     }
 
-    // 3. Check historical catalog reviews if canonical product ID or SKU/title is known
+    // 3. Check historical catalog reviews ONLY if exact canonical product ID or SKU/ASIN is known
     if (rawCandidateReviews.length === 0) {
       try {
         interface AnnotationReviewRow extends RowDataPacket {
@@ -138,32 +138,16 @@ export class ReviewRetrieverService {
 
         let effectiveCanonicalId = canonicalProductId;
 
-        if (!effectiveCanonicalId && (skuOrModel || productTitle)) {
+        if (!effectiveCanonicalId && skuOrModel) {
           interface ProductLookupRow extends RowDataPacket {
             canonical_product_id: string;
           }
-          let lookupRows: ProductLookupRow[] = [];
-          if (skuOrModel) {
-            lookupRows = await query<ProductLookupRow[]>(
-              `SELECT canonical_product_id FROM canonical_products 
-               WHERE source_product_id = ? OR canonical_product_id = ? 
-               LIMIT 1`,
-              [skuOrModel, skuOrModel]
-            );
-          }
-          if ((!lookupRows || lookupRows.length === 0) && productTitle && productTitle.length >= 5) {
-            const cleanTitle = productTitle.replace(/[^a-zA-Z0-9\s]/g, ' ').trim();
-            const words = cleanTitle.split(/\s+/).filter(w => w.length >= 4).slice(0, 3);
-            if (words.length > 0) {
-              const likePattern = `%${words.join('%')}%`;
-              lookupRows = await query<ProductLookupRow[]>(
-                `SELECT canonical_product_id FROM canonical_products 
-                 WHERE product_title LIKE ? 
-                 LIMIT 1`,
-                [likePattern]
-              );
-            }
-          }
+          const lookupRows = await query<ProductLookupRow[]>(
+            `SELECT canonical_product_id FROM canonical_products 
+             WHERE source_product_id = ? OR canonical_product_id = ? 
+             LIMIT 1`,
+            [skuOrModel, skuOrModel]
+          );
           if (lookupRows && lookupRows.length > 0) {
             effectiveCanonicalId = lookupRows[0].canonical_product_id;
           }
@@ -266,8 +250,9 @@ export class ReviewRetrieverService {
         continue;
       }
 
-      // Rule 2: Exclude cross-marketplace model mismatches
-      if (targetModelClean && item.product_model) {
+      // Rule 2: Exclude cross-marketplace model mismatches ONLY for cross-marketplace imported reviews
+      // Never quarantine reviews harvested directly from the investigated listing or user submission
+      if (item.source_type === 'CROSS_MARKETPLACE_CORRESPONDENCE' && targetModelClean && item.product_model) {
         const itemModelClean = item.product_model.trim().toUpperCase();
         if (itemModelClean !== targetModelClean && !itemModelClean.includes(targetModelClean) && !targetModelClean.includes(itemModelClean)) {
           item.validation_status = 'MODEL_MISMATCH';
@@ -278,8 +263,7 @@ export class ReviewRetrieverService {
 
       // Rule 3: Mark verified if matching provenance or manual import
       if (item.source_type === 'MANUAL_USER_IMPORT') {
-        item.validation_status = 'UNVERIFIED';
-        // Manual user reviews are analyzed as manual import
+        item.validation_status = 'VERIFIED_CORRESPONDENCE';
         eligibleReviews.push(item);
       } else if (item.source_type === 'CROSS_MARKETPLACE_CORRESPONDENCE' || item.validation_status === 'VERIFIED_CORRESPONDENCE') {
         item.validation_status = 'VERIFIED_CORRESPONDENCE';

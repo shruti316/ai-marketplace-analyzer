@@ -204,6 +204,60 @@ export class CompetitorDiscoveryService {
   }
 
   /**
+   * Computes whether a candidate catalog product matches the exact model
+   * of the investigated product listing based on SKU/model codes and non-noise tokens.
+   */
+  private computeModelMatchConfidence(
+    targetTitle: string,
+    candidateTitle: string,
+    targetModel?: string | null
+  ): { isExactModel: boolean; tokenOverlap: number } {
+    const tLower = (targetTitle || '').toLowerCase();
+    const cLower = (candidateTitle || '').toLowerCase();
+
+    // 1. If explicit model code is present and found in candidate title
+    if (targetModel && targetModel.length >= 4) {
+      const cleanModel = targetModel.trim().toLowerCase();
+      if (cLower.includes(cleanModel)) {
+        return { isExactModel: true, tokenOverlap: 1.0 };
+      }
+    }
+
+    // 2. Tokenize removing generic noise words
+    const noiseWords = new Set([
+      'for', 'men', 'women', 'boys', 'girls', 'unisex', 'casual', 'stylish',
+      'latest', 'trendy', 'new', 'shoes', 'shoe', 'sneakers', 'sneaker',
+      'watch', 'watches', 'analog', 'quartz', 'black', 'white', 'blue',
+      'combo', 'pack', 'of', 'in', 'and', 'with', 'dial', 'strap', 'the',
+      'lifestyle', 'collection', 'edition', 'series'
+    ]);
+
+    const getTokens = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter(w => w.length >= 3 && !noiseWords.has(w));
+
+    const tTokens = getTokens(tLower);
+    const cTokens = getTokens(cLower);
+
+    if (tTokens.length === 0 || cTokens.length === 0) {
+      return { isExactModel: false, tokenOverlap: 0 };
+    }
+
+    const cSet = new Set(cTokens);
+    let common = 0;
+    for (const tok of tTokens) {
+      if (cSet.has(tok)) common++;
+    }
+
+    const overlap = common / Math.max(tTokens.length, cTokens.length);
+    // Exact model requires high keyword overlap (>= 0.60)
+    return { isExactModel: overlap >= 0.60, tokenOverlap: overlap };
+  }
+
+  /**
    * Discovers exact cross-marketplace listings and alternative competing products
    * from verified database records and indexed market baselines.
    */
@@ -213,7 +267,8 @@ export class CompetitorDiscoveryService {
     category: string,
     currentPrice: number,
     currentMrp: number,
-    currentMarketplace: string
+    currentMarketplace: string,
+    skuOrModel?: string | null
   ): Promise<CompetitorComparisonSnapshot> {
     const nowIso = new Date().toISOString();
     const exactOffers: ExactMarketplaceOffer[] = [];
@@ -323,11 +378,12 @@ export class CompetitorDiscoveryService {
         const rMrp = Math.round(Number(r.mrp_inr || rPrice * 1.35));
         const cleanBrand = (r.brand_id || 'Verified Brand').replace(/^BRAND_\d+_/, '').replace(/_/g, ' ');
 
-        // Check if title or brand matches exact product
+        // Check if candidate matches exact product model or brand alternative
         const isExactBrand = brand.length > 2 && cleanBrand.toLowerCase().includes(brand.toLowerCase());
         const isSamePlatform = r.platform_name.toLowerCase() === currentMarketplace.toLowerCase();
+        const modelMatch = this.computeModelMatchConfidence(productTitle, r.product_title, skuOrModel);
 
-        if (isExactBrand && !isSamePlatform && exactOffers.length < 3) {
+        if (isExactBrand && modelMatch.isExactModel && !isSamePlatform && exactOffers.length < 3) {
           exactOffers.push({
             marketplace: r.platform_name,
             seller_name: 'Verified Marketplace Merchant',
@@ -340,7 +396,7 @@ export class CompetitorDiscoveryService {
             retrieval_provenance: 'INDEXED_CATALOG_RECORD',
             retrieval_timestamp: nowIso,
           });
-        } else if (alternatives.length < 3) {
+        } else if (alternatives.length < 4) {
           const priceDiff = rPrice - currentPrice;
           const advantage = rPrice > currentPrice
             ? 'Higher historical review volume and established marketplace rating history'

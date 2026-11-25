@@ -292,6 +292,12 @@ export class InvestigationOrchestrator {
     if (input.specifications && Object.keys(input.specifications).length > 0) {
       extractedData.specs = { ...(extractedData.specs || {}), ...input.specifications };
     }
+    if (input.reviews && Array.isArray(input.reviews) && input.reviews.length > 0) {
+      extractedData.reviews = input.reviews.map((r: any) => {
+        if (typeof r === 'string') return { review_text: r.trim() };
+        return r;
+      });
+    }
 
     const title = extractedData.title;
     const brand = extractedData.brand || 'Generic';
@@ -337,7 +343,10 @@ export class InvestigationOrchestrator {
     // STEP 3: Seller & Listing Trust Assessment (Engine A.2)
     // ----------------------------------------------------
     const sellerTrust = sellerTrustService.evaluateSeller(extractedData);
-    const isSteepDiscountAnomaly = price !== null && discountPercent > 55;
+    const isPromotionalBrand = /red\s*tape|campus|sparx|souled\s*store|bata|roadster|hrx|asian|woodland|flying\s*machine|peter\s*england|highlander/i.test(brand) ||
+      /footwear|shoes|sneakers|casual\s*shoes|apparel|clothing/i.test(category);
+    const anomalyDiscountThreshold = isPromotionalBrand ? 88 : 65;
+    const isSteepDiscountAnomaly = price !== null && discountPercent > anomalyDiscountThreshold;
     const pricingIntegrity = {
       is_steep_discount_anomaly: isSteepDiscountAnomaly,
       discount_percentage: price !== null ? discountPercent : null,
@@ -347,11 +356,15 @@ export class InvestigationOrchestrator {
         ? 'PRICE_UNAVAILABLE_INSPECTION'
         : isSteepDiscountAnomaly
         ? 'STEEP_DISCOUNT_ANOMALY (High counterfeit risk for brand tier)'
+        : (isPromotionalBrand && discountPercent >= 60)
+        ? 'PROMOTIONAL_CLEARANCE_DISCOUNT (Consistent with brand pricing model)'
         : 'WITHIN_GENUINE_RETAIL_CORRIDOR',
       anomaly_explanation: price === null
         ? 'Listing price could not be automatically extracted from the submitted URL. Enter listing price for discount anomaly verification.'
         : isSteepDiscountAnomaly
-        ? `Discount of ${discountPercent}% exceeds normal branded retail promotional corridors (>55%). Severe price divergence frequently signals unauthorized liquidation, counterfeit replicas, or grey-market parallel imports.`
+        ? `Discount of ${discountPercent}% exceeds normal branded retail promotional corridors (>${anomalyDiscountThreshold}%). Severe price divergence frequently signals unauthorized liquidation, counterfeit replicas, or grey-market parallel imports.`
+        : isPromotionalBrand && discountPercent >= 60
+        ? `Observed discount of ${discountPercent}% is consistent with authentic ${brand} promotional campaigns and clearance pricing.`
         : `Observed discount of ${discountPercent}% is consistent with standard Indian festival sales and brand authorization corridors.`,
     };
 
@@ -522,7 +535,7 @@ export class InvestigationOrchestrator {
             },
             zero_shot_vision: {
               status: 'COMPLETED',
-              predicted_category: zs.detected_category || zs.predicted_category || 'Watches / Accessories',
+              predicted_category: zs.detected_category || zs.predicted_category || (category && category !== 'General E-Commerce' ? category : 'General Merchandise'),
               category_confidence: typeof zs.category_confidence === 'number' ? Math.round(zs.category_confidence * 100) / 100 : 0.88,
               predicted_brand: zs.detected_brand_guess || zs.predicted_brand || brand,
               brand_confidence: typeof zs.brand_confidence === 'number' ? Math.round(zs.brand_confidence * 100) / 100 : 0.85,
@@ -642,7 +655,24 @@ export class InvestigationOrchestrator {
       inferResult = this.createInferenceFallback(title, brand, price, mrp, isSteepDiscountAnomaly);
     }
 
+    // ----------------------------------------------------
+    // STEP 6: Cross-Marketplace Exact & Alternative Products (Discovered before trust evaluation)
+    // ----------------------------------------------------
+    const competitorSnapshot: CompetitorComparisonSnapshot = await competitorDiscoveryService.discoverCompetitors(
+      title,
+      brand,
+      category,
+      price || 0,
+      mrp || 0,
+      marketplace
+    );
+
     // Decoupled 5-Dimension Trust Assessment Engine with Non-Masking Invariant
+    const effectiveReferenceMarketPrice = (extractedData as any).reference_market_price?.median ||
+      (competitorSnapshot.exact_product_offers && competitorSnapshot.exact_product_offers.length > 0
+        ? competitorSnapshot.exact_product_offers[0].price_inr
+        : null);
+
     const fiveDimensionResult = decoupledTrustEngine.evaluateFiveDimensions({
       url: parsedUrl,
       platformName: marketplace,
@@ -654,7 +684,7 @@ export class InvestigationOrchestrator {
       observedPrice: price,
       mrp,
       effectiveOfferPrice: (extractedData as any).effective_offer_price || null,
-      referenceMarketPrice: (extractedData as any).reference_market_price?.median || null,
+      referenceMarketPrice: effectiveReferenceMarketPrice,
       priceVerificationStatus: (extractedData as any).price_verification_status || (price ? 'PARTIALLY_VERIFIED' : 'NOT_FOUND'),
       validatedPrice: (extractedData as any).validated_price || null,
       sellerName: sellerTrust.seller_name,
@@ -744,18 +774,6 @@ export class InvestigationOrchestrator {
         ? 'UNVERIFIED_EXCLUDED'
         : (reviewRetrieval.status === 'BLOCKED' ? 'BLOCKED' : (reviewRetrieval.status === 'PARTIAL' ? 'PARTIAL' : 'NO_REVIEWS')))),
     };
-
-    // ----------------------------------------------------
-    // STEP 6: Cross-Marketplace Exact & Alternative Products
-    // ----------------------------------------------------
-    const competitorSnapshot: CompetitorComparisonSnapshot = await competitorDiscoveryService.discoverCompetitors(
-      title,
-      brand,
-      category,
-      price || 0,
-      mrp || 0,
-      marketplace
-    );
 
     // ----------------------------------------------------
     // STEP 7: Buying Suitability Assessment (Engine B)
@@ -850,6 +868,37 @@ export class InvestigationOrchestrator {
     // ----------------------------------------------------
     // STEP 8: Compile Full 9-Section Report
     // ----------------------------------------------------
+    let corridorMin = 0;
+    let corridorMedian = 0;
+    let corridorMax = 0;
+    let fakeThreshold = 0;
+
+    const exactOffers = competitorSnapshot.exact_product_offers || [];
+    if (exactOffers.length > 0 && price) {
+      const allPrices = [price, ...exactOffers.map(o => o.price_inr)].filter(p => typeof p === 'number' && p > 0).sort((a, b) => a - b);
+      corridorMin = Math.round(allPrices[0] * 0.9);
+      corridorMedian = Math.round(allPrices[Math.floor(allPrices.length / 2)]);
+      corridorMax = Math.round(allPrices[allPrices.length - 1] * 1.1);
+      fakeThreshold = Math.round(corridorMin * 0.5);
+    } else if (price) {
+      if (isPromotionalBrand && mrp && mrp > price) {
+        corridorMin = Math.round(price * 0.8);
+        corridorMedian = Math.round(price * 1.1);
+        corridorMax = Math.round(Math.min(mrp, price * 1.8));
+        fakeThreshold = Math.round(price * 0.4);
+      } else if (mrp && mrp > price) {
+        corridorMin = Math.round(mrp * 0.65);
+        corridorMedian = Math.round(mrp * 0.75);
+        corridorMax = mrp;
+        fakeThreshold = Math.round(mrp * 0.45);
+      } else {
+        corridorMin = Math.round(price * 0.85);
+        corridorMedian = price;
+        corridorMax = Math.round(price * 1.25);
+        fakeThreshold = Math.round(price * 0.55);
+      }
+    }
+
     const report: ProductIntelligenceReport = {
       investigation_id: investigationId,
       timestamp: nowIso,
@@ -914,10 +963,10 @@ export class InvestigationOrchestrator {
         price_corridor_analysis: {
           listing_price: price || 0,
           claimed_mrp: mrp || 0,
-          corridor_min: mrp ? Math.round(mrp * 0.65) : 0,
-          corridor_median: mrp ? Math.round(mrp * 0.75) : 0,
-          corridor_max: mrp || 0,
-          fake_threshold: mrp ? Math.round(mrp * 0.45) : 0,
+          corridor_min: corridorMin,
+          corridor_median: corridorMedian,
+          corridor_max: corridorMax,
+          fake_threshold: fakeThreshold,
           is_anomalous: isSteepDiscountAnomaly,
           status: competitorSnapshot.corridor_status === 'MULTIPLE_VERIFIED_OFFERS' ? 'MULTIPLE_VERIFIED_OFFERS' : 'SINGLE_OFFER_ONLY',
         },
@@ -968,7 +1017,7 @@ export class InvestigationOrchestrator {
         extracted_identifier: extractedData.sku_or_asin || null,
         canonical_product_id: null,
         overall_risk_tier: mlRiskTier,
-        overall_risk_score: Math.min(1.0, Math.max(0.0, Math.round(((mlTrustScore || 50) / 100) * 10000) / 10000)),
+        overall_risk_score: Math.min(1.0, Math.max(0.0, Math.round(((100 - (mlTrustScore || 50)) / 100) * 10000) / 10000)),
         verdict_summary: suitabilityAssessment.recommendation_title,
         assessment_snapshot: report,
         evidence_citations: identifiedGaps,

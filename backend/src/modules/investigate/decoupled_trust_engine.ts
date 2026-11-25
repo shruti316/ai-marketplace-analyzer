@@ -397,25 +397,36 @@ export class DecoupledTrustEngine {
     // Price Corridor & Discount Anomaly Analysis
     if (observedPrice && mrp && mrp > 0) {
       const discount = Math.round(((mrp - observedPrice) / mrp) * 100);
-      if (discount >= 80) {
-        riskFactors.push(`Extreme discount anomaly: ${discount}% off claimed MRP ₹${mrp.toLocaleString()} (frequent indicator of replica merchandise)`);
-        score -= 52;
+      const bLower = (brand || '').toLowerCase();
+      const isPromotionalBrand = ['red tape', 'campus', 'sparx', 'asian', 'bata', 'woodland', 'kotty', 'souled store', 'flying machine', 'peter england', 'roadster', 'highlander', 'hrx', 'tokyo talkies', 'sonata'].some(b => bLower.includes(b));
+      const isStrictPricingBrand = ['apple', 'rolex', 'dyson', 'bose', 'sony', 'playstation', 'louis vuitton', 'gucci', 'prada', 'chanel', 'omega'].some(b => bLower.includes(b));
+
+      if (isStrictPricingBrand && discount >= 50) {
+        riskFactors.push(`Severe pricing anomaly: ${discount}% discount on brand tier (${brand}) with strict minimum advertised pricing (extreme counterfeit/scam risk)`);
+        score -= 50;
+      } else if (isPromotionalBrand && discount >= 60) {
+        positiveSignals.push(`Observed price (₹${observedPrice.toLocaleString()}) reflects standard promotional discount (${discount}% off anchor MRP) characteristic of ${brand} campaigns`);
+        score -= Math.min(10, Math.round((discount - 60) * 0.35));
+      } else if (discount >= 80) {
+        riskFactors.push(`Extreme discount observed: ${discount}% off claimed MRP ₹${mrp.toLocaleString()}. Cross-verify seller and customer satisfaction`);
+        score -= 22;
       } else if (discount >= 65) {
-        riskFactors.push(`Steep discount observed: ${discount}% off claimed MRP`);
-        score -= 25;
+        riskFactors.push(`Elevated promotional discount: ${discount}% off claimed MRP`);
+        score -= 12;
       } else if (discount >= 0 && discount <= 50) {
         positiveSignals.push(`Normal commercial pricing corridor: ${discount}% discount against declared MRP`);
       }
     }
 
-    // Reference Market Price Comparison
+    // Reference Market Price Comparison (from actual cross-marketplace offers)
     if (observedPrice && referenceMarketPrice && referenceMarketPrice > 0) {
       const delta = (observedPrice - referenceMarketPrice) / referenceMarketPrice;
-      if (delta < -0.55) {
-        riskFactors.push(`Severe pricing anomaly: Observed price ₹${observedPrice.toLocaleString()} is ${Math.abs(Math.round(delta * 100))}% below market reference corridor`);
-        score -= 35;
+      if (delta < -0.50) {
+        riskFactors.push(`Significant price variance: Observed price ₹${observedPrice.toLocaleString()} is ${Math.abs(Math.round(delta * 100))}% lower than verified peer offers (₹${referenceMarketPrice.toLocaleString()})`);
+        score -= 20;
       } else if (Math.abs(delta) <= 0.25) {
-        positiveSignals.push('Observed price aligns within ±25% of established market reference price');
+        positiveSignals.push(`Observed price is consistent with cross-marketplace peer offers (±${Math.abs(Math.round(delta * 100))}%)`);
+        score += 8;
       }
     } else {
       missingData.push('Multi-platform historical reference market pricing insufficient');
@@ -872,19 +883,23 @@ export class DecoupledTrustEngine {
       nonMaskingApplied = true;
       nonMaskingReason = `Critical risk detected in ${minScoreItem.name} (${minScoreItem.score}/100). High scores in platform legitimacy or other dimensions cannot mask high defect or authenticity risk.`;
 
-      // Cap trust score strictly: cannot exceed weakest critical dimension score + 6
-      const cap = Math.min(minScoreItem.score + 6, 45);
+      // Cap trust score strictly: cannot exceed weakest critical dimension score + 8
+      const cap = Math.min(minScoreItem.score + 8, 48);
       if (rawSubtotal > cap) {
         nonMaskingPenalty = cap - rawSubtotal;
         finalScore = cap;
       }
       overallRiskLevel = minScoreItem.score < 25 ? 'CRITICAL_RISK' : 'HIGH_OBSERVED_RISK';
     } else {
-      // Sparse Evidence Guard
-      if (isSparseEvidence && rawSubtotal > 68) {
-        sparseEvidenceApplied = true;
-        sparseEvidencePenalty = 68 - rawSubtotal;
-        finalScore = 68;
+      // Dynamic Sparse Evidence Guard based on coverage deficit rather than hardcoded 68 clamp
+      if (isSparseEvidence) {
+        const coverageDeficit = Math.max(0, 100 - coveragePercent);
+        const dynamicPenalty = Math.round((coverageDeficit / 100) * 12);
+        if (dynamicPenalty > 0) {
+          sparseEvidenceApplied = true;
+          sparseEvidencePenalty = -dynamicPenalty;
+          finalScore = Math.max(25, rawSubtotal - dynamicPenalty);
+        }
       }
 
       if (finalScore >= 78) {

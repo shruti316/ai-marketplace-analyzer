@@ -71,8 +71,12 @@ export const investigateAdhocSchema = z.object({
       z.object({
         rating: z.preprocess(sanitizeNumber, z.number().optional()),
         review_text: z.string(),
+        reviewer_name: z.string().optional(),
+        date: z.string().optional(),
         verified_purchase: z.boolean().optional(),
-      })
+        source_type: z.string().optional(),
+        product_model: z.string().optional(),
+      }).passthrough()
     ),
   ]).optional(),
   images: z.array(z.string()).optional(),
@@ -115,8 +119,12 @@ export const pipelineInvestigationSchema = z.object({
       z.object({
         rating: z.preprocess(sanitizeNumber, z.number().optional()),
         review_text: z.string(),
+        reviewer_name: z.string().optional(),
+        date: z.string().optional(),
         verified_purchase: z.boolean().optional(),
-      })
+        source_type: z.string().optional(),
+        product_model: z.string().optional(),
+      }).passthrough()
     ),
   ]).optional(),
   specifications: z.record(z.string(), z.string()).optional(),
