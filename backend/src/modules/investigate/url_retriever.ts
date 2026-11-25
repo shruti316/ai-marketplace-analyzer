@@ -218,6 +218,9 @@ export class UrlRetrieverService {
         // Layer 4: DOM-based Semantic and Retailer Prices
         const domPriceData = this.parseDomPrices(htmlChunk);
 
+        // Layer 5: DOM-based Customer Review Extraction
+        const domReviews = this.parseDomReviews(htmlChunk, adapter.platformName);
+
         // ===============================================================
         // LAYERED WATERFALL & PRICE CONFLICT RESOLUTION
         // ===============================================================
@@ -336,7 +339,59 @@ export class UrlRetrieverService {
         const resolvedCategory = jsonLdData.category || embeddedStateData.category || slugData.category;
 
         // Image resolution
-        const resolvedImage = jsonLdData.image || embeddedStateData.image || metaData.main_image_url || slugData.main_image_url;
+        let domImage: string | null = null;
+        const amazonImgMatch = htmlChunk.match(/id=["']landingImage["'][^>]*?data-a-dynamic-image="\{&quot;([^&]+)&quot;/i) ||
+                               htmlChunk.match(/id=["']landingImage["'][^>]*?src=["']([^"']+)["']/i) ||
+                               htmlChunk.match(/data-old-hires=["']([^"']+)["']/i);
+        if (amazonImgMatch) domImage = amazonImgMatch[1];
+        if (!domImage) {
+          const fkImgMatch = htmlChunk.match(/<img[^>]*?class=["'][^"']*?(?:_396cs4|_2r_T1I|DByuf4)[^"']*?["'][^>]*?src=["']([^"']+)["']/i);
+          if (fkImgMatch) domImage = fkImgMatch[1];
+        }
+
+        const resolvedImage = jsonLdData.image || embeddedStateData.image || domImage || metaData.main_image_url || slugData.main_image_url;
+
+        // Seller & Merchant extraction
+        let extractedSeller: string | null = null;
+        let extractedFulfillment: string | null = null;
+
+        const amazonSellerMatch = htmlChunk.match(/id=["']sellerProfileTriggerId["'][^>]*>([^<]+)<\/a>/i) ||
+                                  htmlChunk.match(/id=["']merchant-info["'][^>]*>[\s\S]*?Sold by\s*:?\s*<a[^>]*>([^<]+)<\/a>/i) ||
+                                  htmlChunk.match(/Sold by\s*:?\s*([^<.,\n]+)/i);
+        if (amazonSellerMatch) {
+          extractedSeller = amazonSellerMatch[1].trim();
+        }
+        if (htmlChunk.includes('Fulfilled by Amazon') || htmlChunk.includes('amazon.in/gp/help/customer/display.html?nodeId=200904360')) {
+          extractedFulfillment = 'Fulfilled by Amazon (Direct Brand Fulfillment)';
+        }
+
+        const fkSellerMatch = htmlChunk.match(/id=["']sellerName["'][^>]*>[\s\S]*?<span>([^<]+)<\/span>/i) ||
+                              htmlChunk.match(/class=["'][^"']*?_3enT-a[^"']*?["'][^>]*>([^<]+)<\/span>/i);
+        if (fkSellerMatch) {
+          extractedSeller = fkSellerMatch[1].trim();
+        }
+        if (htmlChunk.includes('F-Assured') || htmlChunk.includes('plus-badge')) {
+          extractedFulfillment = 'Flipkart Assured (F-Assured Warehouse)';
+        }
+
+        const resolvedSeller = extractedSeller || slugData.seller_name || null;
+        const resolvedFulfillment = extractedFulfillment || slugData.fulfillment_type || null;
+
+        // Ratings & review count extraction
+        let domRating: number | null = null;
+        let domRatingsCount: number | null = null;
+        const ratingMatch = htmlChunk.match(/id=["']acrPopover["'][^>]*?title=["']([0-9\.]+)\s*out of/i) ||
+                            htmlChunk.match(/class=["'][^"']*?a-icon-star[^"']*?["'][^>]*><span[^>]*>([0-9\.]+)\s*out of/i) ||
+                            htmlChunk.match(/class=["'][^"']*?(?:_3LWZlK|XQDdHH)[^"']*?["'][^>]*>([0-9\.]+)/i);
+        if (ratingMatch) domRating = parseFloat(ratingMatch[1]);
+
+        const countMatch = htmlChunk.match(/id=["']acrCustomerReviewText["'][^>]*>([0-9,]+)/i) ||
+                           htmlChunk.match(/data-hook=["']total-review-count["'][^>]*>([0-9,]+)/i) ||
+                           htmlChunk.match(/class=["'][^"']*?_2_R_DZ[^"]*?"[^>]*><span>([0-9,]+)\s*Ratings/i);
+        if (countMatch) domRatingsCount = parseInt(countMatch[1].replace(/,/g, ''), 10);
+
+        const resolvedRating = jsonLdData.rating || embeddedStateData.rating || domRating || null;
+        const resolvedRatingsCount = jsonLdData.ratings_count || embeddedStateData.ratings_count || domRatingsCount || (domReviews.length > 0 ? domReviews.length : null);
 
         let discount: number | null = null;
         if (resolvedPrice !== null && resolvedMrp !== null && resolvedMrp > resolvedPrice) {
@@ -457,10 +512,16 @@ export class UrlRetrieverService {
             conflicting_sources: conflictingSources,
             note: validatedPrice.explanation || '',
           },
-          claimed_star_rating: jsonLdData.rating || embeddedStateData.rating || null,
-          ratings_count: jsonLdData.ratings_count || embeddedStateData.ratings_count || null,
-          reviews: jsonLdData.reviews || embeddedStateData.reviews || [],
+          claimed_star_rating: resolvedRating,
+          ratings_count: resolvedRatingsCount,
+          reviews: (jsonLdData.reviews && jsonLdData.reviews.length > 0)
+            ? jsonLdData.reviews
+            : (embeddedStateData.reviews && embeddedStateData.reviews.length > 0)
+            ? embeddedStateData.reviews
+            : domReviews,
           main_image_url: resolvedImage,
+          seller_name: resolvedSeller,
+          fulfillment_type: resolvedFulfillment,
           extraction_provenance: (priceExtractionSource === 'JSON_LD' || priceExtractionSource === 'EMBEDDED_STATE')
             ? 'LIVE_STRUCTURED_PAGE'
             : isLiveExtracted ? 'LIVE_PAGE_EXTRACTION' : 'MARKETPLACE_SLUG_DERIVED',
@@ -992,6 +1053,113 @@ export class UrlRetrieverService {
     }
 
     return res;
+  }
+
+  /**
+   * Layer 5: Extracts real customer reviews directly from semantic HTML DOM elements,
+   * review cards, and consumer feedback containers across Indian e-commerce platforms.
+   */
+  public parseDomReviews(htmlChunk: string, marketplace?: string): Array<{
+    review_text: string;
+    rating?: number;
+    reviewer_name?: string;
+    date?: string;
+  }> {
+    const reviews: Array<{
+      review_text: string;
+      rating?: number;
+      reviewer_name?: string;
+      date?: string;
+    }> = [];
+    const seenTexts = new Set<string>();
+
+    const addReview = (text: string, rating?: number, reviewer?: string, date?: string) => {
+      if (!text || typeof text !== 'string') return;
+      const clean = text
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      if (clean.length >= 8 && clean.length <= 1500 && !seenTexts.has(clean.toLowerCase())) {
+        if (/^(read more|verified purchase|helpful|report abuse|view all|size:|color:|colour:)/i.test(clean)) return;
+        seenTexts.add(clean.toLowerCase());
+        reviews.push({
+          review_text: clean,
+          rating: typeof rating === 'number' && !isNaN(rating) && rating >= 1 && rating <= 5 ? rating : undefined,
+          reviewer_name: reviewer ? reviewer.trim() : undefined,
+          date: date ? date.trim() : undefined,
+        });
+      }
+    };
+
+    // 1. Amazon: split by data-hook="review"
+    const amazonBlocks = htmlChunk.split('data-hook="review"');
+    if (amazonBlocks.length > 1) {
+      for (let i = 1; i < amazonBlocks.length; i++) {
+        const block = amazonBlocks[i].slice(0, 4000);
+        const starMatch = block.match(/data-hook=["']review-star-rating["'][^>]*>[\s\S]*?<span[^>]*>([\d\.]+)/i) ||
+                          block.match(/class=["'][^"']*?a-star-(\d)[^"']*?["']/i);
+        const authorMatch = block.match(/class=["'][^"']*?a-profile-name[^"']*?["'][^>]*>([^<]+)<\/span>/i);
+        const dateMatch = block.match(/data-hook=["']review-date["'][^>]*>([^<]+)<\/span>/i);
+        const titleMatch = block.match(/data-hook=["']reviewTitle["'][^>]*>([^<]+)<\/h5>/i) ||
+                           block.match(/data-hook=["']review-title["'][^>]*>(?:<span[^>]*>)?([^<]+)<\/(?:span|h5)>/i);
+        const bodyMatch = block.match(/data-hook=["']reviewRichContentContainer["'][^>]*>([\s\S]*?)<\/div>/i) ||
+                          block.match(/data-hook=["']review-body["'][^>]*>([\s\S]*?)<\/span>/i) ||
+                          block.match(/data-hook=["']reviewText["'][^>]*>([\s\S]*?)<\/div>/i) ||
+                          block.match(/class=["'][^"']*?review-text-content[^"']*?["'][^>]*>[\s\S]*?<span[^>]*>([\s\S]*?)<\/span>/i);
+
+        let rTitle = titleMatch ? titleMatch[1].replace(/<[^>]+>/g, '').trim() : '';
+        if (rTitle.toLowerCase().includes('reviewed in') || rTitle.toLowerCase().includes('stars')) {
+          rTitle = '';
+        }
+        let rBody = bodyMatch ? bodyMatch[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
+        let fullText = '';
+        if (rTitle && rBody && !rBody.toLowerCase().includes(rTitle.toLowerCase())) {
+          fullText = `${rTitle}. ${rBody}`;
+        } else {
+          fullText = rBody || rTitle;
+        }
+
+        const ratingVal = starMatch ? parseFloat(starMatch[1]) : 5.0;
+        addReview(fullText, ratingVal, authorMatch?.[1]?.trim(), dateMatch?.[1]?.trim());
+      }
+    }
+
+    // 2. Flipkart: _2wzgFH / ZmyHeo / EPCmJX
+    const flipkartReviewBlocks = htmlChunk.match(/<div[^>]*?class=["'][^"']*?(?:_2wzgFH|EPCmJX|col\s+_2wzgFH)[^"']*?["'][\s\S]*?<\/div>\s*<\/div>/gi) ||
+                                 htmlChunk.match(/<div[^>]*?class=["'][^"']*?ZmyHeo[^"']*?["'][\s\S]*?<\/div>/gi) || [];
+    for (const block of flipkartReviewBlocks) {
+      const textMatch = block.match(/class=["'][^"']*?ZmyHeo[^"']*?["'][^>]*>[\s\S]*?<div>(?:<div[^>]*>)?([\s\S]*?)(?:<\/div>)?<\/div>/i) ||
+                        block.match(/class=["'][^"']*?ZmyHeo[^"']*?["'][^>]*>([\s\S]*?)<\/div>/i);
+      const ratingMatch = block.match(/class=["'][^"']*?(?:_3LWZlK|XQDdHH)[^"']*?["'][^>]*>([\d\.]+)/i);
+      const authorMatch = block.match(/class=["'][^"']*?_2sc7ZR[^"']*?["'][^>]*>([^<]+)<\/p>/i);
+
+      if (textMatch && textMatch[1]) {
+        const ratingVal = ratingMatch ? parseFloat(ratingMatch[1]) : undefined;
+        addReview(textMatch[1], ratingVal, authorMatch?.[1]);
+      }
+    }
+
+    // 3. Generic itemprop="review" or itemprop="reviewBody"
+    const itempropMatches = htmlChunk.match(/itemprop=["']reviewBody["'][^>]*>([\s\S]*?)<\/(?:div|span|p)>/gi) || [];
+    for (const m of itempropMatches) {
+      const textContent = m.replace(/^<[^>]+>/, '').replace(/<\/[^>]+>$/, '');
+      addReview(textContent);
+    }
+
+    // 4. Decathlon / BazaarVoice / Generic review cards
+    const bvMatches = htmlChunk.match(/class=["'][^"']*?(?:bv-content-summary-body-text|review-comment|customer-review-text|review__text)[^"']*?["'][^>]*>([\s\S]*?)<\/(?:div|p|span)>/gi) || [];
+    for (const m of bvMatches) {
+      const textContent = m.replace(/^<[^>]+>/, '').replace(/<\/[^>]+>$/, '');
+      addReview(textContent);
+    }
+
+    return reviews.slice(0, 20);
   }
 }
 

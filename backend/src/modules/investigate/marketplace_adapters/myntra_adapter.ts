@@ -53,10 +53,17 @@ export class MyntraAdapter implements MarketplaceAdapter {
     else if (lower.includes('roadster')) brand = 'Roadster';
     else if (lower.includes('hrx')) brand = 'HRX';
     else if (lower.includes('sojanya')) brand = 'Sojanya';
+    else if (lower.includes('sonata')) brand = 'Sonata';
+    else if (lower.includes('titan')) brand = 'Titan';
+    else if (lower.includes('fastrack')) brand = 'Fastrack';
+    else if (lower.includes('casio')) brand = 'Casio';
+    else if (lower.includes('red tape') || lower.includes('red-tape')) brand = 'RED TAPE';
     else if (title.split(' ')[0]?.length > 2) brand = title.split(' ')[0];
 
     let category = 'Apparel / Fashion';
-    if (lower.match(/facewash|face-wash|face wash|cleanser|moisturiser|moisturizer|serum|sunscreen|lotion|cream|skincare|skin-care/)) {
+    if (lower.match(/\b(watch|watches|analog|chronograph|dial|smartwatch)\b/)) {
+      category = 'Wearables & Watches';
+    } else if (lower.match(/facewash|face-wash|face wash|cleanser|moisturiser|moisturizer|serum|sunscreen|lotion|cream|skincare|skin-care/)) {
       category = 'Beauty & Personal Care';
     } else if (lower.match(/shoe|sneaker|runner|footwear|trainer/)) {
       category = 'Footwear / Shoes';

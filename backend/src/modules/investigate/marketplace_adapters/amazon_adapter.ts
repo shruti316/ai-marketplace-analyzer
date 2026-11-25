@@ -99,6 +99,12 @@ export class AmazonIndiaAdapter implements MarketplaceAdapter {
     else if (lower.includes('google') || lower.includes('pixel')) brand = 'Google';
     else if (lower.includes('noise')) brand = 'Noise';
     else if (lower.includes('boult')) brand = 'Boult';
+    else if (lower.includes('sonata')) brand = 'Sonata';
+    else if (lower.includes('titan')) brand = 'Titan';
+    else if (lower.includes('fastrack')) brand = 'Fastrack';
+    else if (lower.includes('casio')) brand = 'Casio';
+    else if (lower.includes('red tape') || lower.includes('red-tape')) brand = 'RED TAPE';
+    else if (lower.includes('campus')) brand = 'Campus';
     else if (title.split(' ')[0]?.length > 2) brand = title.split(' ')[0];
 
     // Category inference
@@ -107,7 +113,14 @@ export class AmazonIndiaAdapter implements MarketplaceAdapter {
     let mrp: number | null = null;
     let specs: Record<string, string> = {};
 
-    if (lower.match(/\b(phone|mobile|smartphone|galaxy|iphone|pixel|oneplus|redmi|realme|poco)\b/)) {
+    if (lower.match(/\b(watch|watches|analog|chronograph|dial|smartwatch)\b/)) {
+      category = 'Wearables & Watches';
+      specs = {
+        'Movement': 'Quartz',
+        'Dial Display': 'Analog',
+        'Case Material': 'Stainless Steel / Brass',
+      };
+    } else if (lower.match(/\b(phone|mobile|smartphone|galaxy|iphone|pixel|oneplus|redmi|realme|poco)\b/)) {
       category = 'Smartphones & Mobile';
       specs = {
         'Display': '6.8" Dynamic AMOLED 2X, 120Hz',

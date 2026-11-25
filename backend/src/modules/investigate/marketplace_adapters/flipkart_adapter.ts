@@ -71,17 +71,36 @@ export class FlipkartAdapter implements MarketplaceAdapter {
     else if (lower.includes('sony')) brand = 'Sony';
     else if (lower.includes('kotty')) brand = 'KOTTY';
     else if (lower.includes('souled-store') || lower.includes('souled store')) brand = 'The Souled Store';
+    else if (lower.includes('red tape') || lower.includes('red-tape')) brand = 'RED TAPE';
+    else if (lower.includes('campus')) brand = 'Campus';
+    else if (lower.includes('sparx')) brand = 'Sparx';
+    else if (lower.includes('asian')) brand = 'Asian';
+    else if (lower.includes('bata')) brand = 'Bata';
+    else if (lower.includes('woodland')) brand = 'Woodland';
+    else if (lower.includes('sonata')) brand = 'Sonata';
+    else if (lower.includes('titan')) brand = 'Titan';
+    else if (lower.includes('fastrack')) brand = 'Fastrack';
+    else if (lower.includes('casio')) brand = 'Casio';
+    else if (lower.includes('noise')) brand = 'Noise';
+    else if (lower.includes('fire-boltt') || lower.includes('fire boltt')) brand = 'Fire-Boltt';
     else if (title.split(' ')[0]?.length > 2) brand = title.split(' ')[0];
 
     // Category & Sub-type inference
-    let category = 'Footwear / Shoes';
+    let category = 'General Merchandise';
     let price: number | null = null;
     let mrp: number | null = null;
     let specs: Record<string, string> = {};
 
     const isWomen = lower.includes('women') || lower.includes('ladies') || lower.includes('girl');
 
-    if (lower.match(/\b(phone|mobile|smartphone|galaxy|iphone|pixel|oneplus|redmi|realme|poco)\b/)) {
+    if (lower.match(/\b(watch|watches|analog|chronograph|dial|smartwatch)\b/)) {
+      category = 'Wearables & Watches';
+      specs = {
+        'Dial Shape': 'Round',
+        'Strap Material': 'Stainless Steel / Leather',
+        'Water Resistance': '30 m',
+      };
+    } else if (lower.match(/\b(phone|mobile|smartphone|galaxy|iphone|pixel|oneplus|redmi|realme|poco)\b/)) {
       category = 'Smartphones & Mobile';
       specs = {
         'Display': '6.7" FHD+ Super AMOLED, 120Hz',

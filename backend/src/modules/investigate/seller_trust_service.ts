@@ -31,6 +31,8 @@ export class SellerTrustService {
     // Check if seller is the direct brand manufacturer or flagship operator
     const isDirectBrand = hasExplicitSeller && (
       (brandLower.length > 2 && sLower.includes(brandLower)) ||
+      (brandLower.includes('sonata') && (sLower.includes('titan') || sLower.includes('sonata'))) ||
+      sLower.includes('titan') ||
       sLower.includes('decathlon') ||
       sLower.includes('adidas') ||
       sLower.includes('nike') ||

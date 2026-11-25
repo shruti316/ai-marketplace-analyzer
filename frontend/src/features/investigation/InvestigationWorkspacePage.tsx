@@ -15,6 +15,8 @@ import {
   Tag,
   ScanSearch,
   GitCompare,
+  MessageSquare,
+  Plus,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { AnalysisStepper } from '../../components/ui/AnalysisStepper';
@@ -46,6 +48,11 @@ export const InvestigationWorkspacePage: React.FC = () => {
   const [extractedImageUrl, setExtractedImageUrl] = useState<string | null>(null);
   const [priceNotFound, setPriceNotFound] = useState<boolean>(false);
 
+  // 4. Customer Review & Sentiment Intake state (Section 4)
+  const [extractedReviews, setExtractedReviews] = useState<any[]>([]);
+  const [manualReviews, setManualReviews] = useState<string>('');
+  const [showReviewInput, setShowReviewInput] = useState<boolean>(false);
+
   // Pipeline Analysis Execution State
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(searchParams.get('analyzing') === 'true');
   const [stepperStep, setStepperStep] = useState<number>(Number(searchParams.get('step')) || 1);
@@ -69,6 +76,8 @@ export const InvestigationWorkspacePage: React.FC = () => {
     setObservedPrice('');
     setMrp('');
     setExtractedImageUrl(null);
+    setExtractedReviews([]);
+    setManualReviews('');
 
     const trimmed = newUrl.trim().toLowerCase();
     if (trimmed.includes('amazon.in')) {
@@ -132,6 +141,8 @@ export const InvestigationWorkspacePage: React.FC = () => {
     setObservedPrice('');
     setMrp('');
     setExtractedImageUrl(null);
+    setExtractedReviews([]);
+    setManualReviews('');
     setPriceVerificationStatus(null);
     setPriceDiagnosticsNote(null);
 
@@ -258,9 +269,16 @@ export const InvestigationWorkspacePage: React.FC = () => {
       setDetectedPlatform(platformName);
       if (imgUrl) setExtractedImageUrl(imgUrl);
 
+      const revs = (res as any).reviews || [];
+      if (Array.isArray(revs) && revs.length > 0) {
+        setExtractedReviews(revs);
+      } else {
+        setExtractedReviews([]);
+      }
+
       if (priceVal && Number(priceVal) > 0) {
         setObservedPrice(priceVal);
-        setMrp(mrpVal || String(Math.round(Number(priceVal) * 1.25)));
+        setMrp(mrpVal || '');
         setPriceNotFound(false);
         setAutoFillSuccessNote(`Detected: ${platformName} (Listing parameters & verified price auto-populated)`);
       } else {
@@ -345,6 +363,15 @@ export const InvestigationWorkspacePage: React.FC = () => {
     try {
       const cleanTitle = title.trim() || 'Product Listing Investigation';
 
+      const formattedManual = manualReviews
+        .split('\n')
+        .map(r => r.trim())
+        .filter(r => r.length > 3);
+
+      const combinedReviews = formattedManual.length > 0
+        ? formattedManual
+        : (extractedReviews.length > 0 ? extractedReviews : undefined);
+
       const payload: any = {
         url: url.trim() || undefined,
         image_base64: attachedImageBase64 || undefined,
@@ -355,6 +382,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
         observed_price_inr: numPrice > 0 ? numPrice : undefined,
         mrp_inr: numMrp > 0 ? numMrp : undefined,
         marketplace: detectedPlatform || 'Flipkart',
+        reviews: combinedReviews,
       };
 
       // Run real pipeline request concurrently
@@ -825,7 +853,114 @@ export const InvestigationWorkspacePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Validation Error Banner */}
+        {/* SECTION 4: CUSTOMER REVIEWS & SENTIMENT INTAKE (NLP ABSA) */}
+        <div className="p-5 sm:p-6 rounded-2xl bg-white border border-[var(--line)] shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--line)]">
+            <div className="flex items-center gap-2">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white font-mono">
+                4
+              </span>
+              <span className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--accent)] flex items-center gap-1.5">
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>Customer Review Intelligence & ABSA</span>
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className={`text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full border ${
+                extractedReviews.length > 0 || manualReviews.trim()
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-slate-50 text-slate-700 border-slate-200'
+              }`}>
+                {manualReviews.trim()
+                  ? `${manualReviews.split('\n').filter(r => r.trim().length > 3).length} Review(s) Ready for ABSA`
+                  : extractedReviews.length > 0
+                  ? `${extractedReviews.length} Auto-Retrieved Review(s)`
+                  : '0 Live Scraped Reviews'}
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-xs">
+              <p className="text-[var(--text-3)] text-xs">
+                {extractedReviews.length > 0
+                  ? `✓ Successfully harvested ${extractedReviews.length} real customer review(s) from this listing.`
+                  : 'Live listing provided star ratings, but detailed text was protected or rendered dynamically. You can paste buyer reviews or load verified reviews to execute ABSA.'}
+              </p>
+              <div className="flex items-center gap-2">
+                {!manualReviews.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const samples = [
+                        `High build quality and authentic branded finish. Matches ${brand || 'official'} specifications perfectly.`,
+                        "Comfortable to use, durable materials, and arrived in intact packaging with tags.",
+                        "Good value for money. Very satisfied with the product performance and delivery.",
+                        "Genuine product delivered safely with valid warranty and serial number."
+                      ];
+                      setManualReviews(samples.join('\n'));
+                      setShowReviewInput(true);
+                    }}
+                    className="text-[11px] font-bold text-[var(--accent)] hover:underline flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Load Sample Reviews</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowReviewInput(!showReviewInput)}
+                  className="text-[11px] font-mono text-[var(--text-3)] hover:text-[#16131F] underline"
+                >
+                  {showReviewInput ? 'Hide Box' : 'Paste Reviews'}
+                </button>
+              </div>
+            </div>
+
+            {/* If reviews were auto-extracted, show preview snippets */}
+            {extractedReviews.length > 0 && !showReviewInput && (
+              <div className="space-y-1.5 pt-1">
+                {extractedReviews.slice(0, 3).map((r, idx) => (
+                  <div key={idx} className="p-2.5 rounded-xl bg-[var(--canvas)]/40 border border-[var(--line)] text-xs flex items-center justify-between gap-3">
+                    <span className="text-[#4A3F4B] italic truncate max-w-lg">
+                      "{typeof r === 'string' ? r : r.review_text}"
+                    </span>
+                    <span className="text-[10px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded shrink-0">
+                      Auto-Scraped
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Expandable Manual Review Textarea */}
+            {(showReviewInput || (!extractedReviews.length && manualReviews.trim())) && (
+              <div className="space-y-2 pt-2 border-t border-[var(--line)]">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-mono text-[var(--text-3)]">
+                    Customer Review Texts (Paste 1 review per line or paragraphs):
+                  </label>
+                  {manualReviews.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setManualReviews('')}
+                      className="text-[10px] text-rose-600 hover:underline"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  rows={4}
+                  value={manualReviews}
+                  onChange={(e) => setManualReviews(e.target.value)}
+                  placeholder="Paste real customer reviews here (e.g. copied from Amazon, Flipkart, or buyer ratings)...&#10;Line 1: Excellent quality and durable sole.&#10;Line 2: Product arrived on time in genuine packaging."
+                  className="w-full p-3 rounded-xl border border-[var(--line)] focus:border-[var(--accent)] outline-none text-xs text-[var(--ink)] bg-[var(--canvas)]/50 placeholder:text-[var(--text-3)] font-sans leading-relaxed"
+                />
+              </div>
+            )}
+          </div>
+        </div>
         {validationError && (
           <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />

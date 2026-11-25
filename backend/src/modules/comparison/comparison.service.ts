@@ -81,9 +81,15 @@ export class ComparisonService {
     const missingIds = productIds.filter(id => !foundIds.has(id));
 
     if (missingIds.length > 0) {
+      if (!input.custom_products || input.custom_products.length === 0) {
+        throw new ValidationError(`One or more requested canonical product IDs were not found: ${missingIds.join(', ')}`);
+      }
       for (const mId of missingIds) {
-        const custom = input.custom_products?.find(c => c.canonical_product_id === mId);
-        const title = custom?.product_title || mId.replace(/[-_]/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+        const custom = input.custom_products.find(c => c.canonical_product_id === mId);
+        if (!custom) {
+          throw new ValidationError(`Product ID "${mId}" was not found in catalog and no custom product specification was provided.`);
+        }
+        const title = custom.product_title || mId.replace(/[-_]/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
         const brand = custom?.brand || 'Brand Verified';
         const category = custom?.category || 'Apparel & Clothing';
         const price = custom?.observed_price_inr || 1499;
