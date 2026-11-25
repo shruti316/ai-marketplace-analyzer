@@ -1030,7 +1030,7 @@ export class IngestService {
     try {
       await investigationRepository.create({
         id: investigationId,
-        user_id: userId || '3db2bf21-5156-45d7-ad76-7d6fbac2994c', // Fallback to seeded admin if anonymous
+        user_id: userId || null,
         input_type: 'URL',
         title: resolvedTitle || 'Product Listing',
         marketplace: websiteTrust.domain,
