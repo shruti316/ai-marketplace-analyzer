@@ -75,7 +75,9 @@ export const InvestigationDetailPage: React.FC = () => {
   const [lastInPageQuery, setLastInPageQuery] = useState<string | null>(null);
   const [inPageCustomInput, setInPageCustomInput] = useState<string>('');
 
-  const investigationId = id || '';
+  const investigationId = (id === 'result' && searchParams.get('id'))
+    ? searchParams.get('id')!
+    : (id || searchParams.get('id') || '');
 
   // 1. Check if report was passed via router navigation state
   const stateReport = location.state?.report as ProductIntelligenceReport | undefined;
