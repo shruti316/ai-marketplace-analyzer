@@ -9,6 +9,7 @@ import { catalogRoutes } from './modules/catalog/catalog.routes';
 import { trustRoutes } from './modules/trust/trust.routes';
 import { comparisonRoutes } from './modules/comparison/comparison.routes';
 import { annotationsRoutes } from './modules/annotations/annotations.routes';
+import { ingestRoutes } from './modules/ingest/ingest.routes';
 import { investigateRoutes, assistantRoutes } from './modules/investigate/investigate.routes';
 import { investigationHistoryRoutes } from './modules/investigation_history/investigation_history.routes';
 
@@ -129,6 +130,8 @@ export function createApp(): Express {
   app.use('/api/v1/annotations', annotationsRoutes);
   app.use('/api/v1', trustRoutes);
   app.use('/api/v1', catalogRoutes);
+  app.use('/api/v1/ingest', ingestRoutes);
+  app.use('/api/ingest', ingestRoutes);
 
   // 8. Centralized 404 Route Handler
   app.use(notFoundHandler);

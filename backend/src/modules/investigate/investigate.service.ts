@@ -253,6 +253,23 @@ export class InvestigateService {
       // gracefully continue with deterministic fallback
     }
 
+    // Check if the marketplace challenged or blocked automated server fetch
+    if (extracted?.retrieval_status === 'retrieval_blocked' || extracted?.price_verification_status === 'BLOCKED') {
+      return {
+        catalogue_match: false,
+        is_live_scraped: false,
+        retrieval_blocked: true,
+        recognized_platform: platformName,
+        extracted_identifier: extractedIdentifier,
+        message: 'This marketplace blocked automatic retrieval. Use the TrustSphere browser extension on the page, or paste reviews.',
+        fallback_actions: [
+          { type: 'INSTALL_EXTENSION', label: 'Install Browser Extension' },
+          { type: 'PASTE_REVIEWS', label: 'Paste Reviews Manually' },
+          { type: 'UPLOAD_IMAGE', label: 'Upload Product Photo' },
+        ],
+      };
+    }
+
     if (matchedListing) {
       const livePrice = (extracted && extracted.observed_price) ? extracted.observed_price : (matchedListing.selling_price_inr ? Number(matchedListing.selling_price_inr) : null);
       const liveMrp = (extracted && extracted.mrp) ? extracted.mrp : (matchedListing.mrp_inr ? Number(matchedListing.mrp_inr) : null);

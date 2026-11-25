@@ -95,7 +95,8 @@ export interface ExtractedProductData {
   extraction_provenance: 'LIVE_STRUCTURED_PAGE' | 'LIVE_PAGE_EXTRACTION' | 'MARKETPLACE_SLUG_DERIVED' | 'INDEXED_CATALOG_RECORD' | 'USER_PROVIDED';
   extraction_confidence: number;
   retrieval_timestamp: string;
-  retrieval_status?: 'CONFIRMED' | 'PRICE_UNAVAILABLE' | 'CATALOG_SNAPSHOT';
+  retrieval_status?: 'CONFIRMED' | 'PRICE_UNAVAILABLE' | 'CATALOG_SNAPSHOT' | 'retrieval_blocked';
+  retrieval_message?: string;
 }
 
 export interface MarketplaceAdapter {

@@ -199,9 +199,16 @@ export class UrlRetrieverService {
           }
         } else {
           const text = await response.text();
-          if (text.includes('Attention Required! | Cloudflare') || text.includes('Robot Check') || text.includes('security check') || text.includes('captcha')) {
+          if (
+            text.includes('Attention Required! | Cloudflare') ||
+            text.includes('Robot Check') ||
+            text.includes('security check') ||
+            text.includes('captcha') ||
+            text.includes('Sign in to continue') ||
+            text.trim().length < 200
+          ) {
             wasBlocked = true;
-            blockReason = 'Cloudflare / CAPTCHA Bot Challenge';
+            blockReason = 'Cloudflare / CAPTCHA Bot Challenge / Empty Response';
           } else {
             const htmlChunk = text;
 
@@ -575,7 +582,10 @@ export class UrlRetrieverService {
           ? `Automated page access was blocked (${blockReason || 'Anti-Bot Challenge'}). Manual entry available.`
           : finalPrice ? 'Unverified price from URL' : 'Automated access restricted or price not found on page. Manual entry available.',
       },
-      retrieval_status: finalPrice !== null ? 'CONFIRMED' : 'PRICE_UNAVAILABLE',
+      retrieval_status: wasBlocked ? ('retrieval_blocked' as any) : (finalPrice !== null ? 'CONFIRMED' : 'PRICE_UNAVAILABLE'),
+      retrieval_message: wasBlocked
+        ? 'This marketplace blocked automatic retrieval. Use the TrustSphere browser extension on the page, or paste reviews.'
+        : undefined,
       claimed_star_rating: null,
       ratings_count: null,
       reviews: [],
