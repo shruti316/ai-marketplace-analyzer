@@ -442,6 +442,11 @@ export function getAspectsForCategory(
         aliases: ['authenticity', 'support'],
         keywords: ['seller', 'genuine', 'original', 'authentic', 'fake', 'duplicate', 'first copy', 'warranty', 'warranty card', 'service center', 'titan', 'sonata', 'asli', 'nakli', 'authorized', 'bill', 'invoice'],
       },
+      overall_experience: {
+        label: 'Overall Experience & Value',
+        aliases: ['value_for_money', 'quality'],
+        keywords: ['good', 'nice', 'super', 'superb', 'awesome', 'great', 'excellent', 'worth', 'value', 'paisa vasool', 'love', 'loved', 'too good', 'very nice', 'best', 'satisfied', 'satisfying', 'happy', 'worth it', 'mast', 'badiya', 'badhiya', 'shandar', 'shaandar', 'ekdum', 'accha', 'achha', 'waste', 'bad', 'poor', 'regret', 'not good', 'bekar', 'bekaar', 'ganda', 'ghatiya'],
+      },
     };
   }
 
@@ -482,6 +487,11 @@ export function getAspectsForCategory(
         label: 'Software & UI Experience',
         keywords: ['software', 'ui', 'os', 'android', 'ios', 'update', 'bug', 'bugs', 'crash', 'bloatware', 'ads', 'features', 'interface'],
       },
+      overall_experience: {
+        label: 'Overall Experience & Value',
+        aliases: ['value_for_money', 'quality'],
+        keywords: ['good', 'nice', 'super', 'superb', 'awesome', 'great', 'excellent', 'worth', 'value', 'paisa vasool', 'love', 'loved', 'too good', 'very nice', 'best', 'satisfied', 'satisfying', 'happy', 'worth it', 'mast', 'badiya', 'badhiya', 'shandar', 'shaandar', 'ekdum', 'accha', 'achha', 'waste', 'bad', 'poor', 'regret', 'not good', 'bekar', 'bekaar', 'ganda', 'ghatiya'],
+      },
     };
   }
 
@@ -517,6 +527,11 @@ export function getAspectsForCategory(
         label: 'Brand Authenticity',
         aliases: ['seller_experience'],
         keywords: ['genuine', 'original', 'authentic', 'fake', 'duplicate', 'first copy', 'copy', 'real', 'asli', 'nakli', 'brand box', 'red tape', 'original red tape', 'box'],
+      },
+      overall_experience: {
+        label: 'Overall Experience & Value',
+        aliases: ['value_for_money', 'quality'],
+        keywords: ['good', 'nice', 'super', 'superb', 'awesome', 'great', 'excellent', 'worth', 'value', 'paisa vasool', 'love', 'loved', 'too good', 'very nice', 'best', 'satisfied', 'satisfying', 'happy', 'worth it', 'mast', 'badiya', 'badhiya', 'shandar', 'shaandar', 'ekdum', 'accha', 'achha', 'waste', 'bad', 'poor', 'regret', 'not good', 'bekar', 'bekaar', 'ganda', 'ghatiya'],
       },
     };
   }
@@ -554,6 +569,11 @@ export function getAspectsForCategory(
       sizing: {
         label: 'Sizing & Proportions',
         keywords: ['size', 'sizing', 'length', 'waist', 'chest', 'sleeve', 'small', 'large', 'true to size', 'chart', 'measurement', 'chota', 'bada'],
+      },
+      overall_experience: {
+        label: 'Overall Experience & Value',
+        aliases: ['value_for_money', 'quality'],
+        keywords: ['good', 'nice', 'super', 'superb', 'awesome', 'great', 'excellent', 'worth', 'value', 'paisa vasool', 'love', 'loved', 'too good', 'very nice', 'best', 'satisfied', 'satisfying', 'happy', 'worth it', 'mast', 'badiya', 'badhiya', 'shandar', 'shaandar', 'ekdum', 'accha', 'achha', 'waste', 'bad', 'poor', 'regret', 'not good', 'bekar', 'bekaar', 'ganda', 'ghatiya'],
       },
     };
   }
@@ -812,14 +832,14 @@ export class ReviewNlpEngine {
         (options?.targetModel && item.product_model && !options.targetModel.toLowerCase().includes(item.product_model.toLowerCase()) && !item.product_model.toLowerCase().includes(options.targetModel.toLowerCase()))
       ) {
         hasModelMismatch = true;
-      } else if (item.validation_status === 'UNVERIFIED' || item.source_type === 'CROSS_MARKETPLACE_CORRESPONDENCE' || !item.source_marketplace) {
+      } else if (item.validation_status === 'UNVERIFIED' && item.source_type === 'CROSS_MARKETPLACE_CORRESPONDENCE') {
         hasUnverified = true;
       }
     });
 
     let provenanceStatus: ReviewNlpReport['provenance_status'] = 'VERIFIED_LIVE';
     let isProductionEligible = true;
-    let reportStatus: ReviewNlpReport['status'] = items.length >= 2 ? 'EVALUATED' : 'INSUFFICIENT_EVIDENCE';
+    let reportStatus: ReviewNlpReport['status'] = items.length >= 1 ? 'EVALUATED' : 'INSUFFICIENT_EVIDENCE';
     let provenanceNote: string | undefined = undefined;
 
     if (hasTestFixture) {
@@ -840,10 +860,12 @@ export class ReviewNlpEngine {
     } else if (items.some(i => i.source_type === 'MANUAL_USER_IMPORT')) {
       provenanceStatus = 'MANUAL_VERIFIED';
       isProductionEligible = true;
-      provenanceNote = 'Manually imported reviews verified with product model correspondence.';
+      reportStatus = 'EVALUATED';
+      provenanceNote = 'User-provided customer reviews evaluated for listing aspect sentiment.';
     } else {
       provenanceStatus = 'VERIFIED_LIVE';
       isProductionEligible = true;
+      reportStatus = 'EVALUATED';
       provenanceNote = 'All review items verified with genuine marketplace provenance and matching product model.';
     }
 

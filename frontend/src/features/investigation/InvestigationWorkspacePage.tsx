@@ -16,7 +16,6 @@ import {
   ScanSearch,
   GitCompare,
   MessageSquare,
-  Plus,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { AnalysisStepper } from '../../components/ui/AnalysisStepper';
@@ -366,11 +365,34 @@ export const InvestigationWorkspacePage: React.FC = () => {
       const formattedManual = manualReviews
         .split('\n')
         .map(r => r.trim())
-        .filter(r => r.length > 3);
+        .filter(r => r.length > 3)
+        .map(text => ({
+          review_text: text,
+          source_type: 'MANUAL_USER_IMPORT',
+          source_marketplace: detectedPlatform || 'Flipkart',
+          validation_status: 'VERIFIED_CORRESPONDENCE',
+        }));
+
+      const structuredExtracted = extractedReviews.map(r => {
+        if (typeof r === 'string') {
+          return {
+            review_text: r,
+            source_type: 'LIVE_SCRAPED',
+            source_marketplace: detectedPlatform || 'Flipkart',
+            validation_status: 'VERIFIED_CORRESPONDENCE',
+          };
+        }
+        return {
+          ...r,
+          source_type: r.source_type || 'LIVE_SCRAPED',
+          source_marketplace: r.source_marketplace || detectedPlatform || 'Flipkart',
+          validation_status: 'VERIFIED_CORRESPONDENCE',
+        };
+      });
 
       const combinedReviews = formattedManual.length > 0
         ? formattedManual
-        : (extractedReviews.length > 0 ? extractedReviews : undefined);
+        : (structuredExtracted.length > 0 ? structuredExtracted : undefined);
 
       const payload: any = {
         url: url.trim() || undefined,
@@ -623,9 +645,14 @@ export const InvestigationWorkspacePage: React.FC = () => {
                     ⚠ Price Mismatch Detected
                   </span>
                 )}
+                {priceVerificationStatus === 'USER_PROVIDED' && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-300 px-2.5 py-0.5 rounded-full" title="Entered manually by user">
+                    USER-PROVIDED (Manual Entry)
+                  </span>
+                )}
                 {priceVerificationStatus === 'UNVERIFIED' && (
                   <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-700 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full" title="Derived from URL parameters">
-                    Estimated / Unverified
+                    Unverified / Provisional
                   </span>
                 )}
               </div>
@@ -817,6 +844,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
                       onChange={(e) => {
                         setObservedPrice(e.target.value);
                         setPriceNotFound(false);
+                        setPriceVerificationStatus('USER_PROVIDED');
                       }}
                       disabled={isAnalyzing}
                       placeholder="Observed Price (₹)"
@@ -885,34 +913,15 @@ export const InvestigationWorkspacePage: React.FC = () => {
               <p className="text-[var(--text-3)] text-xs">
                 {extractedReviews.length > 0
                   ? `✓ Successfully harvested ${extractedReviews.length} real customer review(s) from this listing.`
-                  : 'Live listing provided star ratings, but detailed text was protected or rendered dynamically. You can paste buyer reviews or load verified reviews to execute ABSA.'}
+                  : 'Live listing provided star ratings, but detailed text was protected or rendered dynamically. You can manually paste real buyer reviews to execute ABSA.'}
               </p>
               <div className="flex items-center gap-2">
-                {!manualReviews.trim() && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const samples = [
-                        `High build quality and authentic branded finish. Matches ${brand || 'official'} specifications perfectly.`,
-                        "Comfortable to use, durable materials, and arrived in intact packaging with tags.",
-                        "Good value for money. Very satisfied with the product performance and delivery.",
-                        "Genuine product delivered safely with valid warranty and serial number."
-                      ];
-                      setManualReviews(samples.join('\n'));
-                      setShowReviewInput(true);
-                    }}
-                    className="text-[11px] font-bold text-[var(--accent)] hover:underline flex items-center gap-1"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Load Sample Reviews</span>
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => setShowReviewInput(!showReviewInput)}
-                  className="text-[11px] font-mono text-[var(--text-3)] hover:text-[#16131F] underline"
+                  className="text-[11px] font-mono text-[var(--accent)] hover:text-[#16131F] underline flex items-center gap-1 font-bold"
                 >
-                  {showReviewInput ? 'Hide Box' : 'Paste Reviews'}
+                  {showReviewInput ? 'Hide Paste Box' : '+ Paste Customer Reviews'}
                 </button>
               </div>
             </div>

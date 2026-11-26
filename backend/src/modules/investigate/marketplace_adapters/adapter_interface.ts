@@ -1,8 +1,8 @@
 import { URL } from 'node:url';
 
-export type ValidationStatus = 'EXTRACTED' | 'MANUALLY_ENTERED' | 'UNAVAILABLE' | 'BLOCKED' | 'INVALID' | 'STALE';
+export type ValidationStatus = 'EXTRACTED' | 'MANUALLY_ENTERED' | 'USER_PROVIDED' | 'UNAVAILABLE' | 'BLOCKED' | 'INVALID' | 'STALE';
 
-export type PriceVerificationStatus = 'VERIFIED' | 'PARTIALLY_VERIFIED' | 'UNVERIFIED' | 'NOT_FOUND' | 'CONFLICTING_SOURCES' | ValidationStatus;
+export type PriceVerificationStatus = 'VERIFIED' | 'PARTIALLY_VERIFIED' | 'UNVERIFIED' | 'USER_PROVIDED' | 'NOT_FOUND' | 'CONFLICTING_SOURCES' | ValidationStatus;
 
 export type PriceType = 'SELLING_PRICE' | 'MRP' | 'DISCOUNTED_PRICE' | 'EFFECTIVE_OFFER_PRICE' | 'EMI_INSTALLMENT' | 'SUBSCRIPTION' | 'DELIVERY_CHARGE';
 

@@ -1,7 +1,5 @@
 import { ReviewItem, ReviewSourceType } from './review_nlp_engine';
 import { ExtractedProductData } from './marketplace_adapters';
-import { queryOne, query } from '../../config/database';
-import { RowDataPacket } from 'mysql2';
 
 export type ReviewLifecycleStatus =
   | 'NOT_STARTED'
@@ -129,73 +127,8 @@ export class ReviewRetrieverService {
       }
     }
 
-    // 3. Check historical catalog reviews ONLY if exact canonical product ID or SKU/ASIN is known
-    if (rawCandidateReviews.length === 0) {
-      try {
-        interface AnnotationReviewRow extends RowDataPacket {
-          task_payload_json: string;
-        }
-
-        let effectiveCanonicalId = canonicalProductId;
-
-        if (!effectiveCanonicalId && skuOrModel) {
-          interface ProductLookupRow extends RowDataPacket {
-            canonical_product_id: string;
-          }
-          const lookupRows = await query<ProductLookupRow[]>(
-            `SELECT canonical_product_id FROM canonical_products 
-             WHERE source_product_id = ? OR canonical_product_id = ? 
-             LIMIT 1`,
-            [skuOrModel, skuOrModel]
-          );
-          if (lookupRows && lookupRows.length > 0) {
-            effectiveCanonicalId = lookupRows[0].canonical_product_id;
-          }
-        }
-
-        if (effectiveCanonicalId) {
-          const rows = await query<AnnotationReviewRow[]>(
-            `SELECT task_payload_json FROM annotation_tasks
-             WHERE canonical_product_id = ?
-               AND target_entity_type = 'REVIEW'
-             LIMIT 20`,
-            [effectiveCanonicalId]
-          );
-
-          if (rows && rows.length > 0) {
-            for (const row of rows) {
-              try {
-                const payload = typeof row.task_payload_json === 'string' ? JSON.parse(row.task_payload_json) : row.task_payload_json;
-                const text = payload.review_text || payload.text;
-                if (typeof text === 'string' && text.trim().length > 3) {
-                  rawCandidateReviews.push({
-                    review_text: text.trim(),
-                    rating: typeof payload.rating === 'number' ? payload.rating : 4.0,
-                    reviewer_name: payload.reviewer_name || 'Verified Customer',
-                    date: payload.date || 'Historical Verified Purchase',
-                    verified_purchase: true,
-                    source_type: 'CROSS_MARKETPLACE_CORRESPONDENCE',
-                    source_marketplace: payload.marketplace || marketplace,
-                    source_url: payload.listing_url || url,
-                    product_model: skuOrModel || undefined,
-                    retrieval_method: 'CATALOG_INDEX',
-                    retrieval_timestamp: new Date().toISOString(),
-                    validation_status: 'VERIFIED_CORRESPONDENCE',
-                  });
-                }
-              } catch {
-                // ignore JSON parse error
-              }
-            }
-            if (rawCandidateReviews.length > 0) {
-              retrievalProvenance = 'INDEXED_CATALOG_ARCHIVE';
-            }
-          }
-        }
-      } catch {
-        // Continue gracefully if database is unreachable
-      }
-    }
+    // 3. Strict Real-Source Invariant: Never inject historical catalog/annotation reviews into live listing investigations.
+    // If live scraping or user input yielded 0 reviews, honestly maintain 0 reviews.
 
     const effectiveRatingsCount = ratingsCount || extractedData?.ratings_count || null;
     const effectiveStarRating = claimedStarRating || extractedData?.claimed_star_rating || null;

@@ -567,7 +567,7 @@ export const InvestigationDetailPage: React.FC = () => {
 
   const absaAspectData = hasReviews && s5.aspects && s5.aspects.length > 0
     ? s5.aspects
-        .filter((a) => (a.mention_count || 0) > 0 || (a.satisfaction_pct || 0) > 0 || a.sentiment_score !== null)
+        .filter((a) => (a.mention_count || 0) > 0)
         .map((a) => ({
           aspect: a.display_name,
           Satisfaction: a.satisfaction_pct ?? Math.round(Math.max(0, Math.min(100, (((a.sentiment_score ?? 0) + 1.0) / 2.0) * 100))),
@@ -1801,8 +1801,15 @@ export const InvestigationDetailPage: React.FC = () => {
             {/* 4 KPI Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
-                <div className="text-[10px] font-mono text-[var(--text-3)] uppercase font-semibold">
-                  Observed Listing Price
+                <div className="flex items-center justify-between">
+                  <div className="text-[10px] font-mono text-[var(--text-3)] uppercase font-semibold">
+                    Observed Listing Price
+                  </div>
+                  {(s1.provenance === 'USER_PROVIDED' || (s1 as any).price_verification_status === 'USER_PROVIDED') && (
+                    <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-300">
+                      USER-PROVIDED
+                    </span>
+                  )}
                 </div>
                 <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
                   {s1.observed_price_inr ? `₹${s1.observed_price_inr.toLocaleString('en-IN')}` : 'Price unavailable'}
@@ -2646,6 +2653,14 @@ export const InvestigationDetailPage: React.FC = () => {
                       <span className="text-xs font-mono font-bold text-[#16131F] bg-white px-2.5 py-1 rounded-full border border-[var(--line)]">
                         Quality: {s6?.is_sharp ? 'Sharp' : 'Evaluated'}
                       </span>
+                    </div>
+                  </div>
+
+                  {/* Mode B Availability Notice */}
+                  <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold">Manufacturer catalog specification image unavailable.</span> Perceptual feature comparison is omitted to prevent false concordance. Computer vision evaluated listing image sharpness, packaging text OCR, and zero-shot categorization directly from the marketplace listing asset.
                     </div>
                   </div>
 

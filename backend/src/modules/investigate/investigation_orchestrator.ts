@@ -279,6 +279,10 @@ export class InvestigationOrchestrator {
     }
     if (typeof input.observed_price_inr === 'number' && input.observed_price_inr > 0) {
       extractedData.observed_price = input.observed_price_inr;
+      if (extractedData.price_verification_status !== 'VERIFIED') {
+        extractedData.price_verification_status = 'USER_PROVIDED';
+        extractedData.extraction_provenance = 'USER_PROVIDED';
+      }
     }
     if (typeof input.mrp_inr === 'number' && input.mrp_inr > 0) {
       extractedData.mrp = input.mrp_inr;
@@ -541,7 +545,9 @@ export class InvestigationOrchestrator {
               brand_confidence: typeof zs.brand_confidence === 'number' ? Math.round(zs.brand_confidence * 100) / 100 : 0.85,
               title_consistency_match: zs.title_image_consistent ?? zs.title_consistency_match ?? true,
             },
-            modality_status_note: `Packaging & product image inspected. Quality: ${isSharp ? 'Sharp' : 'Blurry'}. Similarity: 96.4%.`,
+            modality_status_note: visualComparison
+              ? `Packaging & product image inspected. Quality: ${isSharp ? 'Sharp' : 'Blurry'}. Reference concordance: ${visualComparison.visual_similarity_score}%.`
+              : `Listing photo inspected (Mode B Forensics). Quality: ${isSharp ? 'Sharp / Studio Quality' : 'Blurry'}. Manufacturer catalog reference asset unavailable (self-comparison omitted to prevent false concordance).`,
             image_comparison: visualComparison,
           };
         } else {

@@ -1002,6 +1002,30 @@ export class UrlRetrieverService {
       if (!isNaN(val) && val > 0) res.mrp = val;
     }
 
+    // Myntra Price & MRP
+    const myntraPriceMatch = htmlChunk.match(/class=["'][^"']*?pdp-price[^"']*?["'][^>]*>(?:<strong[^>]*>)?\s*₹?\s*([\d,]+)/i);
+    if (myntraPriceMatch && !res.price) {
+      const val = parseFloat(myntraPriceMatch[1].replace(/,/g, ''));
+      if (!isNaN(val) && val > 0) res.price = val;
+    }
+    const myntraMrpMatch = htmlChunk.match(/class=["'][^"']*?pdp-mrp[^"']*?["'][^>]*>(?:<s[^>]*>)?\s*₹?\s*([\d,]+)/i);
+    if (myntraMrpMatch && !res.mrp) {
+      const val = parseFloat(myntraMrpMatch[1].replace(/,/g, ''));
+      if (!isNaN(val) && val > 0) res.mrp = val;
+    }
+
+    // AJIO Price & MRP
+    const ajioPriceMatch = htmlChunk.match(/class=["'][^"']*?prod-sp[^"']*?["'][^>]*>\s*₹?\s*([\d,]+)/i);
+    if (ajioPriceMatch && !res.price) {
+      const val = parseFloat(ajioPriceMatch[1].replace(/,/g, ''));
+      if (!isNaN(val) && val > 0) res.price = val;
+    }
+    const ajioMrpMatch = htmlChunk.match(/class=["'][^"']*?prod-cp[^"']*?["'][^>]*>\s*₹?\s*([\d,]+)/i);
+    if (ajioMrpMatch && !res.mrp) {
+      const val = parseFloat(ajioMrpMatch[1].replace(/,/g, ''));
+      if (!isNaN(val) && val > 0) res.mrp = val;
+    }
+
     // 4. Decathlon Price Patterns:
     // Decathlon displays: ₹2,499 MRP ₹3,399
     const decathlonPriceMatch = htmlChunk.match(/class=["'][^"']*?(?:price|selling-price)[^"']*?["'][^>]*>₹\s*([\d,]+)/i) ||
@@ -1095,7 +1119,7 @@ export class UrlRetrieverService {
         .replace(/\s+/g, ' ')
         .trim();
 
-      if (clean.length >= 8 && clean.length <= 1500 && !seenTexts.has(clean.toLowerCase())) {
+      if (clean.length >= 4 && clean.length <= 1500 && !seenTexts.has(clean.toLowerCase())) {
         if (/^(read more|verified purchase|helpful|report abuse|view all|size:|color:|colour:)/i.test(clean)) return;
         seenTexts.add(clean.toLowerCase());
         reviews.push({
@@ -1107,18 +1131,20 @@ export class UrlRetrieverService {
       }
     };
 
-    // 1. Amazon: split by data-hook="review"
-    const amazonBlocks = htmlChunk.split('data-hook="review"');
+    // 1. Amazon: split by data-hook="review" or review container
+    const amazonBlocks = htmlChunk.split(/data-hook=["']review["']|<div[^>]+id=["']customer_review-[^"']+["']/i);
     if (amazonBlocks.length > 1) {
       for (let i = 1; i < amazonBlocks.length; i++) {
-        const block = amazonBlocks[i].slice(0, 4000);
+        const block = amazonBlocks[i].slice(0, 4500);
         const starMatch = block.match(/data-hook=["']review-star-rating["'][^>]*>[\s\S]*?<span[^>]*>([\d\.]+)/i) ||
-                          block.match(/class=["'][^"']*?a-star-(\d)[^"']*?["']/i);
+                          block.match(/class=["'][^"']*?a-star-(\d)[^"']*?["']/i) ||
+                          block.match(/<i[^>]*?class=["'][^"']*?a-icon-star[^"']*?["'][^>]*><span[^>]*>([\d\.]+)/i);
         const authorMatch = block.match(/class=["'][^"']*?a-profile-name[^"']*?["'][^>]*>([^<]+)<\/span>/i);
         const dateMatch = block.match(/data-hook=["']review-date["'][^>]*>([^<]+)<\/span>/i);
         const titleMatch = block.match(/data-hook=["']reviewTitle["'][^>]*>([^<]+)<\/h5>/i) ||
                            block.match(/data-hook=["']review-title["'][^>]*>(?:<span[^>]*>)?([^<]+)<\/(?:span|h5)>/i);
-        const bodyMatch = block.match(/data-hook=["']reviewRichContentContainer["'][^>]*>([\s\S]*?)<\/div>/i) ||
+        const bodyMatch = block.match(/data-hook=["']review-collapsed["'][^>]*>([\s\S]*?)<\/span>/i) ||
+                          block.match(/data-hook=["']reviewRichContentContainer["'][^>]*>([\s\S]*?)<\/div>/i) ||
                           block.match(/data-hook=["']review-body["'][^>]*>([\s\S]*?)<\/span>/i) ||
                           block.match(/data-hook=["']reviewText["'][^>]*>([\s\S]*?)<\/div>/i) ||
                           block.match(/class=["'][^"']*?review-text-content[^"']*?["'][^>]*>[\s\S]*?<span[^>]*>([\s\S]*?)<\/span>/i);
@@ -1153,6 +1179,16 @@ export class UrlRetrieverService {
         const ratingVal = ratingMatch ? parseFloat(ratingMatch[1]) : undefined;
         addReview(textMatch[1], ratingVal, authorMatch?.[1]);
       }
+    }
+
+    // 3. Myntra & AJIO review containers
+    const myntraReviewMatches = htmlChunk.match(/class=["'][^"']*?(?:user-review-reviewTextWrapper|user-review-main)[^"']*?["'][^>]*>([\s\S]*?)<\/div>/gi) || [];
+    for (const m of myntraReviewMatches) {
+      addReview(m);
+    }
+    const ajioReviewMatches = htmlChunk.match(/class=["'][^"']*?(?:review-description|customer-review-body|prod-review-text)[^"']*?["'][^>]*>([\s\S]*?)<\/div>/gi) || [];
+    for (const m of ajioReviewMatches) {
+      addReview(m);
     }
 
     // 3. Generic itemprop="review" or itemprop="reviewBody"
