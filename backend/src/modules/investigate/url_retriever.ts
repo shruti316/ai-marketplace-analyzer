@@ -132,9 +132,9 @@ export class UrlRetrieverService {
       mrp = Math.round(Number(qMrp));
     }
 
-    // 2. Path patterns with price indicator: /(?:price|rs|inr|cost|deal|offer|val|amt)[-_:=/]*([1-9][0-9]{2,5})/i
+    // 2. Path patterns with price indicator: /(?:^|[-_/:])(?:price|rs|inr|cost|deal|offer|val|amt)[-_:=/]+([1-9][0-9]{2,5})(?:[-_/:?#]|$)/i
     if (!price) {
-      const pathMatch = url.pathname.match(/(?:price|rs|inr|cost|deal|offer|val|amt)[-_:=/]*([1-9][0-9]{2,5})/i);
+      const pathMatch = url.pathname.match(/(?:^|[-_/:])(?:price|rs|inr|cost|deal|offer|val|amt)[-_:=/]+([1-9][0-9]{2,5})(?:[-_/:?#]|$)/i);
       if (pathMatch) {
         const val = Number(pathMatch[1]);
         if (val >= 50 && val <= 500000) price = val;
@@ -143,7 +143,7 @@ export class UrlRetrieverService {
 
     // 3. Path patterns with currency prefix e.g. /inr-2499/ or /rs-2499/
     if (!price) {
-      const currMatch = url.pathname.match(/(?:inr|rs)[-_]([1-9][0-9]{2,5})/i);
+      const currMatch = url.pathname.match(/(?:^|[-_/:])(?:inr|rs)[-_]([1-9][0-9]{2,5})(?:[-_/:?#]|$)/i);
       if (currMatch) {
         const val = Number(currMatch[1]);
         if (val >= 50 && val <= 500000) price = val;
@@ -543,8 +543,8 @@ export class UrlRetrieverService {
       // Fallback gracefully to slug extraction if live network retrieval is blocked
     }
 
-    const finalPrice = urlPriceData.price || slugData.observed_price || null;
-    const finalMrp = urlPriceData.mrp || slugData.mrp || null; // Invariant: Never invent MRP via multipliers
+    const finalPrice = wasBlocked ? null : (urlPriceData.price || slugData.observed_price || null);
+    const finalMrp = wasBlocked ? null : (urlPriceData.mrp || slugData.mrp || null); // Invariant: Never invent MRP via multipliers
     const fallbackStatus: PriceVerificationStatus = wasBlocked
       ? 'BLOCKED'
       : finalPrice !== null
