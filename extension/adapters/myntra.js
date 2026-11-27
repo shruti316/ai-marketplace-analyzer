@@ -114,6 +114,12 @@
           star = Math.round(parseNumber(starEl.textContent) || 5);
         }
 
+        let reviewTitle = '';
+        const titleEl = block.querySelector('div.user-review-reviewTitle, p.user-review-reviewTitle');
+        if (titleEl) {
+          reviewTitle = titleEl.textContent.trim();
+        }
+
         let text = '';
         const textEl = block.querySelector('div.user-review-reviewTextWrapper, p.user-review-reviewText');
         if (textEl) {
@@ -132,12 +138,16 @@
           author = authorEl.textContent.trim();
         }
 
+        const isVerified = Boolean(block.querySelector('span.user-review-verified')) || /verified/i.test(block.textContent);
+
         if (text && text.length > 3) {
           reviews.push({
             rating: star,
+            title: reviewTitle || undefined,
             text,
             date,
             author,
+            verified_purchase: isVerified,
             source: 'browser_extension'
           });
         }

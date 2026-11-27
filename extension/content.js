@@ -13,6 +13,15 @@
     if (window.MyntraAdapter && window.MyntraAdapter.matches(href)) {
       return window.MyntraAdapter;
     }
+    if (window.AjioAdapter && window.AjioAdapter.matches(href)) {
+      return window.AjioAdapter;
+    }
+    if (window.CromaAdapter && window.CromaAdapter.matches(href)) {
+      return window.CromaAdapter;
+    }
+    if (window.DecathlonAdapter && window.DecathlonAdapter.matches(href)) {
+      return window.DecathlonAdapter;
+    }
     return null;
   }
 
@@ -23,7 +32,7 @@
         sendResponse({
           success: false,
           error: 'UNSUPPORTED_MARKETPLACE',
-          message: 'TrustSphere currently supports Amazon.in, Flipkart, and Myntra.'
+          message: 'TrustSphere currently supports Amazon India, Flipkart, Myntra, AJIO, Croma, and Decathlon.'
         });
         return true;
       }

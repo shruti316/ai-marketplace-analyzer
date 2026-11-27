@@ -10,7 +10,7 @@ import { trustClient } from '../trust/trust.client';
 import { investigationRepository } from '../investigation_history/investigation_history.repository';
 import { getApplicationPool } from '../../config/database';
 import { ProductIntelligenceReport } from '../investigate/investigation_orchestrator';
-import { ReviewLifecycleStatus } from '../investigate/review_retriever';
+import { reviewRetrieverService, ReviewLifecycleStatus } from '../investigate/review_retriever';
 
 // Hinglish vocabulary dictionary
 const HINGLISH_DICTIONARY: Record<string, { sentiment: 'NEGATIVE' | 'POSITIVE'; meaning: string }> = {
@@ -712,8 +712,41 @@ export class IngestService {
       resolvedCategory = 'General E-Commerce';
     }
 
-    // Step 3: Run NLP on ingested reviews
-    const nlpFindings = this.analyzeReviewsNlp(resolvedReviews, rawUrl, resolvedCategory, resolvedTitle, sourceTag);
+    // Step 3: Review Retrieval, Normalization, Deduplication and Provenance Validation
+    const websiteTrust = websiteTrustService.evaluateWebsite(parsedUrl);
+    const reviewRetrieval = await reviewRetrieverService.retrieveAndValidateReviews({
+      url: rawUrl,
+      marketplace: websiteTrust.domain,
+      productTitle: resolvedTitle,
+      brand: resolvedBrand,
+      inputReviews: resolvedReviews,
+      extractedData: {
+        reviews: [],
+        ratings_count: payload.ratingSummary?.count || resolvedReviews.length,
+        claimed_star_rating: payload.ratingSummary?.score || null,
+      } as any,
+      ratingsCount: payload.ratingSummary?.count,
+      claimedStarRating: payload.ratingSummary?.score,
+    });
+
+    const eligibleReviews = reviewRetrieval.eligible_review_items;
+
+    // Run NLP on validated and deduplicated reviews
+    const nlpFindings = this.analyzeReviewsNlp(
+      eligibleReviews.map((r) => ({
+        text: r.review_text,
+        title: r.review_title,
+        rating: r.rating,
+        author: r.reviewer_name,
+        date: r.date,
+        verified_purchase: r.verified_purchase,
+        source: r.retrieval_method,
+      })),
+      rawUrl,
+      resolvedCategory,
+      resolvedTitle,
+      sourceTag
+    );
 
     // Step 4: Run CV on ingested images
     const cvFindings = await this.analyzeImagesCv(resolvedImages, resolvedTitle, resolvedBrand);
@@ -726,7 +759,6 @@ export class IngestService {
     );
 
     // Step 6: Website and Seller Trust
-    const websiteTrust = websiteTrustService.evaluateWebsite(parsedUrl);
     const sellerTrust = sellerTrustService.evaluateSeller({
       title: resolvedTitle,
       brand: resolvedBrand,
@@ -735,7 +767,7 @@ export class IngestService {
       mrp: resolvedMrp,
       seller_name: resolvedSeller,
       marketplace: websiteTrust.domain,
-      reviews: resolvedReviews.map((r) => ({ review_text: r.text, rating: r.rating })),
+      reviews: eligibleReviews.map((r) => ({ review_text: r.review_text, rating: r.rating })),
     } as any);
 
     // Build Decoupled Trust Score
@@ -756,15 +788,15 @@ export class IngestService {
       sellerRating: nlpFindings.satisfaction_index ? (nlpFindings.satisfaction_index / 100) * 5 : null,
       fulfillmentType: 'Marketplace Fulfillment',
       claimedStarRating: nlpFindings.satisfaction_index ? (nlpFindings.satisfaction_index / 100) * 5 : null,
-      ratingsCount: nlpFindings.reviews_analyzed_count,
+      ratingsCount: reviewRetrieval.published_ratings_count || reviewRetrieval.reviews_discovered,
       nlpReport: {
-        status: nlpFindings.reviews_analyzed_count > 0 ? 'EVALUATED' : 'NO_REVIEWS',
-        provenance_status: 'VERIFIED_LIVE',
+        status: reviewRetrieval.reviews_analyzed > 0 ? 'EVALUATED' : 'NO_REVIEWS',
+        provenance_status: reviewRetrieval.reviews_analyzed > 0 ? 'VERIFIED_LIVE' : 'NO_REVIEWS',
         is_production_eligible: true,
-        published_review_count: nlpFindings.reviews_analyzed_count,
-        retrieved_review_count: nlpFindings.reviews_analyzed_count,
-        reviews_analyzed_count: nlpFindings.reviews_analyzed_count,
-        overall_sentiment_score: nlpFindings.reviews_analyzed_count > 0 ? (nlpFindings.satisfaction_index - 50) / 50 : null,
+        published_review_count: reviewRetrieval.published_ratings_count || reviewRetrieval.reviews_discovered,
+        retrieved_review_count: reviewRetrieval.reviews_retrieved,
+        reviews_analyzed_count: reviewRetrieval.reviews_analyzed,
+        overall_sentiment_score: reviewRetrieval.reviews_analyzed > 0 ? (nlpFindings.satisfaction_index - 50) / 50 : null,
         satisfaction_index: nlpFindings.satisfaction_index,
         sentiment_distribution: { positive_percentage: 70, neutral_percentage: 20, negative_percentage: 10, mixed_percentage: 0 },
         aspects: nlpFindings.aspects,
@@ -834,12 +866,12 @@ export class IngestService {
         primary_image_url: resolvedImages[0] || null,
         specifications: {
           'Data Ingest Source': sourceTag,
-          'Visible Reviews Harvested': `${nlpFindings.reviews_analyzed_count} reviews`,
+          'Visible Reviews Harvested': `${reviewRetrieval.reviews_retrieved} retrieved (${reviewRetrieval.reviews_analyzed} eligible)`,
           'Listing Images Captured': `${cvFindings.images_analyzed_count} images`,
         },
         retrieval_timestamp: nowIso,
         provenance: sourceTag,
-        status_note: `Ingested via ${sourceTag} (${nlpFindings.reviews_analyzed_count} reviews, ${cvFindings.images_analyzed_count} images).`,
+        status_note: `Ingested via ${sourceTag} (${reviewRetrieval.reviews_analyzed} reviews analyzed, ${cvFindings.images_analyzed_count} images).`,
       },
       section_2_website_trust: websiteTrust,
       section_3_seller_trust: {
@@ -923,24 +955,35 @@ export class IngestService {
         })),
       },
       section_5_review_intelligence: {
-        overall_sentiment_score: nlpFindings.reviews_analyzed_count > 0 ? (nlpFindings.satisfaction_index - 50) / 50 : null,
+        overall_sentiment_score: reviewRetrieval.reviews_analyzed > 0 ? (nlpFindings.satisfaction_index - 50) / 50 : null,
         satisfaction_index: nlpFindings.satisfaction_index,
         aspects: nlpFindings.aspects,
         rating_review_dissonance_detected: nlpFindings.dissonance_flags.length > 0,
         positive_themes: nlpFindings.aspects.flatMap((a: any) => a.top_praises || []).slice(0, 4),
         negative_themes: nlpFindings.aspects.flatMap((a: any) => a.top_complaints || []).slice(0, 4),
         complaints: nlpFindings.aspects.flatMap((a: any) => a.top_complaints || []).slice(0, 4),
-        published_review_count: nlpFindings.reviews_analyzed_count,
-        retrieved_review_count: nlpFindings.reviews_analyzed_count,
-        reviews_analyzed_count: nlpFindings.reviews_analyzed_count,
+        published_review_count: reviewRetrieval.published_ratings_count,
+        retrieved_review_count: reviewRetrieval.reviews_retrieved,
+        reviews_retrieved: reviewRetrieval.reviews_retrieved,
+        reviews_discovered: reviewRetrieval.reviews_discovered,
+        reviews_validated: reviewRetrieval.reviews_validated,
+        reviews_eligible: reviewRetrieval.reviews_eligible,
+        reviews_quarantined: reviewRetrieval.reviews_quarantined,
+        duplicate_reviews_count: reviewRetrieval.duplicate_reviews_count,
+        reviews_analyzed_count: reviewRetrieval.reviews_analyzed,
+        unique_reviews_count: reviewRetrieval.reviews_eligible,
+        sample_size_warning: nlpFindings.low_sample_warning ? 'Sample size is limited (< 5 reviews). Findings are preliminary.' : null,
         sample_reviews: nlpFindings.sample_quotes.map((q) => ({
           rating: q.rating,
           review_text: q.review_text,
           sentiment: q.sentiment,
         })),
-        lifecycle_status: (nlpFindings.reviews_analyzed_count > 0 ? 'COMPLETED' : 'NO_REVIEWS_FOUND') as ReviewLifecycleStatus,
-        retrieval_provenance: sourceTag,
-        status: nlpFindings.reviews_analyzed_count > 0 ? 'EVALUATED' : 'NO_REVIEWS',
+        lifecycle_status: reviewRetrieval.status,
+        retrieval_provenance: reviewRetrieval.retrieval_provenance,
+        provenance_status: reviewRetrieval.eligible_review_items.length > 0 ? 'VERIFIED_LIVE' : 'NO_REVIEWS',
+        is_production_eligible: true,
+        provenance_note: reviewRetrieval.provenance_note,
+        status: (reviewRetrieval.reviews_analyzed > 0 ? 'EVALUATED' : 'NO_REVIEWS') as any,
       },
       section_6_visual_packaging: {
         evaluation_state: cvFindings.images_analyzed_count > 0 ? 'COMPLETED' : 'NOT_PROVIDED',

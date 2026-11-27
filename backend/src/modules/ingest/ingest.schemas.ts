@@ -2,9 +2,11 @@ import { z } from 'zod';
 
 export const ingestReviewItemSchema = z.object({
   rating: z.number().min(1).max(5).optional(),
+  title: z.string().optional(),
   text: z.string().min(1, 'Review text cannot be empty'),
   date: z.string().optional(),
   author: z.string().optional(),
+  verified_purchase: z.boolean().optional(),
   source: z.string().optional(),
 });
 
@@ -21,6 +23,12 @@ export const ingestPayloadSchema = z.object({
   description: z.string().optional().nullable(),
   category: z.string().optional().nullable(),
   brand: z.string().optional().nullable(),
+  marketplace: z.string().optional().nullable(),
+  identifier: z.string().optional().nullable(),
+  ratingSummary: z.object({
+    score: z.number().nullable().optional(),
+    count: z.number().nullable().optional(),
+  }).optional().nullable(),
 });
 
 export type IngestPayload = z.infer<typeof ingestPayloadSchema>;

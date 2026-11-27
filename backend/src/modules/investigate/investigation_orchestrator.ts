@@ -125,6 +125,7 @@ export interface ProductIntelligenceReport {
     complaints: string[];
     published_review_count?: number | null;
     retrieved_review_count?: number;
+    reviews_retrieved?: number;
     reviews_analyzed_count: number;
     unique_reviews_count?: number;
     sample_size_warning?: string | null;
@@ -132,6 +133,7 @@ export interface ProductIntelligenceReport {
     reviews_validated?: number;
     reviews_eligible?: number;
     reviews_quarantined?: number;
+    duplicate_reviews_count?: number;
     lifecycle_status?: ReviewLifecycleStatus;
     retrieval_provenance?: string;
     sentiment_distribution?: {
@@ -755,6 +757,7 @@ export class InvestigationOrchestrator {
       complaints: hasReviews ? nlpReport.complaints : [],
       published_review_count: reviewRetrieval.published_ratings_count,
       retrieved_review_count: reviewRetrieval.reviews_retrieved,
+      reviews_retrieved: reviewRetrieval.reviews_retrieved,
       reviews_analyzed_count: hasReviews ? nlpReport.reviews_analyzed_count : 0,
       unique_reviews_count: hasReviews ? nlpReport.unique_reviews_count : 0,
       sample_size_warning: hasReviews ? nlpReport.sample_size_warning : null,
@@ -762,6 +765,7 @@ export class InvestigationOrchestrator {
       reviews_validated: reviewRetrieval.reviews_validated,
       reviews_eligible: reviewRetrieval.reviews_eligible,
       reviews_quarantined: reviewRetrieval.reviews_quarantined,
+      duplicate_reviews_count: reviewRetrieval.duplicate_reviews_count,
       lifecycle_status: reviewRetrieval.status,
       retrieval_provenance: reviewRetrieval.retrieval_provenance,
       sentiment_distribution: nlpReport.sentiment_distribution,

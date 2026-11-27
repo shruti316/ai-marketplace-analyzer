@@ -11,6 +11,9 @@
     "*://*.amazon.in/*",
     "*://*.flipkart.com/*",
     "*://*.myntra.com/*",
+    "*://*.ajio.com/*",
+    "*://*.croma.com/*",
+    "*://*.decathlon.in/*",
     "https://ai-marketplace-backend.onrender.com/*",
     "https://ai-marketplace-analyzer.vercel.app/*",
     "http://localhost:5000/*",
@@ -31,12 +34,18 @@
       "matches": [
         "*://*.amazon.in/*",
         "*://*.flipkart.com/*",
-        "*://*.myntra.com/*"
+        "*://*.myntra.com/*",
+        "*://*.ajio.com/*",
+        "*://*.croma.com/*",
+        "*://*.decathlon.in/*"
       ],
       "js": [
         "adapters/amazon.js",
         "adapters/flipkart.js",
         "adapters/myntra.js",
+        "adapters/ajio.js",
+        "adapters/croma.js",
+        "adapters/decathlon.js",
         "content.js"
       ],
       "run_at": "document_idle"

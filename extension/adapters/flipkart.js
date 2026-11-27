@@ -89,8 +89,14 @@
           star = Math.round(parseNumber(starEl.textContent) || 5);
         }
 
+        let reviewTitle = '';
+        const titleEl = block.querySelector('p._2-N8zT, div.row > p._2-N8zT, div._2-N8zT');
+        if (titleEl) {
+          reviewTitle = titleEl.textContent.trim();
+        }
+
         let text = '';
-        const textEl = block.querySelector('div.t-ZTKy div div, div.ZmyHeo div div, div.t-ZTKy');
+        const textEl = block.querySelector('div.t-ZTKy div div, div.ZmyHeo div div, div.t-ZTKy, div.ZmyHeo');
         if (textEl) {
           text = textEl.textContent.trim().replace(/READ MORE$/i, '').trim();
         }
@@ -107,12 +113,16 @@
           author = authorEl.textContent.trim();
         }
 
+        const isVerified = Boolean(block.querySelector('span._2mcDuH, span._1eF84H')) || /certified buyer/i.test(block.textContent);
+
         if (text && text.length > 3) {
           reviews.push({
             rating: star,
+            title: reviewTitle || undefined,
             text,
             date,
             author,
+            verified_purchase: isVerified,
             source: 'browser_extension'
           });
         }

@@ -1095,19 +1095,32 @@ export class UrlRetrieverService {
    */
   public parseDomReviews(htmlChunk: string, marketplace?: string): Array<{
     review_text: string;
+    review_title?: string;
     rating?: number;
     reviewer_name?: string;
     date?: string;
+    verified_purchase?: boolean;
+    source_marketplace?: string;
   }> {
     const reviews: Array<{
       review_text: string;
+      review_title?: string;
       rating?: number;
       reviewer_name?: string;
       date?: string;
+      verified_purchase?: boolean;
+      source_marketplace?: string;
     }> = [];
     const seenTexts = new Set<string>();
 
-    const addReview = (text: string, rating?: number, reviewer?: string, date?: string) => {
+    const addReview = (
+      text: string,
+      rating?: number,
+      reviewer?: string,
+      date?: string,
+      title?: string,
+      verified?: boolean
+    ) => {
       if (!text || typeof text !== 'string') return;
       const clean = text
         .replace(/<[^>]+>/g, ' ')
@@ -1119,14 +1132,17 @@ export class UrlRetrieverService {
         .replace(/\s+/g, ' ')
         .trim();
 
-      if (clean.length >= 4 && clean.length <= 1500 && !seenTexts.has(clean.toLowerCase())) {
-        if (/^(read more|verified purchase|helpful|report abuse|view all|size:|color:|colour:)/i.test(clean)) return;
+      if (clean.length >= 4 && clean.length <= 2500 && !seenTexts.has(clean.toLowerCase())) {
+        if (/^(read more|verified purchase|certified buyer|helpful|report abuse|view all|size:|color:|colour:)/i.test(clean)) return;
         seenTexts.add(clean.toLowerCase());
         reviews.push({
           review_text: clean,
+          review_title: title ? title.trim() : undefined,
           rating: typeof rating === 'number' && !isNaN(rating) && rating >= 1 && rating <= 5 ? rating : undefined,
           reviewer_name: reviewer ? reviewer.trim() : undefined,
           date: date ? date.trim() : undefined,
+          verified_purchase: verified ?? true,
+          source_marketplace: marketplace,
         });
       }
     };
@@ -1154,58 +1170,105 @@ export class UrlRetrieverService {
           rTitle = '';
         }
         let rBody = bodyMatch ? bodyMatch[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
-        let fullText = '';
-        if (rTitle && rBody && !rBody.toLowerCase().includes(rTitle.toLowerCase())) {
-          fullText = `${rTitle}. ${rBody}`;
-        } else {
-          fullText = rBody || rTitle;
-        }
-
+        const fullText = rBody || rTitle;
         const ratingVal = starMatch ? parseFloat(starMatch[1]) : 5.0;
-        addReview(fullText, ratingVal, authorMatch?.[1]?.trim(), dateMatch?.[1]?.trim());
+        const isVerified = Boolean(block.match(/data-hook=["']avp-badge["']/i)) || /verified purchase/i.test(block);
+        addReview(fullText, ratingVal, authorMatch?.[1]?.trim(), dateMatch?.[1]?.trim(), rTitle || undefined, isVerified);
       }
     }
 
     // 2. Flipkart: _2wzgFH / ZmyHeo / EPCmJX
-    const flipkartReviewBlocks = htmlChunk.match(/<div[^>]*?class=["'][^"']*?(?:_2wzgFH|EPCmJX|col\s+_2wzgFH)[^"']*?["'][\s\S]*?<\/div>\s*<\/div>/gi) ||
-                                 htmlChunk.match(/<div[^>]*?class=["'][^"']*?ZmyHeo[^"']*?["'][\s\S]*?<\/div>/gi) || [];
-    for (const block of flipkartReviewBlocks) {
-      const textMatch = block.match(/class=["'][^"']*?ZmyHeo[^"']*?["'][^>]*>[\s\S]*?<div>(?:<div[^>]*>)?([\s\S]*?)(?:<\/div>)?<\/div>/i) ||
-                        block.match(/class=["'][^"']*?ZmyHeo[^"']*?["'][^>]*>([\s\S]*?)<\/div>/i);
-      const ratingMatch = block.match(/class=["'][^"']*?(?:_3LWZlK|XQDdHH)[^"']*?["'][^>]*>([\d\.]+)/i);
-      const authorMatch = block.match(/class=["'][^"']*?_2sc7ZR[^"']*?["'][^>]*>([^<]+)<\/p>/i);
+    const flipkartBlocks = htmlChunk.split(/<div[^>]*?class=["'][^"']*?(?:_2wzgFH|EPCmJX|col\s+_2wzgFH)[^"']*?["']/i);
+    if (flipkartBlocks.length > 1) {
+      for (let i = 1; i < flipkartBlocks.length; i++) {
+        const block = flipkartBlocks[i].slice(0, 4500);
+        const textMatch = block.match(/class=["'][^"']*?ZmyHeo[^"']*?["'][^>]*>[\s\S]*?<div>(?:<div[^>]*>)?([\s\S]*?)(?:<\/div>)?<\/div>/i) ||
+                          block.match(/class=["'][^"']*?ZmyHeo[^"']*?["'][^>]*>([\s\S]*?)<\/div>/i);
+        const titleMatch = block.match(/class=["'][^"']*?(?:_2-N8zT|p\s+_2-N8zT)[^"']*?["'][^>]*>([^<]+)<\/p>/i);
+        const ratingMatch = block.match(/class=["'][^"']*?(?:_3LWZlK|XQDdHH)[^"']*?["'][^>]*>([\d\.]+)/i);
+        const authorMatch = block.match(/class=["'][^"']*?_2sc7ZR[^"']*?["'][^>]*>([^<]+)<\/p>/i);
+        const dateMatch = block.match(/class=["'][^"']*?_2sc7ZR[^"']*?["'][^>]*>[^<]+<\/p>[\s\S]*?<p[^>]*>([^<]+)<\/p>/i);
+        const isVerified = /certified buyer/i.test(block);
 
-      if (textMatch && textMatch[1]) {
-        const ratingVal = ratingMatch ? parseFloat(ratingMatch[1]) : undefined;
-        addReview(textMatch[1], ratingVal, authorMatch?.[1]);
+        if (textMatch && textMatch[1]) {
+          const ratingVal = ratingMatch ? parseFloat(ratingMatch[1]) : undefined;
+          addReview(textMatch[1], ratingVal, authorMatch?.[1], dateMatch?.[1], titleMatch?.[1], isVerified);
+        }
       }
     }
 
-    // 3. Myntra & AJIO review containers
-    const myntraReviewMatches = htmlChunk.match(/class=["'][^"']*?(?:user-review-reviewTextWrapper|user-review-main)[^"']*?["'][^>]*>([\s\S]*?)<\/div>/gi) || [];
-    for (const m of myntraReviewMatches) {
-      addReview(m);
-    }
-    const ajioReviewMatches = htmlChunk.match(/class=["'][^"']*?(?:review-description|customer-review-body|prod-review-text)[^"']*?["'][^>]*>([\s\S]*?)<\/div>/gi) || [];
-    for (const m of ajioReviewMatches) {
-      addReview(m);
+    // 3. Myntra: user-review-reviewTextWrapper / user-review-main
+    const myntraBlocks = htmlChunk.split(/<div[^>]*?class=["'][^"']*?(?:user-review-main|detailed-reviews-userReviewsContainer)[^"']*?["']/i);
+    if (myntraBlocks.length > 1) {
+      for (let i = 1; i < myntraBlocks.length; i++) {
+        const block = myntraBlocks[i].slice(0, 4500);
+        const textMatch = block.match(/class=["'][^"']*?user-review-reviewTextWrapper[^"']*?["'][^>]*>([\s\S]*?)<\/div>/i);
+        const ratingMatch = block.match(/class=["'][^"']*?user-review-starRating[^"']*?["'][^>]*>([\d\.]+)/i);
+        const authorMatch = block.match(/class=["'][^"']*?user-review-left[^"']*?["'][^>]*><span[^>]*>([^<]+)<\/span>/i);
+        const isVerified = /verified/i.test(block);
+        if (textMatch && textMatch[1]) {
+          addReview(textMatch[1], ratingMatch ? parseFloat(ratingMatch[1]) : undefined, authorMatch?.[1], undefined, undefined, isVerified);
+        }
+      }
     }
 
-    // 3. Generic itemprop="review" or itemprop="reviewBody"
+    // 4. AJIO: review-description / customer-review-body / prod-review-text / reviewBlock
+    const ajioBlocks = htmlChunk.split(/<div[^>]*?class=["'][^"']*?(?:review-card|customer-review|reviewBlock)[^"']*?["']/i);
+    if (ajioBlocks.length > 1) {
+      for (let i = 1; i < ajioBlocks.length; i++) {
+        const block = ajioBlocks[i].slice(0, 4500);
+        const textMatch = block.match(/class=["'][^"']*?(?:review-description|customer-review-body|prod-review-text)[^"']*?["'][^>]*>([\s\S]*?)<\/div>/i);
+        const titleMatch = block.match(/class=["'][^"']*?review-title[^"']*?["'][^>]*>([\s\S]*?)<\/div>/i);
+        const ratingMatch = block.match(/class=["'][^"']*?(?:star|rating)[^"']*?["'][^>]*>([\d\.]+)/i);
+        const authorMatch = block.match(/class=["'][^"']*?(?:reviewer-name|customer-name|author)[^"']*?["'][^>]*>([\s\S]*?)<\/div>/i);
+        const isVerified = /verified/i.test(block);
+        if (textMatch && textMatch[1]) {
+          addReview(textMatch[1], ratingMatch ? parseFloat(ratingMatch[1]) : undefined, authorMatch?.[1], undefined, titleMatch?.[1], isVerified);
+        }
+      }
+    }
+
+    // 5. Croma: cp-review-item / review-desc / review-comment
+    const cromaBlocks = htmlChunk.split(/<div[^>]*?class=["'][^"']*?(?:cp-review-item|review-item|reviewCard)[^"']*?["']/i);
+    if (cromaBlocks.length > 1) {
+      for (let i = 1; i < cromaBlocks.length; i++) {
+        const block = cromaBlocks[i].slice(0, 4500);
+        const textMatch = block.match(/class=["'][^"']*?(?:review-desc|review-comment|review-text)[^"']*?["'][^>]*>([\s\S]*?)<\/div>/i);
+        const titleMatch = block.match(/class=["'][^"']*?review-title[^"']*?["'][^>]*>([\s\S]*?)<\/div>/i);
+        const ratingMatch = block.match(/class=["'][^"']*?(?:rating-star|rating-value)[^"']*?["'][^>]*>([\d\.]+)/i);
+        const authorMatch = block.match(/class=["'][^"']*?(?:user-name|reviewer-name)[^"']*?["'][^>]*>([\s\S]*?)<\/div>/i);
+        const isVerified = /verified/i.test(block);
+        if (textMatch && textMatch[1]) {
+          addReview(textMatch[1], ratingMatch ? parseFloat(ratingMatch[1]) : undefined, authorMatch?.[1], undefined, titleMatch?.[1], isVerified);
+        }
+      }
+    }
+
+    // 6. Decathlon / BazaarVoice / Generic review cards
+    const decathlonBlocks = htmlChunk.split(/<div[^>]*?class=["'][^"']*?(?:review__item|bv-content-item|review-card)[^"']*?["']/i);
+    if (decathlonBlocks.length > 1) {
+      for (let i = 1; i < decathlonBlocks.length; i++) {
+        const block = decathlonBlocks[i].slice(0, 4500);
+        const textMatch = block.match(/class=["'][^"']*?(?:bv-content-summary-body-text|review__item-body|review-comment|customer-review-text)[^"']*?["'][^>]*>([\s\S]*?)<\/(?:div|p|span)>/i);
+        const titleMatch = block.match(/class=["'][^"']*?(?:bv-content-title|review-title)[^"']*?["'][^>]*>([\s\S]*?)<\/(?:div|p|span)>/i);
+        const ratingMatch = block.match(/class=["'][^"']*?bv-rating-ratio[^"']*?["'][^>]*>([\d\.]+)/i);
+        const authorMatch = block.match(/class=["'][^"']*?(?:bv-author|reviewer-name)[^"']*?["'][^>]*>([\s\S]*?)<\/(?:div|p|span)>/i);
+        const dateMatch = block.match(/class=["'][^"']*?(?:bv-content-datetime|review-date)[^"']*?["'][^>]*>([\s\S]*?)<\/(?:div|p|span)>/i);
+        const isVerified = /verified|certified/i.test(block);
+        if (textMatch && textMatch[1]) {
+          addReview(textMatch[1], ratingMatch ? parseFloat(ratingMatch[1]) : undefined, authorMatch?.[1], dateMatch?.[1], titleMatch?.[1], isVerified);
+        }
+      }
+    }
+
+    // 7. Generic itemprop="review" or itemprop="reviewBody"
     const itempropMatches = htmlChunk.match(/itemprop=["']reviewBody["'][^>]*>([\s\S]*?)<\/(?:div|span|p)>/gi) || [];
     for (const m of itempropMatches) {
       const textContent = m.replace(/^<[^>]+>/, '').replace(/<\/[^>]+>$/, '');
       addReview(textContent);
     }
 
-    // 4. Decathlon / BazaarVoice / Generic review cards
-    const bvMatches = htmlChunk.match(/class=["'][^"']*?(?:bv-content-summary-body-text|review-comment|customer-review-text|review__text)[^"']*?["'][^>]*>([\s\S]*?)<\/(?:div|p|span)>/gi) || [];
-    for (const m of bvMatches) {
-      const textContent = m.replace(/^<[^>]+>/, '').replace(/<\/[^>]+>$/, '');
-      addReview(textContent);
-    }
-
-    return reviews.slice(0, 20);
+    return reviews.slice(0, 25);
   }
 }
 

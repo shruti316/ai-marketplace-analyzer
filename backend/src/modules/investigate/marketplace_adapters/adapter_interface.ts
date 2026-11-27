@@ -80,9 +80,11 @@ export interface ExtractedProductData {
   ratings_count?: number | null;
   reviews?: Array<{
     review_text: string;
+    review_title?: string;
     rating?: number;
     reviewer_name?: string;
     date?: string;
+    verified_purchase?: boolean;
     source_marketplace?: string;
     source_url?: string;
   }>;

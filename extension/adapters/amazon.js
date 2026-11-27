@@ -159,9 +159,19 @@
           if (match) star = Math.round(parseFloat(match[1]));
         }
 
+        // Review Title
+        let reviewTitle = '';
+        const titleEl = block.querySelector('[data-hook="review-title"] span, [data-hook="review-title"], .review-title');
+        if (titleEl) {
+          reviewTitle = titleEl.textContent.trim();
+          if (reviewTitle.toLowerCase().includes('reviewed in') || reviewTitle.toLowerCase().includes('stars')) {
+            reviewTitle = '';
+          }
+        }
+
         // Review Text
         let text = '';
-        const bodyEl = block.querySelector('[data-hook="review-body"] span, .review-text-content span');
+        const bodyEl = block.querySelector('[data-hook="review-body"] span, .review-text-content span, [data-hook="review-collapsed"] span');
         if (bodyEl) {
           text = bodyEl.textContent.trim();
         }
@@ -180,12 +190,17 @@
           author = authorEl.textContent.trim();
         }
 
+        // Verified purchase
+        const isVerified = Boolean(block.querySelector('[data-hook="avp-badge"]')) || /verified purchase/i.test(block.textContent);
+
         if (text && text.length > 3) {
           reviews.push({
             rating: star,
+            title: reviewTitle || undefined,
             text,
             date,
             author,
+            verified_purchase: isVerified,
             source: 'browser_extension'
           });
         }

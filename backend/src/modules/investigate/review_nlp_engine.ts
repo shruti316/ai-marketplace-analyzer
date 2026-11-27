@@ -23,6 +23,7 @@ export type ReviewValidationStatus = 'VERIFIED_CORRESPONDENCE' | 'MODEL_MISMATCH
 
 export interface ReviewItem {
   review_text: string;
+  review_title?: string;
   rating?: number; // 1 to 5
   reviewer_name?: string;
   date?: string;
@@ -31,9 +32,10 @@ export interface ReviewItem {
   source_marketplace?: string;
   source_url?: string;
   product_model?: string;
-  retrieval_method?: 'AUTOMATED_SCRAPE' | 'MANUAL_IMPORT' | 'CATALOG_INDEX' | 'FIXTURE';
+  retrieval_method?: 'AUTOMATED_SCRAPE' | 'MANUAL_IMPORT' | 'CATALOG_INDEX' | 'FIXTURE' | 'DOM_CLIENT_EXTRACTION';
   retrieval_timestamp?: string;
-  validation_status?: ReviewValidationStatus;
+  validation_status?: ReviewValidationStatus | 'DUPLICATE_QUARANTINED' | 'LOW_ENTROPY_QUARANTINED';
+  review_hash?: string;
 }
 
 export interface AspectFinding {
