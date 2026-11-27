@@ -37,6 +37,8 @@ export interface CompetitorComparisonSnapshot {
   cheapest_verified_offer?: ExactMarketplaceOffer;
   price_dispersion_inr: number;
   corridor_status: 'MULTIPLE_VERIFIED_OFFERS' | 'SINGLE_OFFER_ONLY' | 'NO_VERIFIED_OFFERS';
+  cross_marketplace_comparison_status: 'AVAILABLE' | 'UNAVAILABLE_SINGLE_OFFER' | 'UNAVAILABLE_NO_OFFERS';
+  matching_confidence_explanation: string;
   search_context: {
     category_searched: string;
     normalized_categories: string[];
@@ -253,8 +255,8 @@ export class CompetitorDiscoveryService {
     }
 
     const overlap = common / Math.max(tTokens.length, cTokens.length);
-    // Exact model requires high keyword overlap (>= 0.60)
-    return { isExactModel: overlap >= 0.60, tokenOverlap: overlap };
+    // Exact model requires high keyword overlap (>= 0.65) to prevent category drift
+    return { isExactModel: overlap >= 0.65, tokenOverlap: overlap };
   }
 
   /**
@@ -588,7 +590,21 @@ export class CompetitorDiscoveryService {
 
     const corridorStatus = exactOffers.length > 1
       ? 'MULTIPLE_VERIFIED_OFFERS'
-      : 'SINGLE_OFFER_ONLY';
+      : exactOffers.length === 1
+      ? 'SINGLE_OFFER_ONLY'
+      : 'NO_VERIFIED_OFFERS';
+
+    const crossMarketplaceStatus = exactOffers.length > 1
+      ? 'AVAILABLE'
+      : exactOffers.length === 1
+      ? 'UNAVAILABLE_SINGLE_OFFER'
+      : 'UNAVAILABLE_NO_OFFERS';
+
+    const matchingConfidenceExplanation = exactOffers.length > 1
+      ? `Exact product matches identified across multi-store catalog using strict SKU/model token concordance (>=65% token overlap). Real observed selling prices compared.`
+      : exactOffers.length === 1
+      ? `Only 1 verified marketplace offer is currently recorded for this specific product identifier. Cross-marketplace comparison is unavailable until independent verified offers from additional merchant platforms are indexed.`
+      : `No verified identical marketplace offers indexed for this exact product specification.`;
 
     const explanation = alternatives.length > 0
       ? `Discovered ${alternatives.length} verified alternatives within category corridor [${categoryAliases.join(', ')}] across ₹${minPriceCorridor.toLocaleString('en-IN')}–₹${maxPriceCorridor.toLocaleString('en-IN')}.`
@@ -600,6 +616,8 @@ export class CompetitorDiscoveryService {
       cheapest_verified_offer: cheapestOffer,
       price_dispersion_inr: priceDispersion,
       corridor_status: corridorStatus,
+      cross_marketplace_comparison_status: crossMarketplaceStatus,
+      matching_confidence_explanation: matchingConfidenceExplanation,
       search_context: {
         category_searched: category,
         normalized_categories: categoryAliases,

@@ -81,6 +81,8 @@ export interface ReviewNlpReport {
   published_review_count?: number | null;
   retrieved_review_count: number;
   reviews_analyzed_count: number;
+  unique_reviews_count: number;
+  sample_size_warning?: string | null;
   overall_sentiment_score: number | null; // -1.0 to +1.0
   satisfaction_index: number | null; // 0 to 100
   sentiment_distribution: {
@@ -760,6 +762,8 @@ export class ReviewNlpEngine {
         published_review_count: options?.publishedReviewCount ?? (typeof options?.ratingsCount === 'number' ? options.ratingsCount : null),
         retrieved_review_count: 0,
         reviews_analyzed_count: 0,
+        unique_reviews_count: 0,
+        sample_size_warning: 'No customer reviews provided on this listing.',
         overall_sentiment_score: null,
         satisfaction_index: null,
         sentiment_distribution: { positive_percentage: 0, neutral_percentage: 0, negative_percentage: 0, mixed_percentage: 0 },
@@ -1067,11 +1071,35 @@ export class ReviewNlpEngine {
     }
 
     const limitations: string[] = [];
-    if (total < 5) {
-      limitations.push(`Small sample size (${total} review(s) analyzed). Aspect confidence is preliminary.`);
+    let confidenceScore: number;
+    let sampleSizeWarning: string | null = null;
+    const uniqueCount = Math.max(0, total - duplicates.size);
+
+    if (total === 0) {
+      confidenceScore = 0.0;
+    } else if (total < 5) {
+      // Small / preliminary sample: capped strictly <= 0.48
+      confidenceScore = Math.min(0.48, 0.20 + (total * 0.06));
+      sampleSizeWarning = `Preliminary review sample (N=${total}). With fewer than 5 reviews, sentiment scores reflect individual buyer experiences rather than a statistically representative customer opinion.`;
+      limitations.push(sampleSizeWarning);
+    } else if (total < 15) {
+      // Moderate sample: 0.50 to 0.75
+      confidenceScore = Math.min(0.75, 0.50 + ((total - 5) * 0.025));
+      sampleSizeWarning = `Moderate review sample (N=${total}). Useful for aspect sentiment trends, but sample size is insufficient for narrow confidence intervals.`;
+      limitations.push(sampleSizeWarning);
+    } else {
+      // Representative sample: 0.75 to 0.95
+      confidenceScore = Math.min(0.95, 0.75 + ((total - 15) * 0.01));
+      sampleSizeWarning = null;
     }
 
-    const confidenceScore = total >= 10 ? 0.92 : total >= 3 ? 0.82 : 0.65;
+    // Do not inflate confidence based on repeated or duplicated reviews
+    if (duplicates.size > 0 && total > 0) {
+      const dupePenalty = (duplicates.size / total) * 0.25;
+      confidenceScore = Math.max(0.15, confidenceScore - dupePenalty);
+      limitations.push(`Confidence reduced due to ${duplicates.size} duplicate/repetitive reviews detected.`);
+    }
+    confidenceScore = Math.round(confidenceScore * 100) / 100;
 
     // Compute 4-way classification
     const qualityAspects = ['quality', 'performance', 'battery', 'build_quality', 'durability_reliability', 'comfort_usability'];
@@ -1130,6 +1158,8 @@ export class ReviewNlpEngine {
       published_review_count: options?.publishedReviewCount ?? (typeof options?.ratingsCount === 'number' ? options.ratingsCount : null),
       retrieved_review_count: options?.retrievedReviewCount ?? total,
       reviews_analyzed_count: total,
+      unique_reviews_count: uniqueCount,
+      sample_size_warning: sampleSizeWarning,
       overall_sentiment_score: avgScore,
       satisfaction_index: satisfactionIndex,
       sentiment_distribution: {

@@ -126,6 +126,8 @@ export interface ProductIntelligenceReport {
     published_review_count?: number | null;
     retrieved_review_count?: number;
     reviews_analyzed_count: number;
+    unique_reviews_count?: number;
+    sample_size_warning?: string | null;
     reviews_discovered?: number;
     reviews_validated?: number;
     reviews_eligible?: number;
@@ -200,6 +202,8 @@ export interface ProductIntelligenceReport {
       fake_threshold: number;
       is_anomalous: boolean;
       status: 'MULTIPLE_VERIFIED_OFFERS' | 'SINGLE_OFFER_ONLY';
+      cross_marketplace_comparison_status?: 'AVAILABLE' | 'UNAVAILABLE_SINGLE_OFFER' | 'UNAVAILABLE_NO_OFFERS';
+      matching_confidence_explanation?: string;
     };
     exact_offers: ExactMarketplaceOffer[];
     cheapest_offer?: ExactMarketplaceOffer;
@@ -700,7 +704,12 @@ export class InvestigationOrchestrator {
       ratingsCount: reviewRetrieval.published_ratings_count,
       nlpReport,
       hasVisionProvided: visualFindings.evaluation_state === 'COMPLETED' && visualFindings.image_uploaded,
+      hasVisualComparison: Boolean(visualFindings.image_comparison),
+      visualComparisonSimilarity: visualFindings.image_comparison?.visual_similarity_score ?? null,
+      hasVisionForensics: visualFindings.evaluation_state === 'COMPLETED' && !visualFindings.image_comparison,
+      hasVerifiedOcrMetrology: false,
       hasOcrExtracted: visualFindings.packaging_ocr?.compliance_status === 'TEXT_EXTRACTED_SUCCESSFULLY',
+      reviewCount: eligibleReviewItems.length,
     });
 
     const mlTrustScore = fiveDimensionResult.overall_trust_score;
@@ -747,6 +756,8 @@ export class InvestigationOrchestrator {
       published_review_count: reviewRetrieval.published_ratings_count,
       retrieved_review_count: reviewRetrieval.reviews_retrieved,
       reviews_analyzed_count: hasReviews ? nlpReport.reviews_analyzed_count : 0,
+      unique_reviews_count: hasReviews ? nlpReport.unique_reviews_count : 0,
+      sample_size_warning: hasReviews ? nlpReport.sample_size_warning : null,
       reviews_discovered: reviewRetrieval.reviews_discovered,
       reviews_validated: reviewRetrieval.reviews_validated,
       reviews_eligible: reviewRetrieval.reviews_eligible,
@@ -975,6 +986,8 @@ export class InvestigationOrchestrator {
           fake_threshold: fakeThreshold,
           is_anomalous: isSteepDiscountAnomaly,
           status: competitorSnapshot.corridor_status === 'MULTIPLE_VERIFIED_OFFERS' ? 'MULTIPLE_VERIFIED_OFFERS' : 'SINGLE_OFFER_ONLY',
+          cross_marketplace_comparison_status: competitorSnapshot.cross_marketplace_comparison_status,
+          matching_confidence_explanation: competitorSnapshot.matching_confidence_explanation,
         },
         exact_offers: competitorSnapshot.exact_product_offers,
         cheapest_offer: competitorSnapshot.cheapest_verified_offer,

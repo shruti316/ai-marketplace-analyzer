@@ -223,6 +223,8 @@ export interface ProductIntelligenceReport {
     retrieved_review_count?: number;
     reviews_retrieved?: number;
     reviews_analyzed_count: number;
+    unique_reviews_count?: number;
+    sample_size_warning?: string | null;
     reviews_discovered?: number;
     reviews_validated?: number;
     reviews_eligible?: number;

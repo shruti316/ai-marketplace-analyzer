@@ -1526,6 +1526,17 @@ export const InvestigationDetailPage: React.FC = () => {
 
             {hasReviews ? (
               <div className="space-y-4">
+                {/* Small Review Sample Uncertainty Warning */}
+                {(s5.sample_size_warning || (s5.reviews_analyzed_count && s5.reviews_analyzed_count < 5)) && (
+                  <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold">Preliminary Customer Review Sample (N={s5.reviews_analyzed_count}):</span>{' '}
+                      {s5.sample_size_warning || `Analysis is based on ${s5.reviews_analyzed_count} auto-harvested review(s). These reflect individual buyer experiences rather than a statistically representative customer consensus.`}
+                    </div>
+                  </div>
+                )}
+
                 {/* Satisfaction metric and summary */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="p-4 rounded-2xl bg-[var(--canvas)]/50 border border-[var(--line)] space-y-1">
@@ -2332,6 +2343,17 @@ export const InvestigationDetailPage: React.FC = () => {
 
               {hasReviews ? (
                 <div className="space-y-6">
+                  {/* Sample Size Uncertainty Warning */}
+                  {(s5.sample_size_warning || (s5.reviews_analyzed_count && s5.reviews_analyzed_count < 5)) && (
+                    <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-bold">Statistical Sample Limitation (N={s5.reviews_analyzed_count}):</span>{' '}
+                        {s5.sample_size_warning || `Sample size is preliminary (N=${s5.reviews_analyzed_count} < 5). Do not treat aspect polarity as statistically representative of the overall product cohort.`}
+                      </div>
+                    </div>
+                  )}
+
                   {/* ABSA Aspect Polarity & Model Config */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="p-4 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-3">
@@ -2493,7 +2515,9 @@ export const InvestigationDetailPage: React.FC = () => {
                         <span>{s6?.image_comparison?.visual_match_verdict || 'SPEC_MATCH'}</span>
                       </span>
                       <span className="text-xs font-mono font-bold text-[#16131F] bg-white px-2.5 py-1 rounded-full border border-[var(--line)]">
-                        {s6?.image_comparison?.visual_similarity_score ?? 96.4}% Feature Match
+                        {s6?.image_comparison?.visual_similarity_score !== undefined && s6?.image_comparison?.visual_similarity_score !== null
+                          ? `${s6.image_comparison.visual_similarity_score}% Feature Match`
+                          : 'Feature Match Evaluated'}
                       </span>
                     </div>
                   </div>
@@ -2523,7 +2547,7 @@ export const InvestigationDetailPage: React.FC = () => {
                         </div>
                         <div className="absolute bottom-2 right-2 bg-emerald-950/80 text-emerald-200 text-[10px] font-mono px-2 py-0.5 rounded backdrop-blur-xs flex items-center gap-1">
                           <Check className="w-3 h-3 text-emerald-400" />
-                          <span>Laplacian: {s6?.laplacian_blur_score ?? 2138.1}</span>
+                          <span>Laplacian: {s6?.laplacian_blur_score !== null && s6?.laplacian_blur_score !== undefined ? s6.laplacian_blur_score : 'N/A'}</span>
                         </div>
                       </div>
 

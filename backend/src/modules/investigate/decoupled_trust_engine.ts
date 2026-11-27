@@ -89,7 +89,12 @@ export interface FiveDimensionInput {
   ratingsCount?: number | null;
   nlpReport?: ReviewNlpReport | null;
   hasVisionProvided?: boolean;
+  hasVisualComparison?: boolean;
+  visualComparisonSimilarity?: number | null;
+  hasVisionForensics?: boolean;
+  hasVerifiedOcrMetrology?: boolean;
   hasOcrExtracted?: boolean;
+  reviewCount?: number;
 }
 
 export class DecoupledTrustEngine {
@@ -242,12 +247,16 @@ export class DecoupledTrustEngine {
    * Evaluated on merchant tier, fulfillment type, marketplace governance, and seller tenure.
    */
   public evaluateSellerReliability(input: FiveDimensionInput): DimensionEvaluation {
-    const { sellerName, sellerRating, fulfillmentType, platformName } = input;
+    const { sellerName, sellerRating, fulfillmentType, platformName, brand, url } = input;
     const positiveSignals: string[] = [];
     const riskFactors: string[] = [];
     const missingData: string[] = [];
 
-    const hasSellerName = Boolean(sellerName && sellerName.trim() && sellerName !== 'Third-Party Marketplace Seller' && sellerName !== 'Marketplace Seller');
+    const brandClean = (brand || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const isDirectDtcDomain = Boolean(url && brandClean.length >= 3 && url.hostname.toLowerCase().replace(/[^a-z0-9]/g, '').includes(brandClean));
+    const effectiveSellerName = sellerName || (isDirectDtcDomain ? `${brand} Direct Store` : null);
+
+    const hasSellerName = Boolean(effectiveSellerName && effectiveSellerName.trim() && effectiveSellerName !== 'Third-Party Marketplace Seller' && effectiveSellerName !== 'Marketplace Seller');
     const hasSellerRating = typeof sellerRating === 'number' && sellerRating > 0;
 
     if (!hasSellerName && !hasSellerRating && (!fulfillmentType || fulfillmentType === 'null')) {
@@ -268,10 +277,11 @@ export class DecoupledTrustEngine {
 
     let score = 75; // baseline
     let confidence = 0.70;
-    const sName = (sellerName || '').toLowerCase();
+    const sName = (effectiveSellerName || '').toLowerCase();
 
     // 1. Brand Flagship or Direct Store
     const isBrandDirect =
+      isDirectDtcDomain ||
       sName.includes('decathlon') ||
       sName.includes('apple') ||
       sName.includes('nike') ||
@@ -643,11 +653,15 @@ export class DecoupledTrustEngine {
     // 1. Assessed dimensions <= 2 (coverage < 75%)
     // 2. OR price is manually entered AND reviews are unassessed/quarantined (product_quality.score === null)
     // 3. OR price is manually entered AND seller reliability is unassessed (seller_reliability.score === null)
+    // 4. OR seller reliability is completely unassessed
+    // 5. OR review sample is small (reviewCount < 5)
     const isSparseEvidence =
       assessedDimensions.length <= 2 ||
       coveragePercent < 75 ||
       (isManualPrice && product_quality.score === null) ||
-      (isManualPrice && seller_reliability.score === null);
+      (isManualPrice && seller_reliability.score === null) ||
+      (seller_reliability.status === 'UNASSESSED') ||
+      (input?.reviewCount !== undefined && input.reviewCount < 5);
 
     let avgConfidence = assessedDimensions.length > 0
       ? (
@@ -825,37 +839,85 @@ export class DecoupledTrustEngine {
     });
 
     // 5. Computer Vision Modality
+    // Requirements:
+    // 1. CLIP category classification must not be treated as authenticity evidence.
+    // 2. Laplacian sharpness must not increase authenticity confidence.
+    // 3. Exact-model visual comparison may contribute ONLY when an independent, relevant manufacturer reference image is available (similarity >= 90%).
+    // 4. Mode B listing forensics (no manufacturer spec) must remain neutral (Delta = 0).
+    // 5. Missing image must not penalize (Zero-Penalty Invariant: Delta = 0).
     const isVisionProvided = Boolean(input?.hasVisionProvided);
-    const visionDelta = isVisionProvided ? +4 : 0;
+    const hasVisualComparison = Boolean(input?.hasVisualComparison && (input?.visualComparisonSimilarity ?? 0) >= 90);
+
+    let visionDelta = 0;
+    let visionStatus: 'EVALUATED' | 'NOT_PROVIDED' | 'UNASSESSED' = 'NOT_PROVIDED';
+    let visionRawScore: number | null = null;
+    let visionLabel = 'Zero-Penalty Invariant';
+    let visionDesc = 'Zero-penalty invariant active: No packaging image submitted, zero score penalty applied.';
+
+    if (hasVisualComparison) {
+      visionDelta = +4;
+      visionStatus = 'EVALUATED';
+      visionRawScore = input?.visualComparisonSimilarity ?? 95;
+      visionLabel = 'Manufacturer Spec Match';
+      visionDesc = `Independent manufacturer specification reference match confirmed (${visionRawScore}% visual concordance).`;
+    } else if (isVisionProvided) {
+      visionDelta = 0; // Mode B Listing Forensics is NEUTRAL! CLIP & sharpness do not prove authenticity
+      visionStatus = 'EVALUATED';
+      visionRawScore = 50;
+      visionLabel = 'Mode B Forensics (Neutral)';
+      visionDesc = 'Listing photo inspected for technical sharpness and category consistency. No independent manufacturer catalog reference image available; authenticity cannot be established from listing images alone (zero penalty applied). CLIP classification and image sharpness do not constitute authenticity proof.';
+    }
+
     contributions.push({
       key: 'vision',
       title: 'Computer Vision & Hashing',
       modality_name: 'Computer Vision (ZeroGPU CLIP / Offline ResNet-18)',
-      status: isVisionProvided ? 'EVALUATED' : 'NOT_PROVIDED',
-      raw_score: isVisionProvided ? 85 : null,
+      status: visionStatus,
+      raw_score: visionRawScore,
       delta: visionDelta,
       max_pts: 10,
-      status_label: isVisionProvided ? 'CLIP / ResNet-18 Match' : 'Zero-Penalty Invariant',
-      description: isVisionProvided
-        ? 'Live ZeroGPU CLIP (ViT-B/32) forward pass and offline ResNet-18 catalog embeddings match. Visual similarity indicates image design consistency only — not physical merchandise authenticity.'
-        : 'Zero-penalty invariant active: No packaging image submitted, zero score penalty applied.',
+      status_label: visionLabel,
+      description: visionDesc,
     });
 
     // 6. Packaging OCR Modality
+    // Requirements:
+    // 1. OCR extraction alone without statutory metrology match must NOT establish authenticity (Delta = 0).
+    // 2. Verified Legal Metrology match (MRP, batch code, manufacturer) contributes +2.
+    // 3. Missing OCR does not penalize (Zero-Penalty Invariant: Delta = 0).
     const isOcrExtracted = Boolean(input?.hasOcrExtracted);
-    const ocrDelta = isOcrExtracted ? +3 : 0;
+    const hasVerifiedOcrMetrology = Boolean(input?.hasVerifiedOcrMetrology);
+
+    let ocrDelta = 0;
+    let ocrStatus: 'EVALUATED' | 'NOT_PROVIDED' | 'UNASSESSED' = 'NOT_PROVIDED';
+    let ocrRawScore: number | null = null;
+    let ocrLabel = 'Zero-Penalty Invariant';
+    let ocrDesc = 'Zero-penalty invariant active: No packaging OCR extracted, zero score penalty applied.';
+
+    if (hasVerifiedOcrMetrology) {
+      ocrDelta = +2;
+      ocrStatus = 'EVALUATED';
+      ocrRawScore = 90;
+      ocrLabel = 'Legal Metrology Corroborated';
+      ocrDesc = 'Statutory declarations (MRP, batch code, manufacturer) corroborated against legal metrology records.';
+    } else if (isOcrExtracted) {
+      ocrDelta = 0; // OCR text detected without statutory metrology corroboration is NEUTRAL
+      ocrStatus = 'EVALUATED';
+      ocrRawScore = 50;
+      ocrLabel = 'OCR Text Detected (Neutral)';
+      ocrDesc = 'Text extracted from packaging or listing image via OCR. OCR extraction alone without independent statutory metrology corroboration does not establish merchandise authenticity.';
+    }
+
     contributions.push({
       key: 'ocr',
       title: 'Packaging OCR & Metrology',
       modality_name: 'Packaging OCR Metrology',
-      status: isOcrExtracted ? 'EVALUATED' : 'NOT_PROVIDED',
-      raw_score: isOcrExtracted ? 90 : null,
+      status: ocrStatus,
+      raw_score: ocrRawScore,
       delta: ocrDelta,
       max_pts: 10,
-      status_label: isOcrExtracted ? 'Statutory Declarations Clear' : 'Zero-Penalty Invariant',
-      description: isOcrExtracted
-        ? 'Packaging declarations (MRP, batch code) extracted via Tesseract OCR against Legal Metrology 2011.'
-        : 'Zero-penalty invariant active: No packaging image submitted, zero score penalty applied.',
+      status_label: ocrLabel,
+      description: ocrDesc,
     });
 
     const sumDeltas = contributions.reduce((acc, c) => acc + c.delta, 0);
@@ -911,9 +973,13 @@ export class DecoupledTrustEngine {
       }
     }
 
-    // Recommendation logic
+    // Recommendation logic: Enforce Sparse Evidence and Unassessed Core Dimension Restrictions
     let recommendation: FiveDimensionTrustResult['recommendation'];
     let rationale: string;
+
+    const isSmallReviewSample = input?.reviewCount !== undefined && input.reviewCount < 5;
+    const isSellerUnassessed = seller_reliability.status === 'UNASSESSED' || seller_reliability.score === null;
+    const isManufacturerSpecUnavailable = !hasVisualComparison;
 
     if (coveragePercent < 50 || assessedDimensions.length <= 1) {
       recommendation = 'INSUFFICIENT_EVIDENCE';
@@ -930,22 +996,31 @@ export class DecoupledTrustEngine {
         rationale = `Assessment is based on sparse evidence (${coveragePercent}% coverage) with self-reported pricing and unverified customer reviews. Trust score capped at ${finalScore}/100. Proceed with caution.`;
       } else if (isSparseEvidence && product_quality.score === null) {
         rationale = `Assessment is based on sparse evidence (${coveragePercent}% coverage). Customer reviews and empirical product quality are unassessed. Proceed with caution.`;
+      } else if (isSellerUnassessed) {
+        rationale = `Assessment is based on partial evidence (${coveragePercent}% coverage). Merchant track record and seller governance are unassessed. Proceed with caution.`;
+      } else if (isSmallReviewSample) {
+        rationale = `Assessment is based on verified pricing and platform evidence, but customer review sample (N=${input?.reviewCount}) is preliminary. Proceed with caution.`;
       } else if (isSparseEvidence) {
         rationale = `Assessment is based on partial evidence (${coveragePercent}% coverage). Merchant track record or product data is unverified. Proceed with caution.`;
       } else {
         rationale = 'Listing is generally acceptable, but minor concerns or missing secondary data warrant review.';
       }
     } else {
-      // Minimal Risk band: Guard against sparse evidence masking
+      // Minimal Risk band (finalScore >= 78): Guard against sparse evidence and unassessed core dimensions masking
       if (isSparseEvidence) {
         recommendation = 'PROCEED_WITH_CAUTION';
         rationale = isManualPrice
           ? `Assessment is based on sparse evidence (${coveragePercent}% coverage) with self-reported pricing. Empirical product quality is unassessed. Trust score capped at ${finalScore}/100. Proceed with caution.`
-          : `Assessment is based on partial evidence (${coveragePercent}% coverage). While platform parameters are healthy, empirical product quality is unassessed. Proceed with caution.`;
+          : `Assessment is based on partial evidence (${coveragePercent}% coverage; ${isSellerUnassessed ? 'seller unassessed' : isSmallReviewSample ? `review sample N=${input?.reviewCount} is preliminary` : 'secondary evidence missing'}). Proceed with caution.`;
       } else if (product_quality.score === null) {
-        // Zero-Penalty Invariant: 3 dimensions verified (75% coverage), but reviews unassessed
         recommendation = 'PROCEED_WITH_CAUTION';
         rationale = `Assessment is based on verified platform, seller governance, and pricing corridor evidence (75% coverage). Customer reviews and empirical product quality are unassessed. Proceed with caution.`;
+      } else if (isSellerUnassessed) {
+        recommendation = 'PROCEED_WITH_CAUTION';
+        rationale = `Assessment is based on verified platform, product reviews, and pricing corridor evidence. Merchant track record and seller governance are unassessed. Proceed with caution.`;
+      } else if (isSmallReviewSample) {
+        recommendation = 'PROCEED_WITH_CAUTION';
+        rationale = `Assessment is based on verified pricing and platform evidence, but customer review sample (N=${input?.reviewCount}) is preliminary and not statistically representative. Proceed with caution.`;
       } else {
         recommendation = 'PROCEED_CONFIDENTLY';
         rationale = 'All evaluated dimensions indicate healthy parameters, verified seller governance, and genuine market pricing.';
