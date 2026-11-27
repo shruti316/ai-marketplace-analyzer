@@ -15,6 +15,7 @@ import { decoupledTrustEngine, FiveDimensionInput } from '../src/modules/investi
 import { reviewNlpEngine } from '../src/modules/investigate/review_nlp_engine';
 import { competitorDiscoveryService } from '../src/modules/investigate/competitor_discovery_service';
 import { ingestService } from '../src/modules/ingest/ingest.service';
+import { closeApplicationPool } from '../src/config/database';
 
 interface ValidationResult {
   checkNumber: string;
@@ -457,7 +458,17 @@ async function runValidation() {
   console.log('========================================================================\n');
 }
 
-runValidation().catch(err => {
+async function main() {
+  try {
+    await runValidation();
+  } finally {
+    console.log('[CLEANUP] Gracefully closing MySQL application connection pool...');
+    await closeApplicationPool();
+    console.log('[CLEANUP] Application pool connections closed successfully.');
+  }
+}
+
+main().catch(err => {
   console.error('[FATAL VALIDATION ERROR]', err);
-  process.exit(1);
+  process.exitCode = 1;
 });
