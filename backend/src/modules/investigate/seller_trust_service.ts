@@ -47,11 +47,7 @@ export class SellerTrustService {
       sLower.includes('appario') ||
       sLower.includes('cloudtail') ||
       sLower.includes('retailnet') ||
-      sLower.includes('infiniti retail') ||
-      (product.fulfillment_type || '').toLowerCase().includes('fulfilled') ||
-      (product.fulfillment_type || '').toLowerCase().includes('assured') ||
-      (product.fulfillment_type || '').toLowerCase().includes('warehouse') ||
-      (product.fulfillment_type || '').toLowerCase().includes('store dispatch')
+      sLower.includes('infiniti retail')
     );
 
     const supporting: string[] = [];

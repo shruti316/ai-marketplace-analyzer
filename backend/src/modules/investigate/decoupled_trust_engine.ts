@@ -291,28 +291,28 @@ export class DecoupledTrustEngine {
       sName.includes('flagship') ||
       (fulfillmentType && fulfillmentType.includes('Brand'));
 
-    // 2. Major Marketplace Warehouse Fulfilled
-    const isPlatformFulfilled =
+    // 2. Verified Corporate Enterprise Merchant (Specific legal entities with MCA registration)
+    const isEnterpriseMerchant =
       sName.includes('appario') ||
       sName.includes('retailnet') ||
       sName.includes('cloudtail') ||
-      (fulfillmentType && (fulfillmentType.includes('Fulfilled') || fulfillmentType.includes('FBA') || fulfillmentType.includes('Assured')));
+      sName.includes('infiniti retail');
 
     if (isBrandDirect) {
       score = 95;
       confidence = 0.95;
       positiveSignals.push(`Official brand flagship merchant: "${sellerName || 'Direct Brand Entity'}"`);
       positiveSignals.push('Direct brand warranty and manufacturer dispatch governance');
-    } else if (isPlatformFulfilled) {
+    } else if (isEnterpriseMerchant) {
       score = 86;
       confidence = 0.88;
-      positiveSignals.push(`Marketplace-managed fulfillment: "${sellerName || 'Platform Warehouse'}"`);
-      positiveSignals.push('Quality-checked warehouse dispatch and return handling guarantee');
+      positiveSignals.push(`Verified enterprise corporate merchant: "${sellerName}"`);
+      positiveSignals.push('Audited enterprise merchant with registered corporate governance');
     } else if (sellerName && sellerName !== 'Marketplace Seller' && sellerName !== 'Third-Party Merchant') {
-      score = 72;
-      confidence = 0.75;
+      score = 65; // Neutral baseline for unverified third-party merchant
+      confidence = 0.55;
       positiveSignals.push(`Independent marketplace merchant: "${sellerName}"`);
-      missingData.push('Seller return fulfillment metrics and historical dispatch times unverified');
+      missingData.push('Merchant corporate registration (CIN/GSTIN) and dispute resolution tenure unverified');
     } else {
       score = 55;
       confidence = 0.50;
@@ -737,14 +737,14 @@ export class DecoupledTrustEngine {
         sellerLabel = 'Official Brand Flagship';
         sellerDesc = `Official direct brand merchant: ${input?.sellerName || 'Direct Brand Entity'}. Direct warranty dispatch.`;
       } else if (s >= 80) {
-        sellerDelta = +8;
-        sellerLabel = 'Platform-Fulfilled';
-        sellerDesc = 'Marketplace-managed warehouse dispatch with verified return governance.';
-      } else if (s >= 65) {
-        sellerDelta = +2;
-        sellerLabel = 'Verified Third-Party';
-        sellerDesc = 'Standard independent merchant profile with marketplace governance.';
-      } else if (s >= 45) {
+        sellerDelta = +6;
+        sellerLabel = 'Verified Enterprise Merchant';
+        sellerDesc = `Audited enterprise corporate retailer: "${input?.sellerName || 'Enterprise Seller'}". Verified corporate governance.`;
+      } else if (s >= 60) {
+        sellerDelta = 0; // Unverified third-party merchant is strictly NEUTRAL (Delta = 0)
+        sellerLabel = 'Unverified Third-Party (Neutral)';
+        sellerDesc = `Independent merchant profile "${input?.sellerName || 'Third-Party Merchant'}". Lacks independent corporate verification (CIN/GSTIN unverified); zero score penalty applied.`;
+      } else if (s >= 40) {
         sellerDelta = -6;
         sellerLabel = 'Unverified Third-Party';
         sellerDesc = 'Merchant lacks tenure or verified public corporate registration history.';
