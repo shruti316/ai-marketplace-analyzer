@@ -66,7 +66,13 @@ export const envSchema = z.object({
   DB_USER: z.string().min(1, 'DB_USER is required'),
   DB_PASSWORD: z.string().default(''),
   DB_NAME: z.string().min(1, 'DB_NAME is required'),
-  DB_SSL: z.coerce.boolean().default(false),
+  DB_SSL: z
+    .union([z.boolean(), z.string()])
+    .transform((val) => val === true || val === 'true' || val === '1')
+    .default(false),
+  // Optional custom CA certificate for strict database TLS verification
+  DB_CA_CERT: z.string().optional(),
+  DB_CA_FILE: z.string().optional(),
   // Optional dedicated credentials for schema migrations
   MIGRATION_DB_USER: z.string().optional(),
   MIGRATION_DB_PASSWORD: z.string().optional(),

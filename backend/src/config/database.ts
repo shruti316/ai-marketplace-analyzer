@@ -1,4 +1,6 @@
-import mysql, { Pool, PoolOptions, Connection, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
+import fs from 'fs';
+import path from 'path';
+import mysql, { Pool, PoolOptions, Connection, PoolConnection, RowDataPacket, ResultSetHeader, SslOptions } from 'mysql2/promise';
 import { getEnv, Env } from './env';
 
 // =============================================================================
@@ -8,6 +10,50 @@ import { getEnv, Env } from './env';
 // =============================================================================
 
 let applicationPool: Pool | null = null;
+
+/**
+ * Resolves SSL/TLS configuration for database connections.
+ * Enforces strict certificate validation (rejectUnauthorized: true) when DB_SSL is enabled.
+ * Uses trusted CA certificates:
+ * 1. Explicit PEM string from env.DB_CA_CERT
+ * 2. Explicit file path from env.DB_CA_FILE
+ * 3. Default system/Node.js root CA store (DigiCert, Let's Encrypt, etc.)
+ * Strictly preserves unencrypted connection (undefined) when DB_SSL is false.
+ * Never silently disables certificate verification.
+ */
+export function buildSslConfig(env: {
+  DB_SSL?: boolean;
+  DB_CA_CERT?: string;
+  DB_CA_FILE?: string;
+}): SslOptions | undefined {
+  if (!env.DB_SSL) {
+    return undefined;
+  }
+
+  let caContent: string | undefined = undefined;
+
+  if (env.DB_CA_CERT && env.DB_CA_CERT.trim()) {
+    caContent = env.DB_CA_CERT.trim();
+  } else if (env.DB_CA_FILE && env.DB_CA_FILE.trim()) {
+    const caPath = path.resolve(env.DB_CA_FILE.trim());
+    if (fs.existsSync(caPath)) {
+      caContent = fs.readFileSync(caPath, 'utf8');
+    } else {
+      throw new Error(`Database TLS configuration error: CA certificate file not found at "${caPath}"`);
+    }
+  }
+
+  const sslConfig: Record<string, unknown> = {
+    rejectUnauthorized: true,
+    minVersion: 'TLSv1.2'
+  };
+
+  if (caContent) {
+    sslConfig.ca = caContent;
+  }
+
+  return sslConfig as SslOptions;
+}
 
 /**
  * Builds base connection configuration using validated environment settings.
@@ -20,7 +66,7 @@ function buildBaseConfig(env: Env): PoolOptions {
     user: env.DB_USER,
     password: env.DB_PASSWORD,
     database: env.DB_NAME,
-    ssl: env.DB_SSL ? { rejectUnauthorized: false } : undefined,
+    ssl: buildSslConfig(env),
     waitForConnections: true,
     connectTimeout: 10000, // 10 second timeout
     timezone: '+00:00', // Enforce UTC
@@ -297,7 +343,7 @@ export function createMigrationPool(overrideConfig?: SafeMigrationPoolOptions): 
     user: migrationUser,
     password: migrationPassword,
     database: env.DB_NAME,
-    ssl: env.DB_SSL ? { rejectUnauthorized: false } : undefined,
+    ssl: buildSslConfig(env),
     waitForConnections: true,
     connectTimeout: overrideConfig?.connectTimeout ?? 10000,
     timezone: '+00:00',

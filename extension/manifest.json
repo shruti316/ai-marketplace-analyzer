@@ -11,6 +11,8 @@
     "*://*.amazon.in/*",
     "*://*.flipkart.com/*",
     "*://*.myntra.com/*",
+    "https://ai-marketplace-backend.onrender.com/*",
+    "https://ai-marketplace-analyzer.vercel.app/*",
     "http://localhost:5000/*",
     "http://127.0.0.1:5000/*",
     "http://localhost:3000/*",
