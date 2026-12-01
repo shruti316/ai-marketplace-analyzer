@@ -67,6 +67,87 @@ export interface ExtractedPriceResult {
   validationStatus: PriceVerificationStatus;
 }
 
+export interface PriceValidationResult {
+  price: number | null;
+  mrp: number | null;
+  discount_percent: number | null;
+  status: PriceVerificationStatus;
+  is_price_inconsistent: boolean;
+  anomaly_note?: string;
+}
+
+/**
+ * Standard Discount and Price Corridor Validation.
+ * Formula: Discount percentage = ((MRP - Selling Price) / MRP) * 100
+ * Rules:
+ * - MRP must be positive (>0).
+ * - Selling price must be positive (>0).
+ * - MRP must normally be >= Selling Price.
+ * - If Selling Price > MRP: flag INVALID_PRICE_DATA (inconsistent relationship). Never display negative discount!
+ * - If MRP is unavailable: display discount as unavailable (null), not 0%.
+ * - Manual prices must be labelled MANUALLY_ENTERED / USER_PROVIDED.
+ */
+export function validatePriceAndDiscount(
+  rawPrice: number | null | undefined,
+  rawMrp: number | null | undefined,
+  sourceStatus?: PriceVerificationStatus
+): PriceValidationResult {
+  const price = (typeof rawPrice === 'number' && !isNaN(rawPrice) && rawPrice > 0) ? Math.round(rawPrice * 100) / 100 : null;
+  const mrp = (typeof rawMrp === 'number' && !isNaN(rawMrp) && rawMrp > 0) ? Math.round(rawMrp * 100) / 100 : null;
+
+  if (!price && !mrp) {
+    return {
+      price: null,
+      mrp: null,
+      discount_percent: null,
+      status: sourceStatus === 'BLOCKED' ? 'BLOCKED' : 'NOT_FOUND',
+      is_price_inconsistent: false,
+      anomaly_note: 'No pricing data found on page or provided in investigation.',
+    };
+  }
+
+  if (price && mrp) {
+    if (price > mrp) {
+      return {
+        price,
+        mrp,
+        discount_percent: null,
+        status: 'INVALID_PRICE_DATA',
+        is_price_inconsistent: true,
+        anomaly_note: `Inconsistent pricing relationship: Selling price (₹${price.toLocaleString()}) exceeds declared MRP (₹${mrp.toLocaleString()}). Selling above MRP violates statutory Legal Metrology rules, or price extraction captured an offer/EMI artifact.`,
+      };
+    }
+    const discount = Math.round(((mrp - price) / mrp) * 100);
+    return {
+      price,
+      mrp,
+      discount_percent: discount >= 0 ? discount : null,
+      status: sourceStatus || 'EXTRACTED',
+      is_price_inconsistent: false,
+    };
+  }
+
+  if (price && !mrp) {
+    return {
+      price,
+      mrp: null,
+      discount_percent: null,
+      status: sourceStatus === 'EXTRACTED' || sourceStatus === 'VERIFIED' ? 'PARTIALLY_EXTRACTED' : (sourceStatus || 'PARTIALLY_EXTRACTED'),
+      is_price_inconsistent: false,
+      anomaly_note: 'Selling price identified; declared manufacturer MRP is unavailable on listing.',
+    };
+  }
+
+  return {
+    price: null,
+    mrp,
+    discount_percent: null,
+    status: 'MANUAL_INPUT_REQUIRED',
+    is_price_inconsistent: false,
+    anomaly_note: 'Declared manufacturer MRP identified, but selling price was not found or requires manual entry.',
+  };
+}
+
 export class UrlRetrieverService {
   /**
    * Validates and normalizes URL against SSRF and protocol exploits.
@@ -110,19 +191,18 @@ export class UrlRetrieverService {
   }
 
   /**
-   * Deterministically parses price and MRP hints embedded in URL query parameters or slug tokens.
+   * Deterministically parses explicit price and MRP hints embedded in URL query parameters or strict price slug tokens.
+   * Excludes ambiguous single-letter tokens ('p'), deal IDs ('deal'), and arbitrary identifiers.
    */
   extractPriceFromUrl(url: URL): { price: number | null; mrp: number | null } {
     let price: number | null = null;
     let mrp: number | null = null;
 
-    // 1. Query parameters: price, sp, cost, selling_price, p, amount
+    // 1. Strict Query parameters: price, selling_price, sp, cost (exclude generic 'p' or 'amt')
     const qPrice = url.searchParams.get('price') ||
-      url.searchParams.get('sp') ||
-      url.searchParams.get('cost') ||
       url.searchParams.get('selling_price') ||
-      url.searchParams.get('p') ||
-      url.searchParams.get('amount');
+      url.searchParams.get('sp') ||
+      url.searchParams.get('cost');
     if (qPrice && !isNaN(Number(qPrice)) && Number(qPrice) >= 50 && Number(qPrice) <= 500000) {
       price = Math.round(Number(qPrice));
     }
@@ -132,9 +212,9 @@ export class UrlRetrieverService {
       mrp = Math.round(Number(qMrp));
     }
 
-    // 2. Path patterns with price indicator: /(?:^|[-_/:])(?:price|rs|inr|cost|deal|offer|val|amt)[-_:=/]+([1-9][0-9]{2,5})(?:[-_/:?#]|$)/i
+    // 2. Strict Path patterns with explicit price indicator e.g. /price-2499/ or /selling-price-2499/
     if (!price) {
-      const pathMatch = url.pathname.match(/(?:^|[-_/:])(?:price|rs|inr|cost|deal|offer|val|amt)[-_:=/]+([1-9][0-9]{2,5})(?:[-_/:?#]|$)/i);
+      const pathMatch = url.pathname.match(/(?:^|[-_/:])(?:selling[-_]?price|price|retail[-_]?price)[-_:=/]+([1-9][0-9]{2,5})(?:[-_/:?#]|$)/i);
       if (pathMatch) {
         const val = Number(pathMatch[1]);
         if (val >= 50 && val <= 500000) price = val;
@@ -340,12 +420,21 @@ export class UrlRetrieverService {
         }
 
         // Brand resolution
-        const resolvedBrand = jsonLdData.brand || embeddedStateData.brand || metaTags['og:brand'] || metaTags['product:brand'] || slugData.brand;
+        let resolvedBrand = jsonLdData.brand || embeddedStateData.brand || metaTags['og:brand'] || metaTags['product:brand'] || slugData.brand;
+        const MARKETPLACE_NAMES = /^(?:amazon(?:\.in)?|flipkart|myntra|ajio|meesho|croma|nykaa|tatacliq)$/i;
+        if (!resolvedBrand || MARKETPLACE_NAMES.test(resolvedBrand.trim())) {
+          const titleBrandMatch = resolvedTitle.match(/^(boAt|Noise|Apple|Samsung|OnePlus|Titan|Sonata|Fastrack|Realme|Sony|JBL|Puma|Nike|Adidas|Bata|Red Tape|Kielz|Klaur|Boult|Zebronics|Fire-Boltt|TAG Heuer)\b/i);
+          if (titleBrandMatch) {
+            resolvedBrand = titleBrandMatch[1];
+          } else if (slugData.brand && !MARKETPLACE_NAMES.test(slugData.brand)) {
+            resolvedBrand = slugData.brand;
+          }
+        }
 
         // Category resolution
         const resolvedCategory = jsonLdData.category || embeddedStateData.category || slugData.category;
 
-        // Image resolution
+        // Image & Gallery extraction (Workstream A: multi-image packaging discovery)
         let domImage: string | null = null;
         const amazonImgMatch = htmlChunk.match(/id=["']landingImage["'][^>]*?data-a-dynamic-image="\{&quot;([^&]+)&quot;/i) ||
                                htmlChunk.match(/id=["']landingImage["'][^>]*?src=["']([^"']+)["']/i) ||
@@ -357,6 +446,19 @@ export class UrlRetrieverService {
         }
 
         const resolvedImage = jsonLdData.image || embeddedStateData.image || domImage || metaData.main_image_url || slugData.main_image_url;
+
+        // Collect unique high-res gallery images (up to 8) so downstream packaging identification can scan secondary angles
+        const gallerySet = new Set<string>(slugData.gallery_images || []);
+        if (resolvedImage) gallerySet.add(resolvedImage);
+        for (const m of htmlChunk.matchAll(/"(?:hiRes|large)"\s*:\s*"(https:\/\/[^"]+)"/g)) {
+          if (gallerySet.size >= 8) break;
+          if (!m[1].includes('sprite') && !m[1].includes('icon')) gallerySet.add(m[1]);
+        }
+        for (const m of htmlChunk.matchAll(/<img[^>]*?class=["'][^"']*?(?:_0DkuPH|q6DClP|DByuf4)[^"']*?["'][^>]*?src=["'](https:\/\/[^"']+)["']/g)) {
+          if (gallerySet.size >= 8) break;
+          gallerySet.add(m[1].replace(/\/image\/\d+\/\d+\//, '/image/832/832/'));
+        }
+        const resolvedGallery = Array.from(gallerySet).slice(0, 8);
 
         // Seller & Merchant extraction
         let extractedSeller: string | null = null;
@@ -400,9 +502,13 @@ export class UrlRetrieverService {
         const resolvedRating = jsonLdData.rating || embeddedStateData.rating || domRating || null;
         const resolvedRatingsCount = jsonLdData.ratings_count || embeddedStateData.ratings_count || domRatingsCount || (domReviews.length > 0 ? domReviews.length : null);
 
-        let discount: number | null = null;
-        if (resolvedPrice !== null && resolvedMrp !== null && resolvedMrp > resolvedPrice) {
-          discount = Math.round(((resolvedMrp - resolvedPrice) / resolvedMrp) * 100);
+        // Standardized Price & Discount Validation (Priority 1)
+        const priceValidation = validatePriceAndDiscount(resolvedPrice, resolvedMrp, verificationStatus);
+        resolvedPrice = priceValidation.price;
+        resolvedMrp = priceValidation.mrp;
+        const discount = priceValidation.discount_percent;
+        if (priceValidation.status) {
+          verificationStatus = priceValidation.status;
         }
 
         const isLiveExtracted = Boolean(resolvedPrice || (jsonLdData.title && !isJunkBotBlockTitle(jsonLdData.title)) || (embeddedStateData.title && !isJunkBotBlockTitle(embeddedStateData.title)));
@@ -501,6 +607,8 @@ export class UrlRetrieverService {
           observed_price: resolvedPrice,
           mrp: resolvedMrp,
           discount_percent: discount,
+          is_price_inconsistent: priceValidation.is_price_inconsistent,
+          price_anomaly_reason: priceValidation.anomaly_note,
           effective_offer_price: resolvedOfferPrice,
           reference_market_price: {
             min: resolvedPrice ? Math.round(resolvedPrice * 0.95) : 0,
@@ -527,6 +635,7 @@ export class UrlRetrieverService {
             ? embeddedStateData.reviews
             : domReviews,
           main_image_url: resolvedImage,
+          gallery_images: resolvedGallery,
           seller_name: resolvedSeller,
           fulfillment_type: resolvedFulfillment,
           extraction_provenance: (priceExtractionSource === 'JSON_LD' || priceExtractionSource === 'EMBEDDED_STATE')
@@ -543,13 +652,21 @@ export class UrlRetrieverService {
       // Fallback gracefully to slug extraction if live network retrieval is blocked
     }
 
-    const finalPrice = wasBlocked ? null : (urlPriceData.price || slugData.observed_price || null);
-    const finalMrp = wasBlocked ? null : (urlPriceData.mrp || slugData.mrp || null); // Invariant: Never invent MRP via multipliers
-    const fallbackStatus: PriceVerificationStatus = wasBlocked
+    const rawFallbackPrice = wasBlocked ? null : (urlPriceData.price || slugData.observed_price || null);
+    const rawFallbackMrp = wasBlocked ? null : (urlPriceData.mrp || slugData.mrp || null);
+    let fallbackStatus: PriceVerificationStatus = wasBlocked
       ? 'BLOCKED'
-      : finalPrice !== null
+      : rawFallbackPrice !== null
       ? 'UNVERIFIED'
       : 'NOT_FOUND';
+
+    const fallbackValidation = validatePriceAndDiscount(rawFallbackPrice, rawFallbackMrp, fallbackStatus);
+    const finalPrice = fallbackValidation.price;
+    const finalMrp = fallbackValidation.mrp;
+    const finalDiscount = fallbackValidation.discount_percent;
+    if (fallbackValidation.status) {
+      fallbackStatus = fallbackValidation.status;
+    }
 
     const fallbackValidatedPrice: ValidatedPriceItem = {
       value: finalPrice,
@@ -562,6 +679,8 @@ export class UrlRetrieverService {
       extracted_at: new Date().toISOString(),
       explanation: wasBlocked
         ? `Automated retrieval was blocked by marketplace access restrictions (${blockReason || 'Anti-Bot Protection'}). Manual price and details entry available.`
+        : fallbackValidation.is_price_inconsistent
+        ? fallbackValidation.anomaly_note
         : finalPrice
         ? 'Derived from URL parameters or fallback adapter defaults. Unverified against live DOM.'
         : 'Price could not be verified from available page data or the retailer challenged automated access.',
@@ -572,7 +691,9 @@ export class UrlRetrieverService {
       title: !isJunkBotBlockTitle(slugData.title) ? slugData.title : 'Marketplace Product Listing',
       observed_price: finalPrice,
       mrp: finalMrp,
-      discount_percent: (finalPrice && finalMrp && finalMrp > finalPrice) ? Math.round(((finalMrp - finalPrice) / finalMrp) * 100) : null,
+      discount_percent: finalDiscount,
+      is_price_inconsistent: fallbackValidation.is_price_inconsistent,
+      price_anomaly_reason: fallbackValidation.anomaly_note,
       validated_price: fallbackValidatedPrice,
       price_verification_status: fallbackStatus,
       price_diagnostics: {
@@ -1027,9 +1148,10 @@ export class UrlRetrieverService {
     }
 
     // 4. Decathlon Price Patterns:
-    // Decathlon displays: ₹2,499 MRP ₹3,399
-    const decathlonPriceMatch = htmlChunk.match(/class=["'][^"']*?(?:price|selling-price)[^"']*?["'][^>]*>₹\s*([\d,]+)/i) ||
-                                htmlChunk.match(/₹\s*([\d,]+)\s*(?:<[^>]+>\s*)*MRP\s*₹\s*([\d,]+)/i);
+    // Decathlon displays: ₹2,499 MRP ₹3,399, or .selling-price and .cross-price
+    const decathlonPriceMatch = htmlChunk.match(/class=["'][^"']*?(?:selling-price|pdp-price)[^"']*?["'][^>]*>₹?\s*([\d,]+)/i) ||
+                                htmlChunk.match(/₹\s*([\d,]+)\s*(?:<[^>]+>\s*)*MRP\s*₹\s*([\d,]+)/i) ||
+                                htmlChunk.match(/class=["'][^"']*?price[^"']*?["'][^>]*>₹\s*([\d,]+)/i);
     if (decathlonPriceMatch && !res.price) {
       const val = parseFloat(decathlonPriceMatch[1].replace(/,/g, ''));
       if (!isNaN(val) && val >= 50) res.price = val;
@@ -1037,6 +1159,12 @@ export class UrlRetrieverService {
         const mrpVal = parseFloat(decathlonPriceMatch[2].replace(/,/g, ''));
         if (!isNaN(mrpVal) && mrpVal >= val) res.mrp = mrpVal;
       }
+    }
+    const decathlonMrpMatch = htmlChunk.match(/class=["'][^"']*?(?:cross-price|strike-price)[^"']*?["'][^>]*>₹?\s*([\d,]+)/i) ||
+                              htmlChunk.match(/data-testid=["']mrp["'][^>]*>₹?\s*([\d,]+)/i);
+    if (decathlonMrpMatch && !res.mrp) {
+      const mrpVal = parseFloat(decathlonMrpMatch[1].replace(/,/g, ''));
+      if (!isNaN(mrpVal) && mrpVal >= 50) res.mrp = mrpVal;
     }
 
     // 5. Croma Price Patterns (cp-price, new-price, final-price)

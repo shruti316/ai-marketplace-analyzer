@@ -1,0 +1,20 @@
+{
+  "model_name": "devanagari_rec_onnx",
+  "source_repo": "xberg-io/paddleocr-onnx-models",
+  "source_files": [
+    "rec/devanagari/model.onnx",
+    "rec/devanagari/dict.txt"
+  ],
+  "input_shape": [
+    "batch_size",
+    3,
+    48,
+    "dynamic_width"
+  ],
+  "output_classes": 570,
+  "dict_entries": 568,
+  "rec_onnx_bytes": 7935595,
+  "rec_onnx_sha256": "2e895a63a7e08932c8b7b65d8bdb87f96b6f075a80c329ab98298ea0915ebf85",
+  "dict_sha256": "09c7440bfc5477e5c41052304b6b185aff8c4a5e8b2b4c23c1c706f6fe1ee9fc",
+  "license": "Apache-2.0 (PaddleOCR ONNX export)"
+}

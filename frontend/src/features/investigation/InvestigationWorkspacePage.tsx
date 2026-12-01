@@ -15,7 +15,7 @@ import {
   Tag,
   ScanSearch,
   GitCompare,
-  MessageSquare,
+  Store,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { AnalysisStepper } from '../../components/ui/AnalysisStepper';
@@ -42,15 +42,14 @@ export const InvestigationWorkspacePage: React.FC = () => {
   const [title, setTitle] = useState<string>('');
   const [brand, setBrand] = useState<string>('');
   const [category, setCategory] = useState<string>('');
+  const [sellerName, setSellerName] = useState<string>('');
   const [observedPrice, setObservedPrice] = useState<string>('');
   const [mrp, setMrp] = useState<string>('');
   const [extractedImageUrl, setExtractedImageUrl] = useState<string | null>(null);
   const [priceNotFound, setPriceNotFound] = useState<boolean>(false);
 
-  // 4. Customer Review & Sentiment Intake state (Section 4)
+  // Background Auto-Extracted Reviews (evaluated in dedicated review stage)
   const [extractedReviews, setExtractedReviews] = useState<any[]>([]);
-  const [manualReviews, setManualReviews] = useState<string>('');
-  const [showReviewInput, setShowReviewInput] = useState<boolean>(false);
 
   // Pipeline Analysis Execution State
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(searchParams.get('analyzing') === 'true');
@@ -72,11 +71,11 @@ export const InvestigationWorkspacePage: React.FC = () => {
     setTitle('');
     setBrand('');
     setCategory('');
+    setSellerName('');
     setObservedPrice('');
     setMrp('');
     setExtractedImageUrl(null);
     setExtractedReviews([]);
-    setManualReviews('');
 
     const trimmed = newUrl.trim().toLowerCase();
     if (trimmed.includes('amazon.in')) {
@@ -137,11 +136,11 @@ export const InvestigationWorkspacePage: React.FC = () => {
     setTitle('');
     setBrand('');
     setCategory('');
+    setSellerName('');
     setObservedPrice('');
     setMrp('');
     setExtractedImageUrl(null);
     setExtractedReviews([]);
-    setManualReviews('');
     setPriceVerificationStatus(null);
     setPriceDiagnosticsNote(null);
 
@@ -267,6 +266,8 @@ export const InvestigationWorkspacePage: React.FC = () => {
       setCategory(inferredCategory);
       setDetectedPlatform(platformName);
       if (imgUrl) setExtractedImageUrl(imgUrl);
+      const extractedSeller = (res as any).seller_name || (res as any).seller || '';
+      if (extractedSeller) setSellerName(extractedSeller);
 
       const revs = (res as any).reviews || [];
       if (Array.isArray(revs) && revs.length > 0) {
@@ -362,17 +363,6 @@ export const InvestigationWorkspacePage: React.FC = () => {
     try {
       const cleanTitle = title.trim() || 'Product Listing Investigation';
 
-      const formattedManual = manualReviews
-        .split('\n')
-        .map(r => r.trim())
-        .filter(r => r.length > 3)
-        .map(text => ({
-          review_text: text,
-          source_type: 'MANUAL_USER_IMPORT',
-          source_marketplace: detectedPlatform || 'Flipkart',
-          validation_status: 'VERIFIED_CORRESPONDENCE',
-        }));
-
       const structuredExtracted = extractedReviews.map(r => {
         if (typeof r === 'string') {
           return {
@@ -390,10 +380,6 @@ export const InvestigationWorkspacePage: React.FC = () => {
         };
       });
 
-      const combinedReviews = formattedManual.length > 0
-        ? formattedManual
-        : (structuredExtracted.length > 0 ? structuredExtracted : undefined);
-
       const payload: any = {
         url: url.trim() || undefined,
         image_base64: attachedImageBase64 || undefined,
@@ -401,10 +387,11 @@ export const InvestigationWorkspacePage: React.FC = () => {
         product_title: cleanTitle,
         brand: brand.trim() || undefined,
         category: category.trim() || undefined,
+        seller_name: sellerName.trim() || undefined,
         observed_price_inr: numPrice > 0 ? numPrice : undefined,
         mrp_inr: numMrp > 0 ? numMrp : undefined,
         marketplace: detectedPlatform || 'Flipkart',
-        reviews: combinedReviews,
+        reviews: structuredExtracted.length > 0 ? structuredExtracted : undefined,
       };
 
       // Run real pipeline request concurrently
@@ -833,6 +820,25 @@ export const InvestigationWorkspacePage: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Seller / Merchant Name */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-mono text-[var(--text-3)] flex items-center gap-1">
+                      <Store className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>Seller / Merchant Name (Optional)</span>
+                    </label>
+                    <span className="text-[10px] text-[var(--text-3)] font-mono">Assessed under Merchant Governance</span>
+                  </div>
+                  <input
+                    type="text"
+                    value={sellerName}
+                    onChange={(e) => setSellerName(e.target.value)}
+                    disabled={isAnalyzing}
+                    placeholder="Seller / Merchant (e.g. RetailNet, Appario Retail, SuperComNet)"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--line)] focus:border-[var(--accent)] outline-none text-xs sm:text-sm text-[var(--ink)] bg-[var(--canvas)]/50 placeholder:text-[var(--text-3)]"
+                  />
+                </div>
+
                 {/* Price Corridor: Observed Price & Claimed MRP */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
@@ -867,106 +873,32 @@ export const InvestigationWorkspacePage: React.FC = () => {
                 {/* Real-time Calculated Discount & Corridor Indicator */}
                 <div className="p-3 rounded-xl bg-[var(--canvas)]/50 border border-[var(--line)] flex items-center justify-between text-xs font-mono">
                   <span className="text-[var(--text-3)]">Calculated Discount:</span>
-                  {discountPercent > 0 ? (
-                    <span className="font-bold text-[var(--ok-ink)] flex items-center gap-1.5">
-                      <span>{discountPercent}% OFF</span>
-                      <span>✓ (Normal Retail Corridor)</span>
+                  {numPrice > 0 && numMrp > 0 && numPrice > numMrp ? (
+                    <span className="font-bold text-rose-600 flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                      <span>Invalid Pricing: Selling Price (₹{numPrice.toLocaleString()}) exceeds MRP (₹{numMrp.toLocaleString()})</span>
                     </span>
+                  ) : numPrice > 0 && !numMrp ? (
+                    <span className="text-amber-700 font-semibold flex items-center gap-1">
+                      <span>MRP Unlisted: Discount unavailable</span>
+                    </span>
+                  ) : numPrice > 0 && numMrp > 0 && numPrice <= numMrp ? (
+                    discountPercent > 80 ? (
+                      <span className="font-bold text-amber-600 flex items-center gap-1.5">
+                        <span>{discountPercent}% OFF</span>
+                        <span>⚠ (Extreme Deep Discount)</span>
+                      </span>
+                    ) : (
+                      <span className="font-bold text-[var(--ok-ink)] flex items-center gap-1.5">
+                        <span>{discountPercent}% OFF</span>
+                        <span>✓ (Normal Retail Corridor)</span>
+                      </span>
+                    )
                   ) : (
                     <span className="text-[var(--text-3)]">Enter Price & MRP to compute corridor</span>
                   )}
                 </div>
               </>
-            )}
-          </div>
-        </div>
-
-        {/* SECTION 4: CUSTOMER REVIEWS & SENTIMENT INTAKE (NLP ABSA) */}
-        <div className="p-5 sm:p-6 rounded-2xl bg-white border border-[var(--line)] shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--line)]">
-            <div className="flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white font-mono">
-                4
-              </span>
-              <span className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--accent)] flex items-center gap-1.5">
-                <MessageSquare className="w-3.5 h-3.5" />
-                <span>Customer Review Intelligence & ABSA</span>
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className={`text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full border ${
-                extractedReviews.length > 0 || manualReviews.trim()
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                  : 'bg-slate-50 text-slate-700 border-slate-200'
-              }`}>
-                {manualReviews.trim()
-                  ? `${manualReviews.split('\n').filter(r => r.trim().length > 3).length} Review(s) Ready for ABSA`
-                  : extractedReviews.length > 0
-                  ? `${extractedReviews.length} Auto-Retrieved Review(s)`
-                  : '0 Live Scraped Reviews'}
-              </span>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <div className="flex items-center justify-between text-xs">
-              <p className="text-[var(--text-3)] text-xs">
-                {extractedReviews.length > 0
-                  ? `✓ Successfully harvested ${extractedReviews.length} real customer review(s) from this listing.`
-                  : 'Live listing provided star ratings, but detailed text was protected or rendered dynamically. You can manually paste real buyer reviews to execute ABSA.'}
-              </p>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowReviewInput(!showReviewInput)}
-                  className="text-[11px] font-mono text-[var(--accent)] hover:text-[#16131F] underline flex items-center gap-1 font-bold"
-                >
-                  {showReviewInput ? 'Hide Paste Box' : '+ Paste Customer Reviews'}
-                </button>
-              </div>
-            </div>
-
-            {/* If reviews were auto-extracted, show preview snippets */}
-            {extractedReviews.length > 0 && !showReviewInput && (
-              <div className="space-y-1.5 pt-1">
-                {extractedReviews.slice(0, 3).map((r, idx) => (
-                  <div key={idx} className="p-2.5 rounded-xl bg-[var(--canvas)]/40 border border-[var(--line)] text-xs flex items-center justify-between gap-3">
-                    <span className="text-[#4A3F4B] italic truncate max-w-lg">
-                      "{typeof r === 'string' ? r : r.review_text}"
-                    </span>
-                    <span className="text-[10px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded shrink-0">
-                      Auto-Scraped
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Expandable Manual Review Textarea */}
-            {(showReviewInput || (!extractedReviews.length && manualReviews.trim())) && (
-              <div className="space-y-2 pt-2 border-t border-[var(--line)]">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-mono text-[var(--text-3)]">
-                    Customer Review Texts (Paste 1 review per line or paragraphs):
-                  </label>
-                  {manualReviews.trim() && (
-                    <button
-                      type="button"
-                      onClick={() => setManualReviews('')}
-                      className="text-[10px] text-rose-600 hover:underline"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-                <textarea
-                  rows={4}
-                  value={manualReviews}
-                  onChange={(e) => setManualReviews(e.target.value)}
-                  placeholder="Paste real customer reviews here (e.g. copied from Amazon, Flipkart, or buyer ratings)...&#10;Line 1: Excellent quality and durable sole.&#10;Line 2: Product arrived on time in genuine packaging."
-                  className="w-full p-3 rounded-xl border border-[var(--line)] focus:border-[var(--accent)] outline-none text-xs text-[var(--ink)] bg-[var(--canvas)]/50 placeholder:text-[var(--text-3)] font-sans leading-relaxed"
-                />
-              </div>
             )}
           </div>
         </div>

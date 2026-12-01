@@ -1,8 +1,33 @@
 import { URL } from 'node:url';
 
-export type ValidationStatus = 'EXTRACTED' | 'MANUALLY_ENTERED' | 'USER_PROVIDED' | 'UNAVAILABLE' | 'BLOCKED' | 'INVALID' | 'STALE';
+export type ValidationStatus =
+  | 'EXTRACTED'
+  | 'PARTIALLY_EXTRACTED'
+  | 'MANUAL_INPUT_REQUIRED'
+  | 'BLOCKED'
+  | 'NOT_FOUND'
+  | 'INVALID_PRICE_DATA'
+  | 'MANUALLY_ENTERED'
+  | 'USER_PROVIDED'
+  | 'UNAVAILABLE'
+  | 'INVALID'
+  | 'STALE';
 
-export type PriceVerificationStatus = 'VERIFIED' | 'PARTIALLY_VERIFIED' | 'UNVERIFIED' | 'USER_PROVIDED' | 'NOT_FOUND' | 'CONFLICTING_SOURCES' | ValidationStatus;
+export type PriceVerificationStatus =
+  | 'EXTRACTED'
+  | 'PARTIALLY_EXTRACTED'
+  | 'MANUAL_INPUT_REQUIRED'
+  | 'BLOCKED'
+  | 'NOT_FOUND'
+  | 'INVALID_PRICE_DATA'
+  | 'VERIFIED'
+  | 'PARTIALLY_VERIFIED'
+  | 'UNVERIFIED'
+  | 'USER_PROVIDED'
+  | 'MANUALLY_ENTERED'
+  | 'CONFLICTING_SOURCES'
+  | 'INCONSISTENT_PRICE_RELATIONSHIP'
+  | ValidationStatus;
 
 export type PriceType = 'SELLING_PRICE' | 'MRP' | 'DISCOUNTED_PRICE' | 'EFFECTIVE_OFFER_PRICE' | 'EMI_INSTALLMENT' | 'SUBSCRIPTION' | 'DELIVERY_CHARGE';
 
@@ -61,6 +86,8 @@ export interface ExtractedProductData {
   mrp: number | null;
   currency: string;
   discount_percent: number | null;
+  is_price_inconsistent?: boolean;
+  price_anomaly_reason?: string;
   effective_offer_price?: number | null;
   reference_market_price?: ReferenceMarketPriceInfo | null;
   price_evidence?: PriceEvidenceItem[];

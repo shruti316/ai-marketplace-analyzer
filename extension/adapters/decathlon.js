@@ -58,15 +58,34 @@
       if (mrpEl) {
         mrp = parseNumber(mrpEl.textContent);
       }
-      if (!mrp && price) mrp = price;
 
-      // Discount
+      // Discount & Price Consistency Validation
       let discount = null;
-      const discEl = document.querySelector('span.discount-tag') || document.querySelector('.percentage-off') || document.querySelector('[data-testid="discount"]');
-      if (discEl) {
-        discount = parseNumber(discEl.textContent);
-      } else if (price && mrp && mrp > price) {
-        discount = Math.round(((mrp - price) / mrp) * 100);
+      let isPriceInconsistent = false;
+      let priceAnomalyReason = null;
+      let extractionStatus = 'NOT_FOUND';
+
+      if (price && mrp) {
+        if (price > mrp) {
+          isPriceInconsistent = true;
+          priceAnomalyReason = `Selling price (₹${price}) exceeds claimed MRP (₹${mrp}). Inconsistent price relationship.`;
+          discount = null; // Invariant: Never display negative discount!
+          extractionStatus = 'INVALID_PRICE_DATA';
+        } else {
+          const discEl = document.querySelector('span.discount-tag') || document.querySelector('.percentage-off') || document.querySelector('[data-testid="discount"]');
+          if (discEl) {
+            discount = parseNumber(discEl.textContent);
+          } else {
+            discount = Math.round(((mrp - price) / mrp) * 100);
+          }
+          extractionStatus = 'EXTRACTED';
+        }
+      } else if (price && !mrp) {
+        discount = null; // Invariant: If MRP is unavailable, display discount as unavailable!
+        extractionStatus = 'PARTIALLY_EXTRACTED';
+      } else if (!price && mrp) {
+        discount = null;
+        extractionStatus = 'MANUAL_INPUT_REQUIRED';
       }
 
       // Images
@@ -170,6 +189,9 @@
         price,
         mrp,
         discount,
+        is_price_inconsistent: isPriceInconsistent,
+        price_anomaly_reason: priceAnomalyReason,
+        price_extraction_status: extractionStatus,
         seller,
         ratingSummary: {
           score: ratingScore,

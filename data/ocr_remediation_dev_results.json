@@ -1,0 +1,1249 @@
+{
+  "benchmark_timestamp": "2026-12-01T16:03:51Z",
+  "dataset_file": "data/ocr_remediation_dev_ground_truth.json",
+  "total_images": 15,
+  "engines": {
+    "rapidocr_onnx_cpu": {
+      "engine": "rapidocr",
+      "rss_start_mb": 141.98,
+      "peak_rss_mb": 157.2,
+      "classifier": {
+        "tp": 10,
+        "fp": 0,
+        "tn": 5,
+        "fn": 0,
+        "confusion_matrix": {
+          "tp": 10,
+          "fp": 0,
+          "tn": 5,
+          "fn": 0
+        },
+        "precision": 1.0,
+        "precision_ci95": [
+          0.7225,
+          1.0
+        ],
+        "recall": 1.0,
+        "recall_ci95": [
+          0.7225,
+          1.0
+        ],
+        "f1": 1.0,
+        "accuracy": 1.0,
+        "accuracy_ci95": [
+          0.7961,
+          1.0
+        ]
+      },
+      "text_metrics": {
+        "samples_evaluated": 10,
+        "mean_cer": 0.7846,
+        "mean_cer_ci95": [
+          0.4522,
+          1.1211
+        ],
+        "median_cer": 0.6694,
+        "mean_wer": 0.9018,
+        "mean_wer_ci95": [
+          0.5857,
+          1.2168
+        ],
+        "median_wer": 0.9368,
+        "by_language": {
+          "mixed": {
+            "count": 3,
+            "mean_cer": 0.4562,
+            "mean_wer": 0.5008
+          },
+          "hi": {
+            "count": 1,
+            "mean_cer": 0.3553,
+            "mean_wer": 0.7857
+          },
+          "en": {
+            "count": 6,
+            "mean_cer": 1.0203,
+            "mean_wer": 1.1217
+          }
+        },
+        "by_condition": {
+          "barcode_present": {
+            "count": 1,
+            "mean_cer": 0.0573,
+            "mean_wer": 0.0968
+          },
+          "blurred": {
+            "count": 1,
+            "mean_cer": 0.7098,
+            "mean_wer": 0.8737
+          },
+          "clear_en": {
+            "count": 2,
+            "mean_cer": 0.3326,
+            "mean_wer": 0.5484
+          },
+          "clear_print": {
+            "count": 1,
+            "mean_cer": 0.0299,
+            "mean_wer": 0.0833
+          },
+          "columnar_layout": {
+            "count": 1,
+            "mean_cer": 0.7098,
+            "mean_wer": 0.8737
+          },
+          "curved_surface": {
+            "count": 3,
+            "mean_cer": 0.6905,
+            "mean_wer": 0.8215
+          },
+          "dot_matrix": {
+            "count": 1,
+            "mean_cer": 0.7098,
+            "mean_wer": 0.8737
+          },
+          "front_pack_mrp": {
+            "count": 1,
+            "mean_cer": 0.6078,
+            "mean_wer": 1.0
+          },
+          "glare": {
+            "count": 2,
+            "mean_cer": 0.8625,
+            "mean_wer": 1.1429
+          },
+          "hindi_dominant": {
+            "count": 1,
+            "mean_cer": 0.3553,
+            "mean_wer": 0.7857
+          },
+          "low_light": {
+            "count": 2,
+            "mean_cer": 1.4349,
+            "mean_wer": 1.5
+          },
+          "mixed_en_hi": {
+            "count": 3,
+            "mean_cer": 0.4562,
+            "mean_wer": 0.5008
+          },
+          "mixed_orientation": {
+            "count": 1,
+            "mean_cer": 1.0872,
+            "mean_wer": 1.1333
+          },
+          "multi_fssai": {
+            "count": 1,
+            "mean_cer": 1.3697,
+            "mean_wer": 1.5
+          },
+          "multi_numeric": {
+            "count": 1,
+            "mean_cer": 1.5,
+            "mean_wer": 1.5
+          },
+          "nutrition_dense": {
+            "count": 2,
+            "mean_cer": 1.2936,
+            "mean_wer": 1.3167
+          },
+          "partially_obscured": {
+            "count": 1,
+            "mean_cer": 1.5,
+            "mean_wer": 1.5
+          },
+          "rotated_90": {
+            "count": 1,
+            "mean_cer": 1.5,
+            "mean_wer": 1.5
+          },
+          "tilted": {
+            "count": 1,
+            "mean_cer": 0.629,
+            "mean_wer": 0.5455
+          }
+        }
+      },
+      "field_metrics": {
+        "tp": 6,
+        "fp": 2,
+        "fn": 10,
+        "precision": 0.75,
+        "precision_ci95": [
+          0.4093,
+          0.9285
+        ],
+        "recall": 0.375,
+        "recall_ci95": [
+          0.1848,
+          0.6136
+        ],
+        "f1": 0.5,
+        "mrp_exact_match": "0/2",
+        "mrp_accuracy": 0.0,
+        "mrp_accuracy_ci95": [
+          0.0,
+          0.6576
+        ],
+        "batch_exact_match": "0/1",
+        "batch_accuracy": 0.0,
+        "batch_accuracy_ci95": [
+          0.0,
+          0.7935
+        ]
+      },
+      "performance": {
+        "mean_latency_ms": 5828.5,
+        "mean_latency_ci95_ms": [
+          3040.1,
+          8769.7
+        ],
+        "p50_latency_ms": 2986.7,
+        "p95_latency_ms": 12049.6,
+        "stage_timings_mean_ms": {
+          "decode_ms": 70.2,
+          "preprocess_ms": 36.5,
+          "det_ms": 1136.2,
+          "cls_ms": 27.5,
+          "en_rec_ms": 2964.5,
+          "hi_rec_ms": 796.1,
+          "orientation_recovery_ms": 1802.0
+        },
+        "confidence_accuracy_pearson_r": 0.2465,
+        "confidence_calibrated": false,
+        "calibration_note": "Uncalibrated heuristic / CTC score; confidence calibration NOT claimed without held-out calibration curve.",
+        "model_init_ms": 847.3,
+        "warmup_ms": 5949.0
+      },
+      "per_sample": [
+        {
+          "id": "rem_patanjali_soap_bilingual_mrp_batch",
+          "image": "data/ocr_remediation_dev_images/rem_patanjali_soap_bilingual_mrp_batch.jpg",
+          "is_optical_transform": false,
+          "language": "mixed",
+          "tags": [
+            "mixed_en_hi",
+            "dot_matrix",
+            "columnar_layout",
+            "blurred"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 3111.4,
+          "stage_timings_ms": {
+            "preprocess_ms": 26.08,
+            "det_ms": 841.91,
+            "cls_ms": 30.54,
+            "en_rec_ms": 1174.73,
+            "hi_rec_ms": 972.34,
+            "orientation_recovery_ms": 0.05,
+            "orientation_passes": 0,
+            "decode_ms": 60.99
+          },
+          "cer": 0.7098,
+          "wer": 0.8737,
+          "mean_conf": 0.8689,
+          "detected_scripts": [
+            "Devanagari",
+            "Latin"
+          ],
+          "fields": {
+            "mrp": {
+              "truth": "35.00",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "batch_number": {
+              "truth": "ALN1",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "net_quantity": {
+              "truth": "75g",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "mfg_or_pkd_date": {
+              "truth": "01/17",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "manufacturer": {
+              "truth": "PATANJALI AYURVED LTD.",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "licence_registrations": {
+              "truth": "Uttra/Ayu-181/2009",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "inclusive_of_taxes": {
+              "truth": true,
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "rem_dabur_hingoli_hindi_curved",
+          "image": "data/ocr_remediation_dev_images/rem_dabur_hingoli_hindi_curved.jpg",
+          "is_optical_transform": false,
+          "language": "hi",
+          "tags": [
+            "hindi_dominant",
+            "curved_surface",
+            "glare"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 1217.9,
+          "stage_timings_ms": {
+            "preprocess_ms": 9.06,
+            "det_ms": 401.34,
+            "cls_ms": 8.43,
+            "en_rec_ms": 473.05,
+            "hi_rec_ms": 317.27,
+            "orientation_recovery_ms": 0.04,
+            "orientation_passes": 0,
+            "decode_ms": 7.17
+          },
+          "cer": 0.3553,
+          "wer": 0.7857,
+          "mean_conf": 0.7206,
+          "detected_scripts": [
+            "Devanagari",
+            "Mixed"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "rem_patanjali_coconutoil_tilted_bilingual",
+          "image": "data/ocr_remediation_dev_images/rem_patanjali_coconutoil_tilted_bilingual.jpg",
+          "is_optical_transform": false,
+          "language": "mixed",
+          "tags": [
+            "mixed_en_hi",
+            "tilted",
+            "curved_surface"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 1232.5,
+          "stage_timings_ms": {
+            "preprocess_ms": 18.52,
+            "det_ms": 642.91,
+            "cls_ms": 9.09,
+            "en_rec_ms": 423.69,
+            "hi_rec_ms": 102.49,
+            "orientation_recovery_ms": 0.02,
+            "orientation_passes": 0,
+            "decode_ms": 34.37
+          },
+          "cer": 0.629,
+          "wer": 0.5455,
+          "mean_conf": 0.9585,
+          "detected_scripts": [
+            "Devanagari",
+            "Latin"
+          ],
+          "fields": {
+            "net_quantity": {
+              "truth": "200 ml",
+              "pred": "200 ml",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            }
+          }
+        },
+        {
+          "id": "rem_mdh_masala_bilingual_hi_en",
+          "image": "data/ocr_remediation_dev_images/rem_mdh_masala_bilingual_hi_en.jpg",
+          "is_optical_transform": false,
+          "language": "mixed",
+          "tags": [
+            "mixed_en_hi",
+            "clear_print"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 2155.2,
+          "stage_timings_ms": {
+            "preprocess_ms": 36.45,
+            "det_ms": 1258.89,
+            "cls_ms": 7.69,
+            "en_rec_ms": 725.87,
+            "hi_rec_ms": 31.92,
+            "orientation_recovery_ms": 0.04,
+            "orientation_passes": 0,
+            "decode_ms": 92.55
+          },
+          "cer": 0.0299,
+          "wer": 0.0833,
+          "mean_conf": 0.9956,
+          "detected_scripts": [
+            "Devanagari",
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "rem_britannia_nutrichoice_back_full",
+          "image": "data/ocr_remediation_dev_images/rem_britannia_nutrichoice_back_full.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "multi_numeric",
+            "nutrition_dense",
+            "partially_obscured"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 11020.3,
+          "stage_timings_ms": {
+            "preprocess_ms": 50.58,
+            "det_ms": 1948.26,
+            "cls_ms": 74.64,
+            "en_rec_ms": 7341.65,
+            "hi_rec_ms": 1445.1,
+            "orientation_recovery_ms": 0.08,
+            "orientation_passes": 0,
+            "decode_ms": 135.03
+          },
+          "cer": 1.5,
+          "wer": 1.5,
+          "mean_conf": 0.9511,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "net_quantity": {
+              "truth": "50 g",
+              "pred": "200 g",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": false
+            },
+            "inclusive_of_taxes": {
+              "truth": true,
+              "pred": "Inclusive of all taxes",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            }
+          }
+        },
+        {
+          "id": "rem_amul_paneer_dark_lowlight",
+          "image": "data/ocr_remediation_dev_images/rem_amul_paneer_dark_lowlight.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "low_light",
+            "glare",
+            "multi_fssai"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 11208.1,
+          "stage_timings_ms": {
+            "preprocess_ms": 30.67,
+            "det_ms": 1285.35,
+            "cls_ms": 48.9,
+            "en_rec_ms": 7631.68,
+            "hi_rec_ms": 2185.1,
+            "orientation_recovery_ms": 0.04,
+            "orientation_passes": 0,
+            "decode_ms": 20.09
+          },
+          "cer": 1.3697,
+          "wer": 1.5,
+          "mean_conf": 0.8851,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "net_quantity": {
+              "truth": "250 g",
+              "pred": "250 g",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "manufacturer": {
+              "truth": "Kheda Satellite Dairy",
+              "pred": "Gujarat Co-operative Milk Marketing Federation Ltd., Anand - 388 001",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": false
+            },
+            "licence_registrations": {
+              "truth": "10020021005504",
+              "pred": "FSSAI: 10020021005504",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            }
+          }
+        },
+        {
+          "id": "rem_maggi_bottle_mixed_orient_side",
+          "image": "data/ocr_remediation_dev_images/rem_maggi_bottle_mixed_orient_side.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "mixed_orientation",
+            "curved_surface",
+            "nutrition_dense"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 9992.9,
+          "stage_timings_ms": {
+            "preprocess_ms": 36.77,
+            "det_ms": 684.37,
+            "cls_ms": 35.66,
+            "en_rec_ms": 1755.83,
+            "hi_rec_ms": 741.53,
+            "orientation_recovery_ms": 6629.69,
+            "orientation_passes": 0,
+            "decode_ms": 103.93
+          },
+          "cer": 1.0872,
+          "wer": 1.1333,
+          "mean_conf": 0.8598,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "rem_hul_tea_back_clear",
+          "image": "data/ocr_remediation_dev_images/rem_hul_tea_back_clear.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "clear_en",
+            "barcode_present"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 2746.4,
+          "stage_timings_ms": {
+            "preprocess_ms": 49.77,
+            "det_ms": 1203.42,
+            "cls_ms": 12.51,
+            "en_rec_ms": 1396.58,
+            "hi_rec_ms": 0.01,
+            "orientation_recovery_ms": 0.03,
+            "orientation_passes": 0,
+            "decode_ms": 81.53
+          },
+          "cer": 0.0573,
+          "wer": 0.0968,
+          "mean_conf": 0.9889,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "rem_sunfeast_popz_front_mrp",
+          "image": "data/ocr_remediation_dev_images/rem_sunfeast_popz_front_mrp.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "front_pack_mrp",
+            "clear_en"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 2862.0,
+          "stage_timings_ms": {
+            "preprocess_ms": 70.93,
+            "det_ms": 1929.53,
+            "cls_ms": 7.43,
+            "en_rec_ms": 690.26,
+            "hi_rec_ms": 20.07,
+            "orientation_recovery_ms": 0.03,
+            "orientation_passes": 0,
+            "decode_ms": 141.56
+          },
+          "cer": 0.6078,
+          "wer": 1.0,
+          "mean_conf": 0.8906,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "mrp": {
+              "truth": "10.00",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "rem_amul_paneer_rot90_optical",
+          "image": "data/ocr_remediation_dev_images/rem_amul_paneer_rot90_optical.jpg",
+          "is_optical_transform": true,
+          "language": "en",
+          "tags": [
+            "rotated_90",
+            "low_light"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 270,
+          "latency_ms": 12738.1,
+          "stage_timings_ms": {
+            "preprocess_ms": 36.49,
+            "det_ms": 1166.21,
+            "cls_ms": 39.96,
+            "en_rec_ms": 8031.34,
+            "hi_rec_ms": 2145.64,
+            "orientation_recovery_ms": 11389.67,
+            "orientation_passes": 1,
+            "decode_ms": 24.68
+          },
+          "cer": 1.5,
+          "wer": 1.5,
+          "mean_conf": 0.8851,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "net_quantity": {
+              "truth": "250 g",
+              "pred": "250 g",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "licence_registrations": {
+              "truth": "10020021005504",
+              "pred": "FSSAI: 10020021005504",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            }
+          }
+        },
+        {
+          "id": "rem_neg_tag_heuer_dial",
+          "type": "negative_control",
+          "classification_status": "NO_PACKAGING_IMAGE",
+          "ocr_skipped": true
+        },
+        {
+          "id": "rem_neg_quartz_strap_dial",
+          "type": "negative_control",
+          "classification_status": "NO_PACKAGING_IMAGE",
+          "ocr_skipped": true
+        },
+        {
+          "id": "rem_neg_times_dial",
+          "type": "negative_control",
+          "classification_status": "NO_PACKAGING_IMAGE",
+          "ocr_skipped": true
+        },
+        {
+          "id": "rem_neg_noise_smartwatch_screen",
+          "type": "negative_control",
+          "classification_status": "NO_PACKAGING_IMAGE",
+          "ocr_skipped": true
+        },
+        {
+          "id": "rem_neg_sony_headphones_studio",
+          "type": "negative_control",
+          "classification_status": "NO_PACKAGING_IMAGE",
+          "ocr_skipped": true
+        }
+      ]
+    },
+    "winrt_winocr": {
+      "engine": "winrt",
+      "rss_start_mb": 159.5,
+      "peak_rss_mb": 163.25,
+      "classifier": {
+        "tp": 10,
+        "fp": 0,
+        "tn": 5,
+        "fn": 0,
+        "confusion_matrix": {
+          "tp": 10,
+          "fp": 0,
+          "tn": 5,
+          "fn": 0
+        },
+        "precision": 1.0,
+        "precision_ci95": [
+          0.7225,
+          1.0
+        ],
+        "recall": 1.0,
+        "recall_ci95": [
+          0.7225,
+          1.0
+        ],
+        "f1": 1.0,
+        "accuracy": 1.0,
+        "accuracy_ci95": [
+          0.7961,
+          1.0
+        ]
+      },
+      "text_metrics": {
+        "samples_evaluated": 10,
+        "mean_cer": 0.8309,
+        "mean_cer_ci95": [
+          0.6204,
+          1.0565
+        ],
+        "median_cer": 0.941,
+        "mean_wer": 0.933,
+        "mean_wer_ci95": [
+          0.7357,
+          1.1349
+        ],
+        "median_wer": 1.0,
+        "by_language": {
+          "mixed": {
+            "count": 3,
+            "mean_cer": 0.7446,
+            "mean_wer": 0.7778
+          },
+          "hi": {
+            "count": 1,
+            "mean_cer": 1.0,
+            "mean_wer": 1.0
+          },
+          "en": {
+            "count": 6,
+            "mean_cer": 0.8459,
+            "mean_wer": 0.9995
+          }
+        },
+        "by_condition": {
+          "barcode_present": {
+            "count": 1,
+            "mean_cer": 0.2031,
+            "mean_wer": 0.3226
+          },
+          "blurred": {
+            "count": 1,
+            "mean_cer": 0.9801,
+            "mean_wer": 1.0
+          },
+          "clear_en": {
+            "count": 2,
+            "mean_cer": 0.5525,
+            "mean_wer": 0.6613
+          },
+          "clear_print": {
+            "count": 1,
+            "mean_cer": 0.2537,
+            "mean_wer": 0.3333
+          },
+          "columnar_layout": {
+            "count": 1,
+            "mean_cer": 0.9801,
+            "mean_wer": 1.0
+          },
+          "curved_surface": {
+            "count": 3,
+            "mean_cer": 0.8974,
+            "mean_wer": 1.0222
+          },
+          "dot_matrix": {
+            "count": 1,
+            "mean_cer": 0.9801,
+            "mean_wer": 1.0
+          },
+          "front_pack_mrp": {
+            "count": 1,
+            "mean_cer": 0.902,
+            "mean_wer": 1.0
+          },
+          "glare": {
+            "count": 2,
+            "mean_cer": 0.896,
+            "mean_wer": 1.0538
+          },
+          "hindi_dominant": {
+            "count": 1,
+            "mean_cer": 1.0,
+            "mean_wer": 1.0
+          },
+          "low_light": {
+            "count": 2,
+            "mean_cer": 0.8891,
+            "mean_wer": 1.0538
+          },
+          "mixed_en_hi": {
+            "count": 3,
+            "mean_cer": 0.7446,
+            "mean_wer": 0.7778
+          },
+          "mixed_orientation": {
+            "count": 1,
+            "mean_cer": 0.6923,
+            "mean_wer": 1.0667
+          },
+          "multi_fssai": {
+            "count": 1,
+            "mean_cer": 0.792,
+            "mean_wer": 1.1077
+          },
+          "multi_numeric": {
+            "count": 1,
+            "mean_cer": 1.5,
+            "mean_wer": 1.5
+          },
+          "nutrition_dense": {
+            "count": 2,
+            "mean_cer": 1.0962,
+            "mean_wer": 1.2833
+          },
+          "partially_obscured": {
+            "count": 1,
+            "mean_cer": 1.5,
+            "mean_wer": 1.5
+          },
+          "rotated_90": {
+            "count": 1,
+            "mean_cer": 0.9861,
+            "mean_wer": 1.0
+          },
+          "tilted": {
+            "count": 1,
+            "mean_cer": 1.0,
+            "mean_wer": 1.0
+          }
+        }
+      },
+      "field_metrics": {
+        "tp": 0,
+        "fp": 1,
+        "fn": 16,
+        "precision": 0.0,
+        "precision_ci95": [
+          0.0,
+          0.7935
+        ],
+        "recall": 0.0,
+        "recall_ci95": [
+          0.0,
+          0.1936
+        ],
+        "f1": 0.0,
+        "mrp_exact_match": "0/2",
+        "mrp_accuracy": 0.0,
+        "mrp_accuracy_ci95": [
+          0.0,
+          0.6576
+        ],
+        "batch_exact_match": "0/1",
+        "batch_accuracy": 0.0,
+        "batch_accuracy_ci95": [
+          0.0,
+          0.7935
+        ]
+      },
+      "performance": {
+        "mean_latency_ms": 223.3,
+        "mean_latency_ci95_ms": [
+          165.1,
+          279.3
+        ],
+        "p50_latency_ms": 228.3,
+        "p95_latency_ms": 362.9,
+        "stage_timings_mean_ms": {},
+        "confidence_accuracy_pearson_r": 0.249,
+        "confidence_calibrated": false,
+        "calibration_note": "Uncalibrated heuristic / CTC score; confidence calibration NOT claimed without held-out calibration curve."
+      },
+      "per_sample": [
+        {
+          "id": "rem_patanjali_soap_bilingual_mrp_batch",
+          "image": "data/ocr_remediation_dev_images/rem_patanjali_soap_bilingual_mrp_batch.jpg",
+          "is_optical_transform": false,
+          "language": "mixed",
+          "tags": [
+            "mixed_en_hi",
+            "dot_matrix",
+            "columnar_layout",
+            "blurred"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 185.0,
+          "stage_timings_ms": null,
+          "cer": 0.9801,
+          "wer": 1.0,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "mrp": {
+              "truth": "35.00",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "batch_number": {
+              "truth": "ALN1",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "net_quantity": {
+              "truth": "75g",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "mfg_or_pkd_date": {
+              "truth": "01/17",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "manufacturer": {
+              "truth": "PATANJALI AYURVED LTD.",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "licence_registrations": {
+              "truth": "Uttra/Ayu-181/2009",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "inclusive_of_taxes": {
+              "truth": true,
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "rem_dabur_hingoli_hindi_curved",
+          "image": "data/ocr_remediation_dev_images/rem_dabur_hingoli_hindi_curved.jpg",
+          "is_optical_transform": false,
+          "language": "hi",
+          "tags": [
+            "hindi_dominant",
+            "curved_surface",
+            "glare"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 75.7,
+          "stage_timings_ms": null,
+          "cer": 1.0,
+          "wer": 1.0,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "rem_patanjali_coconutoil_tilted_bilingual",
+          "image": "data/ocr_remediation_dev_images/rem_patanjali_coconutoil_tilted_bilingual.jpg",
+          "is_optical_transform": false,
+          "language": "mixed",
+          "tags": [
+            "mixed_en_hi",
+            "tilted",
+            "curved_surface"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 96.3,
+          "stage_timings_ms": null,
+          "cer": 1.0,
+          "wer": 1.0,
+          "mean_conf": 0.0,
+          "detected_scripts": [],
+          "fields": {
+            "net_quantity": {
+              "truth": "200 ml",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "rem_mdh_masala_bilingual_hi_en",
+          "image": "data/ocr_remediation_dev_images/rem_mdh_masala_bilingual_hi_en.jpg",
+          "is_optical_transform": false,
+          "language": "mixed",
+          "tags": [
+            "mixed_en_hi",
+            "clear_print"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 228.6,
+          "stage_timings_ms": null,
+          "cer": 0.2537,
+          "wer": 0.3333,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "rem_britannia_nutrichoice_back_full",
+          "image": "data/ocr_remediation_dev_images/rem_britannia_nutrichoice_back_full.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "multi_numeric",
+            "nutrition_dense",
+            "partially_obscured"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 374.5,
+          "stage_timings_ms": null,
+          "cer": 1.5,
+          "wer": 1.5,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "net_quantity": {
+              "truth": "50 g",
+              "pred": "200 g",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": false
+            },
+            "inclusive_of_taxes": {
+              "truth": true,
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "rem_amul_paneer_dark_lowlight",
+          "image": "data/ocr_remediation_dev_images/rem_amul_paneer_dark_lowlight.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "low_light",
+            "glare",
+            "multi_fssai"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 290.5,
+          "stage_timings_ms": null,
+          "cer": 0.792,
+          "wer": 1.1077,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "net_quantity": {
+              "truth": "250 g",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "manufacturer": {
+              "truth": "Kheda Satellite Dairy",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "licence_registrations": {
+              "truth": "10020021005504",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "rem_maggi_bottle_mixed_orient_side",
+          "image": "data/ocr_remediation_dev_images/rem_maggi_bottle_mixed_orient_side.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "mixed_orientation",
+            "curved_surface",
+            "nutrition_dense"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 239.8,
+          "stage_timings_ms": null,
+          "cer": 0.6923,
+          "wer": 1.0667,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "rem_hul_tea_back_clear",
+          "image": "data/ocr_remediation_dev_images/rem_hul_tea_back_clear.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "clear_en",
+            "barcode_present"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 227.9,
+          "stage_timings_ms": null,
+          "cer": 0.2031,
+          "wer": 0.3226,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "rem_sunfeast_popz_front_mrp",
+          "image": "data/ocr_remediation_dev_images/rem_sunfeast_popz_front_mrp.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "front_pack_mrp",
+            "clear_en"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 348.8,
+          "stage_timings_ms": null,
+          "cer": 0.902,
+          "wer": 1.0,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "mrp": {
+              "truth": "10.00",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "rem_amul_paneer_rot90_optical",
+          "image": "data/ocr_remediation_dev_images/rem_amul_paneer_rot90_optical.jpg",
+          "is_optical_transform": true,
+          "language": "en",
+          "tags": [
+            "rotated_90",
+            "low_light"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 165.5,
+          "stage_timings_ms": null,
+          "cer": 0.9861,
+          "wer": 1.0,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "net_quantity": {
+              "truth": "250 g",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "licence_registrations": {
+              "truth": "10020021005504",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "rem_neg_tag_heuer_dial",
+          "type": "negative_control",
+          "classification_status": "NO_PACKAGING_IMAGE",
+          "ocr_skipped": true
+        },
+        {
+          "id": "rem_neg_quartz_strap_dial",
+          "type": "negative_control",
+          "classification_status": "NO_PACKAGING_IMAGE",
+          "ocr_skipped": true
+        },
+        {
+          "id": "rem_neg_times_dial",
+          "type": "negative_control",
+          "classification_status": "NO_PACKAGING_IMAGE",
+          "ocr_skipped": true
+        },
+        {
+          "id": "rem_neg_noise_smartwatch_screen",
+          "type": "negative_control",
+          "classification_status": "NO_PACKAGING_IMAGE",
+          "ocr_skipped": true
+        },
+        {
+          "id": "rem_neg_sony_headphones_studio",
+          "type": "negative_control",
+          "classification_status": "NO_PACKAGING_IMAGE",
+          "ocr_skipped": true
+        }
+      ]
+    }
+  }
+}

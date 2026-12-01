@@ -106,6 +106,7 @@ export const pipelineInvestigationSchema = z.object({
     (val) => (typeof val === 'string' && val.trim().length > 0 ? val : undefined),
     z.string().max(15 * 1024 * 1024, 'Payload exceeds 15MB limit').optional()
   ),
+  packaging_images: z.array(z.string().max(15 * 1024 * 1024)).max(6).optional(),
   product_title: z.preprocess(sanitizeString, z.string().max(500).optional()),
   brand: z.preprocess(sanitizeString, z.string().max(100).optional()),
   category: z.preprocess(sanitizeString, z.string().max(100).optional()),

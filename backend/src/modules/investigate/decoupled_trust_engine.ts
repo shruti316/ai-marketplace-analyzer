@@ -1,6 +1,7 @@
 import { URL } from 'node:url';
 import { ReviewNlpReport } from './review_nlp_engine';
 import { ValidatedPriceItem, PriceVerificationStatus } from './marketplace_adapters/adapter_interface';
+import { findVerifiedCorporateEntity } from './seller_trust_service';
 
 export type RiskLevel = 'MINIMAL_RISK' | 'MODERATE_RISK' | 'HIGH_OBSERVED_RISK' | 'CRITICAL_RISK';
 
@@ -275,28 +276,31 @@ export class DecoupledTrustEngine {
       };
     }
 
-    let score = 75; // baseline
-    let confidence = 0.70;
-    const sName = (effectiveSellerName || '').toLowerCase();
+    let score = 50; // Strict neutral baseline
+    let confidence = 0.50;
+    const sName = (effectiveSellerName || '').toLowerCase().trim();
+    const brandLower = (brand || '').toLowerCase().trim();
 
-    // 1. Brand Flagship or Direct Store
+    // 1. Query independent verified corporate registry
+    const matchedEntity = findVerifiedCorporateEntity(effectiveSellerName);
+
+    // Strict Direct Brand Flagship: DTC domain OR verified corporate entity with matching brand affiliation
     const isBrandDirect =
       isDirectDtcDomain ||
-      sName.includes('decathlon') ||
-      sName.includes('apple') ||
-      sName.includes('nike') ||
-      sName.includes('croma') ||
-      sName.includes('adidas') ||
+      (matchedEntity !== null &&
+       matchedEntity.entity_type === 'DIRECT_BRAND_MANUFACTURER' &&
+       (matchedEntity.brand_affiliations.length === 0 ||
+        matchedEntity.brand_affiliations.some(b => brandLower.includes(b) || b.includes(brandLower))));
+
+    // Strict Verified Enterprise Corporate Retailer:
+    const isEnterpriseMerchant = !isBrandDirect && matchedEntity !== null && matchedEntity.entity_type === 'VERIFIED_ENTERPRISE_MERCHANT';
+
+    const claimsOfficialMoniker = !isBrandDirect && !isEnterpriseMerchant && hasSellerName && (
       sName.includes('official') ||
       sName.includes('flagship') ||
-      (fulfillmentType && fulfillmentType.includes('Brand'));
-
-    // 2. Verified Corporate Enterprise Merchant (Specific legal entities with MCA registration)
-    const isEnterpriseMerchant =
-      sName.includes('appario') ||
-      sName.includes('retailnet') ||
-      sName.includes('cloudtail') ||
-      sName.includes('infiniti retail');
+      sName.includes('authorized') ||
+      sName.includes('direct store')
+    );
 
     if (isBrandDirect) {
       score = 95;
@@ -308,16 +312,15 @@ export class DecoupledTrustEngine {
       confidence = 0.88;
       positiveSignals.push(`Verified enterprise corporate merchant: "${sellerName}"`);
       positiveSignals.push('Audited enterprise merchant with registered corporate governance');
-    } else if (sellerName && sellerName !== 'Marketplace Seller' && sellerName !== 'Third-Party Merchant') {
-      score = 65; // Neutral baseline for unverified third-party merchant
-      confidence = 0.55;
-      positiveSignals.push(`Independent marketplace merchant: "${sellerName}"`);
-      missingData.push('Merchant corporate registration (CIN/GSTIN) and dispute resolution tenure unverified');
     } else {
-      score = 55;
+      // Unverified third-party merchant: STRICTLY NEUTRAL (score = 50)
+      score = 50;
       confidence = 0.50;
-      riskFactors.push('Unverified third-party merchant with limited public governance history');
-      missingData.push('Merchant legal entity and GST registration details not publicly linked');
+      if (claimsOfficialMoniker) {
+        riskFactors.push(`Merchant profile uses '${effectiveSellerName}' moniker without verified corporate MCA registration. Brand flagship status withheld.`);
+      }
+      positiveSignals.push(`Independent marketplace merchant: "${sellerName || 'Marketplace Seller'}"`);
+      missingData.push('Merchant corporate registration (CIN/GSTIN) and dispute resolution tenure unverified');
     }
 
     if (typeof sellerRating === 'number' && sellerRating > 0) {
@@ -366,8 +369,25 @@ export class DecoupledTrustEngine {
     const riskFactors: string[] = [];
     const missingData: string[] = [];
 
-    // If price is completely unavailable and no counterfeit reviews detected, mark UNASSESSED
-    if (!observedPrice && !mrp && (!nlpReport || !nlpReport.four_way_classification?.authenticity_concerns?.detected)) {
+    // Inconsistent / Inverted Price Check: Selling price exceeds declared MRP (e.g. ₹700 vs ₹378)
+    if (observedPrice && mrp && mrp > 0 && observedPrice > mrp) {
+      riskFactors.push(`Inconsistent pricing relationship: Selling price (₹${observedPrice.toLocaleString()}) exceeds declared MRP (₹${mrp.toLocaleString()}). Selling above MRP violates statutory Legal Metrology rules, or extracted data captured an offer/EMI coupon.`);
+      return {
+        dimension_key: 'listing_authenticity',
+        dimension_name: 'Listing Authenticity',
+        score: 35,
+        status: 'ASSESSED',
+        risk_level: 'HIGH_OBSERVED_RISK',
+        confidence: 0.85,
+        summary: `Pricing relationship invalid: Selling price (₹${observedPrice.toLocaleString()}) exceeds declared manufacturer MRP (₹${mrp.toLocaleString()}).`,
+        positive_signals: [],
+        risk_factors: riskFactors,
+        missing_data: [],
+      };
+    }
+
+    // If price is completely unavailable or zero, mark UNASSESSED
+    if (!observedPrice || observedPrice <= 0 || priceVerificationStatus === 'NOT_FOUND' || priceVerificationStatus === 'BLOCKED' || priceVerificationStatus === 'MANUAL_INPUT_REQUIRED') {
       missingData.push('Live price unverified from automated fetch; pricing corridor unassessed');
       return {
         dimension_key: 'listing_authenticity',
@@ -378,7 +398,7 @@ export class DecoupledTrustEngine {
         confidence: 0.30,
         summary: priceVerificationStatus === 'BLOCKED'
           ? 'Listing pricing unassessed: Automated retrieval was blocked by platform anti-bot/Cloudflare challenge.'
-          : 'Listing pricing unassessed: Price data unavailable from listing.',
+          : 'Listing pricing unassessed: Price data unavailable or unverified.',
         positive_signals: [],
         risk_factors: [],
         missing_data: missingData,
@@ -395,13 +415,10 @@ export class DecoupledTrustEngine {
     } else if (priceVerificationStatus === 'CONFLICTING_SOURCES') {
       riskFactors.push('Price mismatch detected across sources: extracted price sources disagree by >15% (possible variant mismatch or conditional coupon)');
       score -= 15;
-    } else if (priceVerificationStatus === 'MANUALLY_ENTERED') {
+    } else if (priceVerificationStatus === 'MANUALLY_ENTERED' || priceVerificationStatus === 'USER_PROVIDED') {
       missingData.push('Price manually entered by user. Automated marketplace verification unavailable; corridor score provisional.');
       confidence = Math.min(confidence, 0.40);
       score = Math.min(score, 70);
-    } else if (priceVerificationStatus === 'NOT_FOUND') {
-      missingData.push('Live price unverified from automated fetch; manual price entry requires verification');
-      confidence -= 0.15;
     }
 
     // Price Corridor & Discount Anomaly Analysis
@@ -688,7 +705,31 @@ export class DecoupledTrustEngine {
     let pricingDelta = 0;
     let pricingLabel = 'Unassessed';
     let pricingDesc = 'Listing price unverified from automated fetch.';
-    if (listing_authenticity.status === 'ASSESSED' && listing_authenticity.score !== null) {
+    let pricingStatus: 'EVALUATED' | 'UNASSESSED' = 'UNASSESSED';
+
+    const hasObservedPrice = typeof input?.observedPrice === 'number' && input.observedPrice > 0;
+    const isPriceBlocked = input?.priceVerificationStatus === 'BLOCKED';
+    const isPriceNotFound = input?.priceVerificationStatus === 'NOT_FOUND' || !hasObservedPrice;
+    const isPriceInvalid = input?.priceVerificationStatus === 'INVALID_PRICE_DATA' ||
+      (hasObservedPrice && typeof input?.mrp === 'number' && input.mrp > 0 && typeof input?.observedPrice === 'number' && input.observedPrice > input.mrp);
+
+    if (isPriceInvalid) {
+      pricingDelta = -20;
+      pricingLabel = 'Inconsistent Price';
+      pricingDesc = `Invalid pricing relationship: Selling price (₹${(input?.observedPrice ?? 0).toLocaleString()}) exceeds declared MRP (₹${(input?.mrp ?? 0).toLocaleString()}).`;
+      pricingStatus = 'EVALUATED';
+    } else if (isPriceBlocked) {
+      pricingDelta = 0;
+      pricingLabel = 'Retrieval Blocked';
+      pricingDesc = 'Listing pricing unassessed: Automated retrieval was blocked by marketplace anti-bot gate.';
+      pricingStatus = 'UNASSESSED';
+    } else if (isPriceNotFound) {
+      pricingDelta = 0;
+      pricingLabel = 'Unassessed';
+      pricingDesc = 'Listing price fields were blank or unverified; pricing corridor remains unassessed with zero score contribution.';
+      pricingStatus = 'UNASSESSED';
+    } else if (listing_authenticity.status === 'ASSESSED' && listing_authenticity.score !== null) {
+      pricingStatus = 'EVALUATED';
       if (isManualPrice) {
         pricingDelta = +4;
         pricingLabel = 'Self-Reported Price';
@@ -718,8 +759,8 @@ export class DecoupledTrustEngine {
       key: 'pricing',
       title: 'Price Corridor Modality',
       modality_name: 'Price Corridor Modality',
-      status: listing_authenticity.status === 'ASSESSED' ? 'EVALUATED' : 'UNASSESSED',
-      raw_score: listing_authenticity.score,
+      status: pricingStatus,
+      raw_score: pricingStatus === 'EVALUATED' ? listing_authenticity.score : null,
       delta: pricingDelta,
       max_pts: 20,
       status_label: pricingLabel,
@@ -729,25 +770,45 @@ export class DecoupledTrustEngine {
     // 2. Seller Reliability Modality
     let sellerDelta = 0;
     let sellerLabel = 'Unassessed';
-    let sellerDesc = 'Seller details could not be extracted from listing.';
+    let sellerDesc = 'Seller details could not be extracted from listing. Neutral baseline applied (zero score delta).';
     if (seller_reliability.status === 'ASSESSED' && seller_reliability.score !== null) {
       const s = seller_reliability.score;
-      if (s >= 90) {
+      const hasNamedSeller = Boolean(
+        input?.sellerName &&
+        input.sellerName.trim() &&
+        input.sellerName !== 'Third-Party Merchant' &&
+        input.sellerName !== 'Marketplace Seller'
+      );
+
+      const matchedEntity = findVerifiedCorporateEntity(input?.sellerName);
+      const isVerifiedBrandFlagship = Boolean(
+        hasNamedSeller &&
+        (matchedEntity?.entity_type === 'DIRECT_BRAND_MANUFACTURER' ||
+         (input?.url && input.brand && input.url.hostname.toLowerCase().includes(input.brand.toLowerCase())))
+      );
+      const isVerifiedEnterprise = Boolean(
+        hasNamedSeller && !isVerifiedBrandFlagship &&
+        (matchedEntity?.entity_type === 'VERIFIED_ENTERPRISE_MERCHANT' || (s >= 80 && matchedEntity))
+      );
+
+      if (isVerifiedBrandFlagship && s >= 85) {
         sellerDelta = +12;
         sellerLabel = 'Official Brand Flagship';
-        sellerDesc = `Official direct brand merchant: ${input?.sellerName || 'Direct Brand Entity'}. Direct warranty dispatch.`;
-      } else if (s >= 80) {
+        sellerDesc = `Official direct brand merchant: "${input?.sellerName || 'Direct Brand Entity'}". Direct warranty dispatch.`;
+      } else if (isVerifiedEnterprise && s >= 75) {
         sellerDelta = +6;
         sellerLabel = 'Verified Enterprise Merchant';
-        sellerDesc = `Audited enterprise corporate retailer: "${input?.sellerName || 'Enterprise Seller'}". Verified corporate governance.`;
-      } else if (s >= 60) {
-        sellerDelta = 0; // Unverified third-party merchant is strictly NEUTRAL (Delta = 0)
-        sellerLabel = 'Unverified Third-Party (Neutral)';
-        sellerDesc = `Independent merchant profile "${input?.sellerName || 'Third-Party Merchant'}". Lacks independent corporate verification (CIN/GSTIN unverified); zero score penalty applied.`;
-      } else if (s >= 40) {
+        sellerDesc = `Audited enterprise corporate retailer: "${input?.sellerName}". Verified corporate governance.`;
+      } else if (s >= 45 || !hasNamedSeller) {
+        sellerDelta = 0; // Unverified or unextracted seller is strictly NEUTRAL (Delta = 0)
+        sellerLabel = hasNamedSeller ? 'Unverified Third-Party (Neutral)' : 'Unextracted Seller (Neutral)';
+        sellerDesc = hasNamedSeller
+          ? `Independent merchant profile "${input?.sellerName}". Lacks independent corporate verification (CIN/GSTIN unverified); neutral baseline applied (zero score delta).`
+          : 'Seller identity could not be extracted from listing page. Neutral baseline applied (zero score delta); verify merchant credentials before ordering.';
+      } else if (s >= 35) {
         sellerDelta = -6;
-        sellerLabel = 'Unverified Third-Party';
-        sellerDesc = 'Merchant lacks tenure or verified public corporate registration history.';
+        sellerLabel = 'Below-Average Merchant';
+        sellerDesc = 'Merchant customer rating below standard threshold; elevated fulfillment risk.';
       } else {
         sellerDelta = -16;
         sellerLabel = 'Substandard Merchant';

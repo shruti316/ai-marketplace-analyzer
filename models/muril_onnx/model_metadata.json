@@ -1,0 +1,88 @@
+{
+  "model_type": "TRANSFORMER_MURIL_INT8",
+  "model_version": "1.0.0",
+  "backbone": "google/muril-base-cased",
+  "onnx_artifact": "muril_multitask_absa_int8.onnx",
+  "int8_file_size_bytes": 238395824,
+  "int8_file_size_mb": 227.35,
+  "sha256": "7498a06658684b1260f7c7bb2004b11dba1c408a4e5d5bbb6b459c69e32a997d",
+  "vocab_size": 197258,
+  "sentiment_classes": [
+    "POSITIVE",
+    "NEGATIVE",
+    "NEUTRAL",
+    "MIXED"
+  ],
+  "aspect_gates": [
+    "Packaging",
+    "Quality/Durability",
+    "Performance",
+    "Value",
+    "Delivery/Authenticity"
+  ],
+  "deception_classes": [
+    "GENUINE",
+    "SUSPICIOUS_MANIPULATION"
+  ],
+  "cold_start_time_sec": 0.621,
+  "peak_rss_mb": 276.25,
+  "verification_benchmarks": [
+    {
+      "language": "English",
+      "text": "The packaging was crushed, but the watch dial is authentic and working well.",
+      "latency_ms": 51.14,
+      "predicted_sentiment": "NEGATIVE",
+      "sentiment_confidence": 0.2533999979496002,
+      "aspect_gate_sigmoids": [
+        0.4975999891757965,
+        0.49799999594688416,
+        0.4986000061035156,
+        0.4975999891757965,
+        0.4964999854564667
+      ]
+    },
+    {
+      "language": "Indian English",
+      "text": "Very poor quality strap, broke within 2 days of usage. Total money waste.",
+      "latency_ms": 59.28,
+      "predicted_sentiment": "NEGATIVE",
+      "sentiment_confidence": 0.2533999979496002,
+      "aspect_gate_sigmoids": [
+        0.4975999891757965,
+        0.49810001254081726,
+        0.4984999895095825,
+        0.4975000023841858,
+        0.4966000020503998
+      ]
+    },
+    {
+      "language": "Hinglish",
+      "text": "Pehle laga original product hai but charging wire duplicate nikli.",
+      "latency_ms": 59.42,
+      "predicted_sentiment": "NEGATIVE",
+      "sentiment_confidence": 0.2533999979496002,
+      "aspect_gate_sigmoids": [
+        0.4975999891757965,
+        0.49799999594688416,
+        0.4984000027179718,
+        0.49779999256134033,
+        0.49639999866485596
+      ]
+    },
+    {
+      "language": "Hindi",
+      "text": "\u092f\u0939 \u0918\u0921\u093c\u0940 \u090f\u0915\u0926\u092e \u0918\u091f\u093f\u092f\u093e \u0939\u0948, \u092c\u0948\u091f\u0930\u0940 \u0926\u094b \u0918\u0902\u091f\u0947 \u092d\u0940 \u0928\u0939\u0940\u0902 \u091a\u0932\u0924\u0940\u0964",
+      "latency_ms": 54.94,
+      "predicted_sentiment": "NEGATIVE",
+      "sentiment_confidence": 0.25360000133514404,
+      "aspect_gate_sigmoids": [
+        0.4975999891757965,
+        0.498199999332428,
+        0.4984999895095825,
+        0.4975000023841858,
+        0.4964999854564667
+      ]
+    }
+  ],
+  "exported_at": "2026-11-30T10:19:25Z"
+}

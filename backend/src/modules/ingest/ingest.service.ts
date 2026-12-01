@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import { URL } from 'node:url';
+import { safeFetchSingleImage } from '../investigate/ssrf_image_fetcher';
 import { IngestPayload, IngestReviewItem } from './ingest.schemas';
-import { urlRetrieverService } from '../investigate/url_retriever';
+import { urlRetrieverService, validatePriceAndDiscount } from '../investigate/url_retriever';
 import { decoupledTrustEngine } from '../investigate/decoupled_trust_engine';
 import { sellerTrustService } from '../investigate/seller_trust_service';
 import { websiteTrustService } from '../investigate/website_trust_service';
@@ -118,35 +119,14 @@ export class IngestService {
         }
       }
 
-      const parsed = this.validateUrlSafe(imageUrl);
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 6000);
+      this.validateUrlSafe(imageUrl);
+      const outcome = await safeFetchSingleImage(imageUrl, { maxBytes: 10 * 1024 * 1024 });
+      if (!outcome.ok || !outcome.buffer || outcome.buffer.length < 50) return null;
 
-      const res = await fetch(parsed.toString(), {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-        },
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
-
-      if (!res.ok) return null;
-
-      const len = res.headers.get('content-length');
-      if (len && parseInt(len, 10) > 10 * 1024 * 1024) {
-        return null; // Exceeds 10MB
-      }
-
-      const arrayBuf = await res.arrayBuffer();
-      const buffer = Buffer.from(arrayBuf);
-      if (buffer.length > 10 * 1024 * 1024 || buffer.length < 50) return null;
-
-      const contentType = res.headers.get('content-type') || 'image/jpeg';
       return {
-        buffer,
-        base64: buffer.toString('base64'),
-        mimeType: contentType.split(';')[0],
+        buffer: outcome.buffer,
+        base64: outcome.buffer.toString('base64'),
+        mimeType: outcome.detectedFormat ? `image/${outcome.detectedFormat.toLowerCase()}` : 'image/jpeg',
       };
     } catch {
       return null;
@@ -712,6 +692,17 @@ export class IngestService {
       resolvedCategory = 'General E-Commerce';
     }
 
+    // Step 2b: Standardized Price and Discount Validation (Priority 1)
+    const priceValidation = validatePriceAndDiscount(
+      resolvedPrice,
+      resolvedMrp,
+      resolvedPrice !== null ? 'EXTRACTED' : 'NOT_FOUND'
+    );
+    resolvedPrice = priceValidation.price;
+    resolvedMrp = priceValidation.mrp;
+    const resolvedDiscount = priceValidation.discount_percent;
+    const priceVerificationStatus = priceValidation.status;
+
     // Step 3: Review Retrieval, Normalization, Deduplication and Provenance Validation
     const websiteTrust = websiteTrustService.evaluateWebsite(parsedUrl);
     const reviewRetrieval = await reviewRetrieverService.retrieveAndValidateReviews({
@@ -783,7 +774,7 @@ export class IngestService {
       mrp: resolvedMrp,
       effectiveOfferPrice: resolvedPrice,
       referenceMarketPrice: pricingFindings.corridor_median || null,
-      priceVerificationStatus: resolvedPrice ? 'PARTIALLY_VERIFIED' : 'NOT_FOUND',
+      priceVerificationStatus,
       sellerName: resolvedSeller,
       sellerRating: nlpFindings.satisfaction_index ? (nlpFindings.satisfaction_index / 100) * 5 : null,
       fulfillmentType: 'Marketplace Fulfillment',
@@ -995,11 +986,20 @@ export class IngestService {
         quality_status: cvFindings.quality.status,
         white_background_detected: null,
         packaging_ocr: {
+          contract_version: '4.4.0-ocr-v1',
           compliance_status: cvFindings.packaging_ocr.status,
           detected_text: cvFindings.packaging_ocr.detected_text,
           detected_mrp: cvFindings.packaging_ocr.mrp,
           net_quantity: null,
           batch_code: cvFindings.packaging_ocr.batch_code,
+          zero_penalty_applied: true,
+          counterfeit_probability: null,
+          calibration_metadata: {
+            calibrated: false,
+            status: 'UNCALIBRATED_FEASIBILITY_INSUFFICIENT',
+            calibrator_type: null,
+            ece_reference: null,
+          },
         },
         zero_shot_vision: {
           status: cvFindings.category_classification.is_confident ? 'COMPLETED' : 'LOW_CONFIDENCE',

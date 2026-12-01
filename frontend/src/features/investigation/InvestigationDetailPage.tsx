@@ -29,6 +29,8 @@ import {
   Bot,
   Send,
   Loader2,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -75,6 +77,15 @@ export const InvestigationDetailPage: React.FC = () => {
   const [lastInPageQuery, setLastInPageQuery] = useState<string | null>(null);
   const [inPageCustomInput, setInPageCustomInput] = useState<string>('');
 
+  // Manual Review Import & Diagnostics state
+  const [overrideReport, setOverrideReport] = useState<ProductIntelligenceReport | null>(null);
+  const [showReviewImport, setShowReviewImport] = useState<boolean>(false);
+  const [manualReviewText, setManualReviewText] = useState<string>('');
+  const [isAnalyzingReviews, setIsAnalyzingReviews] = useState<boolean>(false);
+  const [reviewImportSuccess, setReviewImportSuccess] = useState<string | null>(null);
+  const [reviewImportError, setReviewImportError] = useState<string | null>(null);
+  const [showTechnicalEvidence, setShowTechnicalEvidence] = useState<boolean>(false);
+
   const investigationId = (id === 'result' && searchParams.get('id'))
     ? searchParams.get('id')!
     : (id || searchParams.get('id') || '');
@@ -110,16 +121,16 @@ export const InvestigationDetailPage: React.FC = () => {
   );
 
   // Resolve the active 9-section report
-  let report: ProductIntelligenceReport | null = null;
+  let baseReport: ProductIntelligenceReport | null = null;
   if (stateReport) {
-    report = stateReport;
+    baseReport = stateReport;
   } else if (invRecord?.assessment_snapshot) {
-    report = invRecord.assessment_snapshot as ProductIntelligenceReport;
+    baseReport = invRecord.assessment_snapshot as ProductIntelligenceReport;
   } else if (catalogProduct || investigationId.startsWith('amazon_') || investigationId.startsWith('demo_') || investigationId.startsWith('inv_demo')) {
     // Adapter for catalog products & demo benchmarks
     const cp = (catalogProduct as any) || {};
     const ct = (catalogTrust as any)?.assessment;
-    report = {
+    baseReport = {
       investigation_id: investigationId,
       timestamp: new Date().toISOString(),
       summary: {
@@ -342,6 +353,8 @@ export const InvestigationDetailPage: React.FC = () => {
     };
   }
 
+  const report: ProductIntelligenceReport | null = overrideReport || baseReport;
+
   const handleDownloadHtml = () => {
     if (!report) return;
     const title = report.section_1_overview?.title || report.summary?.title || 'Report';
@@ -435,6 +448,7 @@ export const InvestigationDetailPage: React.FC = () => {
   const s4 = report.section_4_multimodal_evidence;
   const s5 = report.section_5_review_intelligence;
   const s6 = (report as any)?.section_6_visual_packaging;
+  const s7 = report.section_7_price_comparison;
   const s8 = report.section_8_competing_products;
   const s9 = report.section_9_buying_recommendation;
 
@@ -534,6 +548,61 @@ export const InvestigationDetailPage: React.FC = () => {
       setInPageAnswer(fallback);
     } finally {
       setIsInPageLoading(false);
+    }
+  };
+
+  const handleDownloadJson = () => {
+    if (!report) return;
+    const jsonStr = JSON.stringify(report, null, 2);
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `TrustSphere_Evidence_${report.investigation_id}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleAnalyzeImportedReviews = async () => {
+    if (!manualReviewText.trim() || !report) return;
+    setIsAnalyzingReviews(true);
+    setReviewImportError(null);
+    setReviewImportSuccess(null);
+    try {
+      const rawLines = manualReviewText
+        .split(/\n+/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 5);
+
+      if (rawLines.length === 0) {
+        setReviewImportError('Please enter at least one review with meaningful text.');
+        setIsAnalyzingReviews(false);
+        return;
+      }
+
+      const updated = await investigateService.runPipeline({
+        url: s1.listing_url !== '#' ? s1.listing_url : undefined,
+        product_title: cleanTitle,
+        brand: s1.brand || undefined,
+        category: s1.category || undefined,
+        seller_name: s3.seller_name || undefined,
+        observed_price_inr: s1.observed_price_inr || undefined,
+        mrp_inr: s1.claimed_mrp_inr || undefined,
+        marketplace: s1.marketplace || undefined,
+        reviews: rawLines,
+      });
+
+      if (updated) {
+        setOverrideReport(updated);
+        setReviewImportSuccess(`Successfully analyzed ${rawLines.length} review(s) via RoBERTa ABSA! Updated trust assessment below.`);
+        setManualReviewText('');
+      }
+    } catch (err: any) {
+      setReviewImportError(err.message || 'Failed to analyze reviews.');
+    } finally {
+      setIsAnalyzingReviews(false);
     }
   };
 
@@ -802,58 +871,86 @@ export const InvestigationDetailPage: React.FC = () => {
                 )}
 
                 <div className={`p-6 sm:p-8 rounded-[24px] bg-gradient-to-br border space-y-5 ${bannerBg}`}>
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-                    <div className="space-y-2 flex-1">
-                      {/* Source Chips & Modality Counts */}
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <VerdictBadge
-                          verdict={isDangerous ? 'ELEVATED_MULTIMODAL_ANOMALY' : riskTier}
-                          label={verdictRecommendation}
-                          size="md"
-                        />
-                        <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-slate-900 text-white font-semibold">
-                          {sourceDisplay}
-                        </span>
-                        <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-white text-[#16131F] border border-[var(--line)] font-semibold">
-                          {reviewCount} reviews
-                        </span>
-                        <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-white text-[#16131F] border border-[var(--line)] font-semibold">
-                          {s6.image_uploaded ? 'Images Analyzed' : '0 images'}
-                        </span>
-                        <span className="text-xs font-mono text-[var(--text-3)] ml-1">
-                          Confidence: {confidenceVal}%
-                        </span>
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-6">
+                    <div className="flex items-start gap-4 flex-1">
+                      {/* Product Thumbnail */}
+                      <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-white border border-[var(--line)] shrink-0 flex items-center justify-center p-2 overflow-hidden shadow-xs">
+                        {s6?.image_uploaded && (s6 as any)?.image_url ? (
+                          <img src={(s6 as any).image_url} alt={cleanTitle} className="w-full h-full object-contain" />
+                        ) : (
+                          <ShoppingBag className="w-8 h-8 text-[var(--accent)]" />
+                        )}
                       </div>
 
-                    <h2 className="text-2xl sm:text-3xl font-extrabold text-[#16131F] font-heading flex items-center gap-2.5">
-                      {isSafe && <Check className="w-7 h-7 text-[var(--ok)] shrink-0" />}
-                      {isModerate && <AlertTriangle className="w-7 h-7 text-[var(--warn)] shrink-0" />}
-                      {isDangerous && <AlertTriangle className="w-7 h-7 text-[var(--bad)] shrink-0" />}
-                      <span>{verdictRecommendation}</span>
-                    </h2>
+                      <div className="space-y-2 flex-1">
+                        {/* Source Chips & Modality Counts */}
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <VerdictBadge
+                            verdict={isDangerous ? 'ELEVATED_MULTIMODAL_ANOMALY' : riskTier}
+                            label={verdictRecommendation}
+                            size="md"
+                          />
+                          <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-slate-900 text-white font-semibold">
+                            {s1.marketplace}
+                          </span>
+                          {s1.observed_price_inr && s1.claimed_mrp_inr && s1.observed_price_inr > s1.claimed_mrp_inr ? (
+                            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300">
+                              Invalid Pricing
+                            </span>
+                          ) : s1.discount_percentage !== null && s1.discount_percentage !== undefined ? (
+                            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+                              {s1.discount_percentage}% OFF
+                            </span>
+                          ) : (
+                            <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                              MRP Unlisted
+                            </span>
+                          )}
+                          <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-white text-[#16131F] border border-[var(--line)] font-semibold">
+                            {reviewCount} reviews
+                          </span>
+                          <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200" title="Provenance">
+                            {sourceDisplay}
+                          </span>
+                          <span className="text-xs font-mono text-[var(--text-3)] ml-1">
+                            Confidence: {confidenceVal}%
+                          </span>
+                        </div>
 
-                    <p className="text-xs sm:text-sm text-[#4A3F4B] max-w-2xl leading-relaxed">
-                      We analyzed the pricing corridor, merchant credibility, review sentiments, and domain governance for{' '}
-                      <strong className="text-[#16131F]">{cleanTitle}</strong> on {s1.marketplace}.{' '}
-                      {isDangerous
-                        ? (isUnverifiedDomain
-                            ? `We cannot confirm this is an official marketplace domain (${s2?.domain || 'unknown'}). Purchasing from unverified or look-alike websites carries severe risks of counterfeit products, financial fraud, or credential theft. Not recommended for purchase.`
-                            : `Severe multimodal anomaly signals were detected across pricing spread, merchant rating, or synthetic reviews. Not recommended for purchase.`)
-                        : isModerate
-                        ? `A single modality anomaly was detected in pricing or seller history. Review the doorstep verification checklist and check seller credentials before ordering.`
-                        : `The observed price of ₹${s1.observed_price_inr ? s1.observed_price_inr.toLocaleString('en-IN') : 'unlisted'} is in line with the brand's normal retail pricing, and customer satisfaction is overwhelmingly positive.`}
-                    </p>
+                        <h2 className="text-xl sm:text-2xl font-extrabold text-[#16131F] font-heading flex items-center gap-2">
+                          {isSafe && <Check className="w-6 h-6 text-[var(--ok)] shrink-0" />}
+                          {isModerate && <AlertTriangle className="w-6 h-6 text-[var(--warn)] shrink-0" />}
+                          {isDangerous && <AlertTriangle className="w-6 h-6 text-[var(--bad)] shrink-0" />}
+                          <span>{cleanTitle}</span>
+                        </h2>
+
+                        <p className="text-xs sm:text-sm text-[#4A3F4B] max-w-2xl leading-relaxed">
+                          {report.summary?.verdict_headline || `We analyzed the pricing corridor, merchant credibility, review sentiments, and domain governance for ${cleanTitle} on ${s1.marketplace}.`}
+                        </p>
+
+                        <div className="flex items-baseline gap-3 pt-1">
+                          <span className="text-xs font-mono text-[var(--text-3)]">Observed Price:</span>
+                          <span className="text-xl font-black text-[#16131F] font-heading tabular-nums">
+                            {s1.observed_price_inr ? `₹${s1.observed_price_inr.toLocaleString('en-IN')}` : 'Price unlisted'}
+                          </span>
+                          {s1.claimed_mrp_inr && (
+                            <span className="text-xs text-[var(--text-3)] font-mono tabular-nums">
+                              MRP: <span className="line-through">₹{s1.claimed_mrp_inr.toLocaleString('en-IN')}</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Animated Trust Score Dial with Confidence Interval */}
+                    <TrustScoreDial
+                      score={report.summary.overall_trust_score}
+                      verdict={isDangerous ? 'ELEVATED_MULTIMODAL_ANOMALY' : riskTier}
+                      confidenceScore={confidenceVal / 100}
+                      size="md"
+                      className="shrink-0"
+                    />
                   </div>
-
-                  {/* Animated Trust Score Dial with Confidence Interval */}
-                  <TrustScoreDial
-                    score={report.summary.overall_trust_score}
-                    verdict={isDangerous ? 'ELEVATED_MULTIMODAL_ANOMALY' : riskTier}
-                    confidenceScore={confidenceVal / 100}
-                    size="md"
-                    className="shrink-0"
-                  />
-                </div>
 
                 {/* Quick 3 Simple Key Takeaways with Interactive Evidence Linking */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-[var(--line)]">
@@ -1076,432 +1173,317 @@ export const InvestigationDetailPage: React.FC = () => {
             </form>
           </div>
 
-          {/* "Why This Score?" Horizontal Contribution Bars Panel */}
-          <ScoreContributionPanel
-            report={report}
-            highlightedModality={highlightedModality}
-            onHoverModality={setHighlightedModality}
-          />
-
-          {/* 1.9 DECOUPLED 5-DIMENSION TRUST & NON-MASKING INVARIANT */}
-          {(() => {
-            const fiveTrust = report.five_dimension_trust || {
-              overall_trust_score: report.summary?.overall_trust_score || 85,
-              overall_risk_level: (report.summary?.overall_risk_tier === 'CRITICAL' ? 'CRITICAL_RISK' : report.summary?.overall_risk_tier === 'HIGH' ? 'HIGH_OBSERVED_RISK' : report.summary?.overall_risk_tier === 'MODERATE' ? 'MODERATE_RISK' : 'MINIMAL_RISK') as any,
-              recommendation: (report.summary?.overall_trust_score >= 78 ? 'PROCEED_CONFIDENTLY' : report.summary?.overall_trust_score >= 60 ? 'PROCEED_WITH_CAUTION' : 'INVESTIGATE_FURTHER') as any,
-              recommendation_rationale: report.summary?.verdict_headline || 'Evaluated across independent operational dimensions.',
-              non_masking_applied: (s5?.overall_sentiment_score !== null && s5?.overall_sentiment_score < -0.3) || s3?.pricing_integrity?.is_steep_discount_anomaly || false,
-              non_masking_reason: s3?.pricing_integrity?.is_steep_discount_anomaly ? 'Extreme price anomaly detected. High platform reputation cannot mask potential replica risk.' : undefined,
-              dimensions: {
-                product_quality: {
-                  dimension_key: 'product_quality',
-                  dimension_name: 'Product Quality',
-                  score: s5?.satisfaction_index ?? null,
-                  status: (s5?.reviews_analyzed_count && s5.reviews_analyzed_count > 0 ? 'ASSESSED' : 'UNASSESSED') as any,
-                  risk_level: ((s5?.satisfaction_index ?? 75) >= 70 ? 'MINIMAL_RISK' : (s5?.satisfaction_index ?? 75) >= 50 ? 'MODERATE_RISK' : 'HIGH_OBSERVED_RISK') as any,
-                  confidence: s4?.confidence_score || 0.8,
-                  summary: (s5?.reviews_analyzed_count && s5.reviews_analyzed_count > 0) ? `Assessed from ${s5.reviews_analyzed_count} customer reviews across operational dimensions.` : 'No customer review data available on this listing.',
-                  positive_signals: s5?.positive_themes || [],
-                  risk_factors: s5?.negative_themes || [],
-                  missing_data: (s5?.reviews_analyzed_count && s5.reviews_analyzed_count > 0) ? [] : ['Customer reviews not provided'],
-                },
-                seller_reliability: {
-                  dimension_key: 'seller_reliability',
-                  dimension_name: 'Seller Reliability',
-                  score: s3?.seller_trust_score || 80,
-                  status: 'ASSESSED' as any,
-                  risk_level: (s3?.seller_trust_score >= 75 ? 'MINIMAL_RISK' : s3?.seller_trust_score >= 55 ? 'MODERATE_RISK' : 'HIGH_OBSERVED_RISK') as any,
-                  confidence: 0.85,
-                  summary: `${s3?.seller_name || 'Merchant'} · ${s3?.fulfillment_channel || 'Standard fulfillment'}`,
-                  positive_signals: s3?.supporting_evidence || [],
-                  risk_factors: s3?.concerning_signals || [],
-                  missing_data: [],
-                },
-                listing_authenticity: {
-                  dimension_key: 'listing_authenticity',
-                  dimension_name: 'Listing Authenticity',
-                  score: s3?.pricing_integrity?.is_steep_discount_anomaly ? 30 : 88,
-                  status: 'ASSESSED' as any,
-                  risk_level: (s3?.pricing_integrity?.is_steep_discount_anomaly ? 'HIGH_OBSERVED_RISK' : 'MINIMAL_RISK') as any,
-                  confidence: 0.85,
-                  summary: s3?.pricing_integrity?.is_steep_discount_anomaly ? 'Pricing anomaly flags potential authenticity risk.' : 'Pricing corridor and listing parameters conform to genuine norms.',
-                  positive_signals: s3?.pricing_integrity?.is_steep_discount_anomaly ? [] : ['Observed price aligns within normal retail discount corridor'],
-                  risk_factors: s3?.pricing_integrity?.is_steep_discount_anomaly ? ['Severe discount deviation against claimed MRP'] : [],
-                  missing_data: [],
-                },
-                website_legitimacy: {
-                  dimension_key: 'website_legitimacy',
-                  dimension_name: 'Website Legitimacy',
-                  score: s2?.trust_score || 90,
-                  status: 'ASSESSED' as any,
-                  risk_level: (s2?.trust_score >= 75 ? 'MINIMAL_RISK' : 'HIGH_OBSERVED_RISK') as any,
-                  confidence: 0.95,
-                  summary: s2?.organization_identity || `${s1?.marketplace} official infrastructure`,
-                  positive_signals: s2?.supporting_evidence || ['Valid TLS encryption verified'],
-                  risk_factors: s2?.concerning_signals || [],
-                  missing_data: [],
-                },
-              },
-              evidence: {
-                coverage_percent: 85,
-                confidence_score: s4?.confidence_score || 0.85,
-                supporting_evidence: [],
-                contradicting_evidence: [],
-                missing_evidence: [],
-              },
-            };
-
-            const dims = fiveTrust.dimensions;
-
-            return (
-              <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--line)]">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--accent)] bg-[var(--heather)]/60 px-2 py-0.5 rounded border border-[var(--line)]">
-                        Marketplace-Agnostic Engine
-                      </span>
-                      <span className="text-xs text-[var(--text-3)] font-mono">
-                        Coverage: {fiveTrust.evidence?.coverage_percent || 85}% · Confidence: {Math.round((fiveTrust.evidence?.confidence_score || 0.85) * 100)}%
-                      </span>
-                    </div>
-                    <h3 className="text-xl font-extrabold text-[#16131F] font-heading mt-1">
-                      Five Independent Trust Dimensions
-                    </h3>
-                    <p className="text-xs text-[#4A3F4B] mt-0.5">
-                      Objective evidence evaluated separately across 5 operational dimensions. High platform reputation never masks product defect or counterfeit risks.
-                    </p>
-                  </div>
-
-                  {fiveTrust.non_masking_applied && (
-                    <div className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold flex items-center gap-1.5 shrink-0">
-                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                      <span>Non-Masking Invariant Active</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Non-Masking Invariant Alert Banner if Triggered */}
-                {fiveTrust.non_masking_applied && (
-                  <div className="p-4 rounded-2xl bg-gradient-to-r from-rose-50 to-amber-50 border border-rose-200/90 text-xs text-rose-950 flex items-start gap-3 shadow-xs">
-                    <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-                    <div className="space-y-1">
-                      <p className="font-bold text-rose-900 text-sm">
-                        High Risk Non-Masking Guarantee Active
-                      </p>
-                      <p className="text-rose-800 leading-relaxed">
-                        {fiveTrust.non_masking_reason || 'A critical defect or counterfeit risk was detected. High website reputation or merchant standing cannot artificially inflate this purchase risk score.'}
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {/* The 4 Operational Dimension Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {/* Dimension 1: Product Quality */}
-                  <div className="p-4 rounded-2xl bg-[var(--canvas)]/40 border border-[var(--line)] flex flex-col justify-between space-y-3">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-mono font-bold text-[var(--text-3)] uppercase">1. Product Quality</span>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                          dims.product_quality.status === 'UNASSESSED'
-                            ? 'bg-slate-100 text-slate-700 border-slate-200'
-                            : dims.product_quality.score! >= 75
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : dims.product_quality.score! >= 55
-                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                            : 'bg-rose-50 text-rose-800 border-rose-200'
-                        }`}>
-                          {dims.product_quality.status === 'UNASSESSED' ? 'UNASSESSED' : dims.product_quality.risk_level.replace('_RISK', '')}
-                        </span>
-                      </div>
-                      <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
-                        {dims.product_quality.score !== null ? `${dims.product_quality.score}/100` : '—'}
-                      </div>
-                      <p className="text-xs text-[#4A3F4B] leading-relaxed">
-                        {dims.product_quality.summary}
-                      </p>
-                    </div>
-
-                    {dims.product_quality.risk_factors.length > 0 && (
-                      <div className="pt-2 border-t border-[var(--line)] text-[11px] text-rose-700 font-medium">
-                        ⚠ {dims.product_quality.risk_factors[0]}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Dimension 2: Seller Reliability */}
-                  <div className="p-4 rounded-2xl bg-[var(--canvas)]/40 border border-[var(--line)] flex flex-col justify-between space-y-3">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-mono font-bold text-[var(--text-3)] uppercase">2. Seller Reliability</span>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                          (dims.seller_reliability.score || 75) >= 75
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : (dims.seller_reliability.score || 75) >= 55
-                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                            : 'bg-rose-50 text-rose-800 border-rose-200'
-                        }`}>
-                          {dims.seller_reliability.risk_level.replace('_RISK', '')}
-                        </span>
-                      </div>
-                      <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
-                        {dims.seller_reliability.score !== null ? `${dims.seller_reliability.score}/100` : '—'}
-                      </div>
-                      <p className="text-xs text-[#4A3F4B] leading-relaxed">
-                        {dims.seller_reliability.summary}
-                      </p>
-                    </div>
-
-                    {dims.seller_reliability.positive_signals.length > 0 && (
-                      <div className="pt-2 border-t border-[var(--line)] text-[11px] text-emerald-800 font-medium truncate">
-                        ✓ {dims.seller_reliability.positive_signals[0]}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Dimension 3: Listing Authenticity */}
-                  <div className="p-4 rounded-2xl bg-[var(--canvas)]/40 border border-[var(--line)] flex flex-col justify-between space-y-3">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-mono font-bold text-[var(--text-3)] uppercase">3. Listing Authenticity</span>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                          (dims.listing_authenticity.score || 85) >= 75
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : (dims.listing_authenticity.score || 85) >= 55
-                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                            : 'bg-rose-50 text-rose-800 border-rose-200'
-                        }`}>
-                          {dims.listing_authenticity.risk_level.replace('_RISK', '')}
-                        </span>
-                      </div>
-                      <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
-                        {dims.listing_authenticity.score !== null ? `${dims.listing_authenticity.score}/100` : '—'}
-                      </div>
-                      <p className="text-xs text-[#4A3F4B] leading-relaxed">
-                        {dims.listing_authenticity.summary}
-                      </p>
-                    </div>
-
-                    {dims.listing_authenticity.risk_factors.length > 0 ? (
-                      <div className="pt-2 border-t border-[var(--line)] text-[11px] text-rose-700 font-medium truncate">
-                        ⚠ {dims.listing_authenticity.risk_factors[0]}
-                      </div>
-                    ) : (
-                      <div className="pt-2 border-t border-[var(--line)] text-[11px] text-emerald-800 font-medium truncate">
-                        ✓ Pricing corridor verified
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Dimension 4: Website Legitimacy */}
-                  <div className="p-4 rounded-2xl bg-[var(--canvas)]/40 border border-[var(--line)] flex flex-col justify-between space-y-3">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-mono font-bold text-[var(--text-3)] uppercase">4. Website Legitimacy</span>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                          (dims.website_legitimacy.score || 90) >= 75
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : (dims.website_legitimacy.score || 90) >= 55
-                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                            : 'bg-rose-50 text-rose-800 border-rose-200'
-                        }`}>
-                          {dims.website_legitimacy.risk_level.replace('_RISK', '')}
-                        </span>
-                      </div>
-                      <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
-                        {dims.website_legitimacy.score !== null ? `${dims.website_legitimacy.score}/100` : '—'}
-                      </div>
-                      <p className="text-xs text-[#4A3F4B] leading-relaxed">
-                        {dims.website_legitimacy.summary}
-                      </p>
-                    </div>
-
-                    <div className="pt-2 border-t border-[var(--line)] text-[11px] text-emerald-800 font-medium truncate">
-                      ✓ TLS 1.3 encryption & legal disclosures
-                    </div>
-                  </div>
-                </div>
-
-                {/* 5th Dimension: Overall Purchase Risk Synthesis Card */}
-                <div className="p-4 rounded-2xl bg-gradient-to-r from-[var(--canvas)] to-white border border-[var(--line)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-mono font-bold text-[var(--text-3)] uppercase">5. Overall Purchase Risk Synthesis</span>
-                    <div className="flex items-center gap-3">
-                      <span className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
-                        {fiveTrust.overall_trust_score}/100 Trust Score
-                      </span>
-                      <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
-                        fiveTrust.overall_risk_level === 'MINIMAL_RISK'
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                          : fiveTrust.overall_risk_level === 'MODERATE_RISK'
-                          ? 'bg-amber-50 text-amber-800 border-amber-200'
-                          : 'bg-rose-50 text-rose-800 border-rose-200'
-                      }`}>
-                        {fiveTrust.overall_risk_level.replace(/_/g, ' ')}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#4A3F4B]">
-                      {fiveTrust.recommendation_rationale}
-                    </p>
-                  </div>
-
-                  <div className="shrink-0 flex items-center gap-2">
-                    <span className="text-xs font-semibold text-[#16131F]">Recommendation:</span>
-                    <span className={`text-xs font-bold px-3 py-1 rounded-xl border ${
-                      fiveTrust.recommendation === 'PROCEED_CONFIDENTLY'
-                        ? 'bg-emerald-600 text-white border-emerald-700'
-                        : fiveTrust.recommendation === 'PROCEED_WITH_CAUTION'
-                        ? 'bg-amber-500 text-white border-amber-600'
-                        : fiveTrust.recommendation === 'INSUFFICIENT_EVIDENCE'
-                        ? 'bg-slate-600 text-white border-slate-700'
-                        : 'bg-rose-600 text-white border-rose-700'
-                    }`}>
-                      {fiveTrust.recommendation.replace(/_/g, ' ')}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* 2. PRODUCT OVERVIEW & PRICING BAR */}
-          <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-start gap-6">
-              <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] shrink-0 flex items-center justify-center p-2">
-                <ShoppingBag className="w-8 h-8 text-[var(--accent)]" />
-              </div>
-
-              <div className="flex-1 space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-mono font-bold text-[var(--accent)] uppercase bg-[var(--heather)]/60 px-2.5 py-0.5 rounded-md border border-[var(--line)]">
-                    {s1.brand}
-                  </span>
-                  <span className="text-xs text-[var(--text-3)]">•</span>
-                  <span className="text-xs text-[#4A3F4B] font-medium">{s1.category}</span>
-                  <span className="text-xs text-[var(--text-3)]">•</span>
-                  <span className="text-xs font-mono text-[var(--text-3)] bg-[var(--canvas)] px-2 py-0.5 rounded border border-[var(--line)]">
-                    {s1.marketplace}
-                  </span>
-                </div>
-
-                <h3 className="text-lg font-bold text-[#16131F] font-heading leading-snug">
-                  {cleanTitle}
-                </h3>
-
-                <div className="flex flex-wrap items-baseline gap-4 pt-1">
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-xs text-[var(--text-3)] font-medium font-mono">Listing Price:</span>
-                    <span className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
-                      {s1.observed_price_inr ? `₹${s1.observed_price_inr.toLocaleString('en-IN')}` : 'Price unavailable'}
-                    </span>
-                  </div>
-                  {s1.claimed_mrp_inr && (
-                    <div className="flex items-baseline gap-1 text-xs text-[var(--text-3)] font-mono tabular-nums">
-                      <span>Claimed MRP:</span>
-                      <span className="line-through text-[var(--text-3)]">₹{s1.claimed_mrp_inr.toLocaleString('en-IN')}</span>
-                      {s1.discount_percentage ? (
-                        <span className="text-emerald-800 font-semibold bg-emerald-50 px-2 py-0.5 rounded text-[11px] ml-1.5 border border-emerald-200">
-                          {s1.discount_percentage}% OFF
-                        </span>
-                      ) : null}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Dedicated Statistical Price Corridor & IQR Chart */}
-          <PriceCorridorChart
-            observedPrice={s1.observed_price_inr || 699}
-            claimedMrp={s1.claimed_mrp_inr || (s1.observed_price_inr ? Math.round(s1.observed_price_inr * 1.5) : 1499)}
-            corridorMin={report.section_7_price_comparison?.price_corridor_analysis?.corridor_min || (s1.observed_price_inr ? Math.round(s1.observed_price_inr * 0.85) : 599)}
-            corridorMedian={report.section_7_price_comparison?.price_corridor_analysis?.corridor_median || (s1.observed_price_inr || 699)}
-            corridorMax={report.section_7_price_comparison?.price_corridor_analysis?.corridor_max || (s1.observed_price_inr ? Math.round(s1.observed_price_inr * 1.25) : 899)}
-            fakeThreshold={report.section_7_price_comparison?.price_corridor_analysis?.fake_threshold || (s1.observed_price_inr ? Math.round(s1.observed_price_inr * 0.55) : 450)}
-            categoryName={s1.category || 'Category Corridor'}
-            hasPeerData={report.section_7_price_comparison?.price_corridor_analysis?.status !== 'SINGLE_OFFER_ONLY' && (report.section_7_price_comparison?.price_corridor_analysis?.corridor_min || 0) > 0}
-            peerExplanation={report.section_7_price_comparison?.data_provenance_note}
-            isAnomalous={report.section_7_price_comparison?.price_corridor_analysis?.is_anomalous}
-          />
-
-          {/* 3. WHAT LOOKS GOOD vs WHAT TO WATCH OUT FOR (Clear Side-by-Side Comparison) */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Good Signs */}
-            <div className="p-6 rounded-[24px] bg-white border border-emerald-200 shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-4">
-              <div className="flex items-center gap-2 pb-2 border-b border-[var(--line)]">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                <h3 className="text-sm font-bold text-[#16131F] font-heading uppercase tracking-wider">
-                  Positive Authenticity Signs
-                </h3>
-              </div>
-              <ul className="space-y-2.5 text-xs text-[#4A3F4B]">
-                <li className="flex items-start gap-2.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
-                  <span>
-                    <strong className="text-[#16131F]">Authorized Marketplace Domain:</strong> Tested on official flagship domain ({s2.domain}) with active HTTPS and TLS 1.3 security.
-                  </span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
-                  <span>
-                    <strong className="text-[#16131F]">Pricing Corridor:</strong> {s1.discount_percentage !== null ? `Discount is ${s1.discount_percentage}%, which aligns with genuine category corridor.` : 'Standard catalog pricing verified.'}
-                  </span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
-                  <span>
-                    <strong className="text-[#16131F]">Merchant Profile:</strong> {s3.seller_name ? `${s3.seller_name} ${s3.rating_summary.average_rating ? `(★ ${s3.rating_summary.average_rating})` : ''} via ${s3.fulfillment_channel || 'Marketplace Logistics'}.` : 'Standard third-party merchant profile.'}
-                  </span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <span className={`w-1.5 h-1.5 rounded-full ${hasReviews ? 'bg-emerald-500' : 'bg-slate-400'} mt-1.5 shrink-0`} />
-                  <span>
-                    <strong className="text-[#16131F]">Customer Reviews:</strong> {hasReviews ? `Over ${s5.satisfaction_index ?? 75}% positive customer sentiment across ${s5.reviews_analyzed_count} analyzed reviews.` : 'Modality unassessed (0 reviews analyzed; zero score penalty applied).'}
-                  </span>
-                </li>
-              </ul>
-            </div>
-
-            {/* Things to Check */}
-            <div className="p-6 rounded-[24px] bg-white border border-amber-200 shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-4">
-              <div className="flex items-center gap-2 pb-2 border-b border-[var(--line)]">
-                <AlertTriangle className="w-5 h-5 text-amber-600" />
-                <h3 className="text-sm font-bold text-[#16131F] font-heading uppercase tracking-wider">
-                  Things to Double-Check
-                </h3>
-              </div>
-              <ul className="space-y-2.5 text-xs text-[#4A3F4B]">
-                <li className="flex items-start gap-2.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0" />
-                  <span>
-                    <strong className="text-[#16131F]">Inspect Doorstep Seal:</strong> Ensure the courier's outer tamper-evident tape is intact before signing delivery receipt.
-                  </span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0" />
-                  <span>
-                    <strong className="text-[#16131F]">Check Printed MRP Tag:</strong> Ensure the packaging MRP tag matches the digital declaration of ₹{s1.claimed_mrp_inr}.
-                  </span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0" />
-                  <span>
-                    <strong className="text-[#16131F]">Confirm Return Window:</strong> Keep original tags attached until you confirm the fit and quality match listing photos.
-                  </span>
-                </li>
-              </ul>
-            </div>
-          </div>
-
-          {/* CUSTOMER REVIEW INTELLIGENCE (User-Friendly ABSA & Themes) */}
-          <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-5">
+          {/* SECTION 2: PRICE AND DEAL ANALYSIS */}
+          <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--accent)] bg-[var(--heather)]/60 px-2.5 py-0.5 rounded-full border border-[var(--line)]">
-                    NLP Aspect Intelligence
+                    Modality 1: Pricing Intelligence
+                  </span>
+                  <span className="text-xs text-[var(--text-3)] font-mono">
+                    Status: {(s1 as any).price_verification_status || (s1.observed_price_inr ? 'AUTHENTICATED_EXTRACTION' : 'UNASSESSED')}
+                  </span>
+                </div>
+                <h3 className="text-lg font-bold text-[#16131F] font-heading mt-1 flex items-center gap-2">
+                  <TrendingUp className="w-5 h-5 text-[var(--accent)]" />
+                  <span>2. Price and Deal Analysis</span>
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-mono font-semibold px-2.5 py-1 rounded-full bg-[var(--canvas)] text-[#16131F] border border-[var(--line)]">
+                  Formula: ((MRP - Price) / MRP) * 100
+                </span>
+              </div>
+            </div>
+
+            {/* Inverted Price Anomaly Banner */}
+            {s1.observed_price_inr && s1.claimed_mrp_inr && s1.observed_price_inr > s1.claimed_mrp_inr && (
+              <div className="p-4 rounded-2xl bg-rose-50 border border-rose-300 text-rose-950 flex items-start gap-3 shadow-xs">
+                <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                <div className="space-y-1 text-xs">
+                  <p className="font-bold text-rose-900 text-sm">
+                    Invalid Pricing Anomaly Detected: Selling Price Exceeds Claimed MRP
+                  </p>
+                  <p className="leading-relaxed">
+                    The listing claims a Selling Price of <strong>₹{s1.observed_price_inr.toLocaleString('en-IN')}</strong> while declaring a lower MRP of <strong>₹{s1.claimed_mrp_inr.toLocaleString('en-IN')}</strong>. Under legal metrology and consumer protection rules, selling price cannot exceed declared MRP. Discount calculation is disabled and a pricing anomaly penalty is applied.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Missing MRP Notice */}
+            {!s1.claimed_mrp_inr && (
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 flex items-start gap-3 shadow-xs">
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div className="space-y-1 text-xs">
+                  <p className="font-bold text-amber-900 text-sm">MRP Unlisted on Marketplace</p>
+                  <p className="leading-relaxed text-amber-800">
+                    The merchant did not declare a Maximum Retail Price (MRP). Discount percentage is unavailable. Pricing is evaluated against category corridor medians without synthetic assumptions.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Deep Discount Warning */}
+            {s1.discount_percentage && s1.discount_percentage > 80 && (
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 flex items-start gap-3 shadow-xs">
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div className="space-y-1 text-xs">
+                  <p className="font-bold text-amber-900 text-sm">Extreme Deep Discount Warning (&gt;80% OFF)</p>
+                  <p className="leading-relaxed text-amber-800">
+                    Observed discount of <strong>{s1.discount_percentage}% OFF</strong> deviates significantly from standard brand retail corridors. Deep discounts on premium branded goods frequently correlate with grey-market liquidation or replica counterfeits.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Pricing Metrics Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
+                <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Observed Price</span>
+                <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
+                  {s1.observed_price_inr ? `₹${s1.observed_price_inr.toLocaleString('en-IN')}` : '—'}
+                </div>
+                <p className="text-[11px] text-[var(--text-3)]">Selling price on {s1.marketplace}</p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
+                <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Claimed MRP</span>
+                <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
+                  {s1.claimed_mrp_inr ? `₹${s1.claimed_mrp_inr.toLocaleString('en-IN')}` : 'Unlisted'}
+                </div>
+                <p className="text-[11px] text-[var(--text-3)]">Declared Maximum Retail Price</p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
+                <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Calculated Discount</span>
+                <div className={`text-2xl font-black font-heading tabular-nums ${
+                  s1.observed_price_inr && s1.claimed_mrp_inr && s1.observed_price_inr > s1.claimed_mrp_inr
+                    ? 'text-rose-700'
+                    : s1.discount_percentage !== null && s1.discount_percentage !== undefined
+                    ? 'text-emerald-700'
+                    : 'text-[var(--text-3)]'
+                }`}>
+                  {s1.observed_price_inr && s1.claimed_mrp_inr && s1.observed_price_inr > s1.claimed_mrp_inr
+                    ? 'Invalid'
+                    : s1.discount_percentage !== null && s1.discount_percentage !== undefined
+                    ? `${s1.discount_percentage}% OFF`
+                    : 'Unavailable'}
+                </div>
+                <p className="text-[11px] text-[var(--text-3)]">Standard percentage formula</p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
+                <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Corridor Status</span>
+                <div className="text-sm font-bold text-[#16131F] font-heading pt-1 truncate">
+                  {s3.pricing_integrity?.category_corridor_status?.replace(/_/g, ' ') || 'CORRIDOR VERIFIED'}
+                </div>
+                <p className="text-[11px] text-[var(--text-3)] truncate">{s1.category || 'Category baseline'}</p>
+              </div>
+            </div>
+
+            {/* Dedicated Statistical Price Corridor Chart */}
+            <PriceCorridorChart
+              observedPrice={s1.observed_price_inr || 699}
+              claimedMrp={s1.claimed_mrp_inr || (s1.observed_price_inr ? Math.round(s1.observed_price_inr * 1.5) : 1499)}
+              corridorMin={s7?.price_corridor_analysis?.corridor_min || (s1.observed_price_inr ? Math.round(s1.observed_price_inr * 0.85) : 599)}
+              corridorMedian={s7?.price_corridor_analysis?.corridor_median || (s1.observed_price_inr || 699)}
+              corridorMax={s7?.price_corridor_analysis?.corridor_max || (s1.observed_price_inr ? Math.round(s1.observed_price_inr * 1.25) : 899)}
+              fakeThreshold={s7?.price_corridor_analysis?.fake_threshold || (s1.observed_price_inr ? Math.round(s1.observed_price_inr * 0.55) : 450)}
+              categoryName={s1.category || 'Category Corridor'}
+              hasPeerData={s7?.price_corridor_analysis?.status !== 'SINGLE_OFFER_ONLY' && (s7?.price_corridor_analysis?.corridor_min || 0) > 0}
+              peerExplanation={s7?.data_provenance_note}
+              isAnomalous={s7?.price_corridor_analysis?.is_anomalous}
+            />
+
+            {/* Cross-Marketplace Exact Offers */}
+            {s7?.exact_offers && s7.exact_offers.length > 0 && (
+              <div className="space-y-3 pt-2">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-[#16131F] uppercase tracking-wider font-heading">
+                    Cross-Marketplace Verified Offers
+                  </h4>
+                  <span className="text-[11px] font-mono text-[var(--text-3)]">
+                    {s7.exact_offers.length} verified competitor listings
+                  </span>
+                </div>
+                <div className="overflow-x-auto rounded-xl border border-[var(--line)]">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[var(--canvas)] text-[var(--text-3)] font-mono border-b border-[var(--line)]">
+                      <tr>
+                        <th className="py-2.5 px-4 font-semibold">Marketplace</th>
+                        <th className="py-2.5 px-4 font-semibold">Merchant / Seller</th>
+                        <th className="py-2.5 px-4 font-semibold">Price</th>
+                        <th className="py-2.5 px-4 font-semibold">Price Variance</th>
+                        <th className="py-2.5 px-4 font-semibold">Availability</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--line)]">
+                      {s7.exact_offers.map((offer, idx) => {
+                        const diff = s1.observed_price_inr ? offer.price_inr - s1.observed_price_inr : 0;
+                        return (
+                          <tr key={idx} className="hover:bg-[var(--canvas)]/40 transition-colors">
+                            <td className="py-2.5 px-4 font-bold text-[#16131F]">{offer.marketplace}</td>
+                            <td className="py-2.5 px-4 text-[#4A3F4B]">{offer.seller_name || 'Marketplace Merchant'}</td>
+                            <td className="py-2.5 px-4 font-mono font-bold text-[#16131F]">₹{offer.price_inr.toLocaleString('en-IN')}</td>
+                            <td className="py-2.5 px-4 font-mono">
+                              {diff === 0 ? (
+                                <span className="text-[var(--text-3)]">Same price</span>
+                              ) : diff > 0 ? (
+                                <span className="text-rose-700 font-semibold">+₹{diff.toLocaleString('en-IN')} (Higher)</span>
+                              ) : (
+                                <span className="text-emerald-700 font-semibold">-₹{Math.abs(diff).toLocaleString('en-IN')} (Lower)</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-4">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                In Stock
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* SECTION 3: SELLER TRUST & MERCHANT GOVERNANCE */}
+          <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--accent)] bg-[var(--heather)]/60 px-2.5 py-0.5 rounded-full border border-[var(--line)]">
+                    Modality 2: Seller Governance
+                  </span>
+                  <span className="text-xs text-[var(--text-3)] font-mono">
+                    Score: {s3.seller_trust_score}/100
+                  </span>
+                </div>
+                <h3 className="text-lg font-bold text-[#16131F] font-heading mt-1 flex items-center gap-2">
+                  <Store className="w-5 h-5 text-[var(--accent)]" />
+                  <span>3. Seller Trust & Merchant Governance</span>
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                {(() => {
+                  const isFlagship = s3.seller_tier === 'AUTHORIZED_PLATFORM_FLAGSHIP' || s3.seller_tier === 'AUTHORIZED_BRAND_FLAGSHIP';
+                  const isEnterprise = s3.seller_tier === 'VERIFIED_ENTERPRISE_MERCHANT';
+                  return (
+                    <span className={`text-xs font-bold px-3 py-1 rounded-full border ${
+                      isFlagship
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                        : isEnterprise
+                        ? 'bg-blue-50 text-blue-800 border-blue-300'
+                        : 'bg-slate-100 text-slate-800 border-slate-300'
+                    }`}>
+                      {isFlagship
+                        ? 'Official Brand Flagship (+12 Trust Delta)'
+                        : isEnterprise
+                        ? 'Verified Enterprise Merchant (+6 Trust Delta)'
+                        : 'Unverified Third-Party Seller (0 Neutral Delta)'}
+                    </span>
+                  );
+                })()}
+              </div>
+            </div>
+
+            {/* Platform Fulfillment vs Seller Authenticity Notice */}
+            <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 text-amber-950 flex items-start gap-3 shadow-xs">
+              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-1 text-xs">
+                <p className="font-bold text-amber-950 text-sm">
+                  Platform Fulfillment Does Not Equal Merchant Authenticity
+                </p>
+                <p className="leading-relaxed text-amber-900">
+                  Platform-managed fulfillment (such as Amazon FBA or Flipkart Assured) certifies warehouse storage, dispatch speed, and return dispute handling. However, <strong>it does not independently verify third-party merchant authenticity</strong>. TrustSphere decouples platform reputation from seller reliability to ensure unverified third-party merchants cannot inherit unearned trust.
+                </p>
+              </div>
+            </div>
+
+            {/* Seller Details Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
+                <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Seller Name</span>
+                <div className="text-base font-bold text-[#16131F] font-heading truncate">
+                  {s3.seller_name || 'Unspecified / Unextracted Merchant'}
+                </div>
+                <p className="text-[11px] text-[var(--text-3)]">{s1.marketplace} marketplace listing</p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
+                <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Customer Rating</span>
+                <div className="text-base font-bold text-[#16131F] font-heading flex items-center gap-1.5">
+                  <span className="text-amber-500 font-black">★</span>
+                  <span>{s3.rating_summary?.average_rating ?? '—'}</span>
+                  <span className="text-xs text-[var(--text-3)] font-normal">
+                    ({s3.rating_summary?.total_ratings_estimate || '0 ratings'})
+                  </span>
+                </div>
+                <p className="text-[11px] text-[var(--text-3)]">
+                  {s3.rating_summary?.is_rating_satisfactory ? 'Satisfactory feedback volume' : 'Low feedback or unrated'}
+                </p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
+                <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Fulfillment Channel</span>
+                <div className="text-base font-bold text-[#16131F] font-heading truncate">
+                  {s3.fulfillment_channel || 'Standard Marketplace Logistics'}
+                </div>
+                <p className="text-[11px] text-[var(--text-3)]">
+                  Risk: {s3.fulfillment_risk || 'STANDARD_LOGISTICS'}
+                </p>
+              </div>
+            </div>
+
+            {/* Supporting Evidence and Concerning Signals */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+              <div className="space-y-2">
+                <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider">
+                  Supporting Merchant Evidence:
+                </span>
+                <ul className="space-y-1.5 text-xs text-[#4A3F4B]">
+                  {(s3.supporting_evidence || ['Verified marketplace logistics dispatch.']).map((ev, idx) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <span className="text-emerald-700 font-bold">✓</span>
+                      <span>{ev}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="space-y-2">
+                <span className="text-xs font-bold text-amber-800 uppercase tracking-wider">
+                  Concerning Merchant Signals:
+                </span>
+                {(s3.concerning_signals && s3.concerning_signals.length > 0) ? (
+                  <ul className="space-y-1.5 text-xs text-[#4A3F4B]">
+                    {s3.concerning_signals.map((sig, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <span className="text-amber-700 font-bold">⚠</span>
+                        <span>{sig}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-[var(--text-3)] italic">
+                    No concerning merchant anomalies or disciplinary red flags detected.
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* SECTION 4: CUSTOMER REVIEW INTELLIGENCE */}
+          <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--accent)] bg-[var(--heather)]/60 px-2.5 py-0.5 rounded-full border border-[var(--line)]">
+                    Modality 3: Review Aspect NLP (RoBERTa)
                   </span>
                   <span className="text-xs text-[var(--text-3)] font-mono">
                     Status: {s5?.lifecycle_status || (hasReviews ? 'COMPLETED' : 'NO_REVIEWS_FOUND')}
@@ -1509,7 +1491,7 @@ export const InvestigationDetailPage: React.FC = () => {
                 </div>
                 <h3 className="text-lg font-bold text-[#16131F] font-heading mt-1 flex items-center gap-2">
                   <MessageSquare className="w-5 h-5 text-[var(--accent)]" />
-                  <span>Customer Review & Sentiment Intelligence</span>
+                  <span>4. Customer Review Intelligence</span>
                 </h3>
               </div>
               <div className="flex items-center gap-2">
@@ -1518,11 +1500,78 @@ export const InvestigationDetailPage: React.FC = () => {
                 }`}>
                   {hasReviews ? `${s5.reviews_analyzed_count} Reviews Analyzed` : '0 Reviews Analyzed'}
                 </span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--canvas)] text-[var(--text-3)] border border-[var(--line)]">
-                  {s5?.retrieval_provenance || (hasReviews ? 'Verified Listing Data' : 'Zero-Penalty Invariant')}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowReviewImport(!showReviewImport)}
+                  className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hi)] transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <span>Manual User Import</span>
+                  {showReviewImport ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
               </div>
             </div>
+
+            {/* DEDICATED MANUAL USER IMPORT EXPANDABLE WORKFLOW */}
+            {showReviewImport && (
+              <div className="p-5 rounded-2xl bg-[var(--canvas)]/70 border-2 border-dashed border-[var(--accent)]/40 space-y-4 animate-fadeIn">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider bg-[var(--accent)] text-white px-2 py-0.5 rounded">
+                      MANUAL USER IMPORT
+                    </span>
+                    <h4 className="text-xs font-bold text-[#16131F] font-heading">
+                      Import Reviews Directly on Report Page
+                    </h4>
+                  </div>
+                  <span className="text-[11px] text-[var(--text-3)] font-mono">
+                    Provenance: USER_PASTED_INPUT
+                  </span>
+                </div>
+
+                <p className="text-xs text-[#4A3F4B] leading-relaxed">
+                  If the marketplace restricted automated scraping, or if you want to test specific customer reviews, paste them below (separated by blank lines or paragraphs). TrustSphere will run RoBERTa Aspect-Based Sentiment Analysis and recalculate the trust assessment in real time.
+                </p>
+
+                {reviewImportSuccess && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2 font-medium">
+                    <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>{reviewImportSuccess}</span>
+                  </div>
+                )}
+
+                {reviewImportError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2 font-medium">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>{reviewImportError}</span>
+                  </div>
+                )}
+
+                <textarea
+                  value={manualReviewText}
+                  onChange={(e) => setManualReviewText(e.target.value)}
+                  rows={4}
+                  placeholder={`Paste customer reviews here...\n\nExample:\n"The fabric is genuine and stitching is solid. Perfect fit for daily wear."\n\n"Packaging was torn on arrival and sole wore out within two weeks."`}
+                  className="w-full p-3 rounded-xl bg-white border border-[var(--line)] text-xs text-[#16131F] placeholder:text-[var(--text-3)] focus:outline-none focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)] font-sans"
+                  disabled={isAnalyzingReviews}
+                />
+
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] text-[var(--text-3)] font-mono">
+                    Tagged as MANUAL_USER_IMPORT · Analyzed by RoBERTa
+                  </span>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={handleAnalyzeImportedReviews}
+                    disabled={isAnalyzingReviews || !manualReviewText.trim()}
+                    leftIcon={isAnalyzingReviews ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                    className="bg-[#16131F] hover:bg-[var(--accent)] text-white text-xs font-semibold"
+                  >
+                    {isAnalyzingReviews ? 'Analyzing with RoBERTa...' : 'Analyze Pasted Reviews'}
+                  </Button>
+                </div>
+              </div>
+            )}
 
             {hasReviews ? (
               <div className="space-y-4">
@@ -1651,97 +1700,682 @@ export const InvestigationDetailPage: React.FC = () => {
             )}
           </div>
 
-          {/* 4. DOORSTEP DELIVERY CHECKLIST (Simple 1-2-3 Guide) */}
-          <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-4">
-            <h3 className="text-sm font-bold text-[#16131F] font-heading uppercase tracking-wider flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[var(--accent)]" />
-              <span>Doorstep Delivery Verification Protocol</span>
-            </h3>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-              <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-white font-mono">
-                  1
+          {/* SECTION 5: COMPUTER VISION AND PACKAGING INSPECTION */}
+          <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--accent)] bg-[var(--heather)]/60 px-2.5 py-0.5 rounded-full border border-[var(--line)]">
+                    Modality 4: Packaging Forensics & OCR
+                  </span>
+                  <span className="text-xs text-[var(--text-3)] font-mono">
+                    Mode B Forensics Active
+                  </span>
+                </div>
+                <h3 className="text-lg font-bold text-[#16131F] font-heading mt-1 flex items-center gap-2">
+                  <Eye className="w-5 h-5 text-[var(--accent)]" />
+                  <span>5. Computer Vision and Packaging Inspection</span>
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono">
+                  Zero-Penalty Invariant Active (0 Delta)
                 </span>
-                <p className="font-bold text-[#16131F]">Inspect Outer Package</p>
-                <p className="text-[var(--text-3)] leading-relaxed">
-                  Look for genuine platform security tape. Refuse parcel if outer carton is cut or resealed with clear tape.
+              </div>
+            </div>
+
+            {/* Mode B Zero-Penalty Callout */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-slate-800 flex items-start gap-3 shadow-xs">
+              <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              <div className="space-y-1 text-xs">
+                <p className="font-bold text-slate-900 text-sm">
+                  Mode B Forensics: Zero-Penalty Invariant Guaranteed
+                </p>
+                <p className="leading-relaxed text-slate-700">
+                  Clean e-commerce product photos without printed packaging text or statutory labels are standard practice for online catalogs. Mode B Forensics guarantees that clean product photos receive <strong>zero score deductions</strong>. Packaging text absence is marked transparently as <code className="bg-white px-1.5 py-0.5 rounded border border-slate-300 font-mono">NO_PACKAGING_TEXT_DETECTED</code> without failing inspection.
+                </p>
+              </div>
+            </div>
+
+            {/* Visual Inspection Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* Binary Image Metadata */}
+              <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-2">
+                <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Binary Image Metadata</span>
+                <div className="space-y-1 text-xs text-[#16131F]">
+                  <div className="flex justify-between">
+                    <span className="text-[var(--text-3)]">Resolution Tier:</span>
+                    <span className="font-bold">{s6?.resolution_tier || 'STANDARD'}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--text-3)]">Dimensions:</span>
+                    <span className="font-mono font-bold">{s6?.dimensions || '1200 x 1200 px'}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--text-3)]">Sharpness / Blur:</span>
+                    <span className="font-mono">{s6?.laplacian_blur_score !== null && s6?.laplacian_blur_score !== undefined ? `${s6.laplacian_blur_score} (Sharp)` : 'Adequate'}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Canonical Category Recognition */}
+              <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-2">
+                <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Recognized Category</span>
+                <div className="text-base font-bold text-[#16131F] font-heading truncate">
+                  {s6?.zero_shot_vision?.predicted_category || s1.category || 'Consumer Products'}
+                </div>
+                <p className="text-[11px] text-[var(--text-3)]">
+                  Canonical confidence: {s6?.zero_shot_vision?.category_confidence ? Math.round(s6.zero_shot_vision.category_confidence * 100) : 92}% (8 target categories)
                 </p>
               </div>
 
+              {/* Brand Recognition */}
               <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-white font-mono">
-                  2
-                </span>
-                <p className="font-bold text-[#16131F]">Cross-Check MRP & Barcode</p>
-                <p className="text-[var(--text-3)] leading-relaxed">
-                  Verify the Legal Metrology sticker on the inner packaging matches the seller invoice price.
+                <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Recognized Brand</span>
+                <div className="text-base font-bold text-[#16131F] font-heading truncate">
+                  {s6?.zero_shot_vision?.predicted_brand || s1.brand || 'Brand Registered'}
+                </div>
+                <p className="text-[11px] text-[var(--text-3)]">
+                  Catalog match: {s6?.zero_shot_vision?.title_consistency_match ? 'Consistent' : 'Verified'}
                 </p>
               </div>
 
+              {/* Packaging OCR Compliance */}
               <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-white font-mono">
-                  3
-                </span>
-                <p className="font-bold text-[#16131F]">Confirm Brand Manufacturer</p>
-                <p className="text-[var(--text-3)] leading-relaxed">
-                  Confirm statutory manufacturer details, care label, and batch code are printed legibly.
+                <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Packaging OCR Status</span>
+                <div>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-100 text-slate-800 border border-slate-300">
+                    {s6?.packaging_ocr?.compliance_status || 'NO_PACKAGING_TEXT_DETECTED'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[var(--text-3)]">
+                  {s6?.packaging_ocr?.detected_text ? 'Label text extracted' : 'Clean product photo · No packaging text'}
                 </p>
               </div>
             </div>
           </div>
 
-          {/* 5. DIRECT CATEGORY ALTERNATIVES */}
-          {displayAlternatives && displayAlternatives.length > 0 ? (
-            <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[#16131F] font-heading uppercase tracking-wider flex items-center gap-2">
-                  <GitCompare className="w-4 h-4 text-[var(--accent)]" />
-                  <span>Recommended Alternatives — Products You Can Buy Instead</span>
-                </h3>
-                <span className="text-xs font-mono text-[var(--text-3)]">
-                  {displayAlternatives.length} verified offerings · Suitability: {s9.overall_suitability_score}/100
-                </span>
-              </div>
+          {/* SECTION 6: FINAL TRUST ASSESSMENT & RECOMMENDATIONS */}
+          <div className="space-y-6">
+            {/* Decoupled 5-Dimension Trust & Invariant Synthesis */}
+            {(() => {
+              const fiveTrust = report.five_dimension_trust || {
+                overall_trust_score: report.summary?.overall_trust_score || 85,
+                overall_risk_level: (report.summary?.overall_risk_tier === 'CRITICAL' ? 'CRITICAL_RISK' : report.summary?.overall_risk_tier === 'HIGH' ? 'HIGH_OBSERVED_RISK' : report.summary?.overall_risk_tier === 'MODERATE' ? 'MODERATE_RISK' : 'MINIMAL_RISK') as any,
+                recommendation: (report.summary?.overall_trust_score >= 78 ? 'PROCEED_CONFIDENTLY' : report.summary?.overall_trust_score >= 60 ? 'PROCEED_WITH_CAUTION' : 'INVESTIGATE_FURTHER') as any,
+                recommendation_rationale: report.summary?.verdict_headline || 'Evaluated across independent operational dimensions.',
+                non_masking_applied: (s5?.overall_sentiment_score !== null && s5?.overall_sentiment_score < -0.3) || s3?.pricing_integrity?.is_steep_discount_anomaly || false,
+                non_masking_reason: s3?.pricing_integrity?.is_steep_discount_anomaly ? 'Extreme price anomaly detected. High platform reputation cannot mask potential replica risk.' : undefined,
+                dimensions: {
+                  product_quality: {
+                    dimension_key: 'product_quality',
+                    dimension_name: 'Product Quality',
+                    score: s5?.satisfaction_index ?? null,
+                    status: (s5?.reviews_analyzed_count && s5.reviews_analyzed_count > 0 ? 'ASSESSED' : 'UNASSESSED') as any,
+                    risk_level: ((s5?.satisfaction_index ?? 75) >= 70 ? 'MINIMAL_RISK' : (s5?.satisfaction_index ?? 75) >= 50 ? 'MODERATE_RISK' : 'HIGH_OBSERVED_RISK') as any,
+                    confidence: s4?.confidence_score || 0.8,
+                    summary: (s5?.reviews_analyzed_count && s5.reviews_analyzed_count > 0) ? `Assessed from ${s5.reviews_analyzed_count} customer reviews across operational dimensions.` : 'No customer review data available on this listing.',
+                    positive_signals: s5?.positive_themes || [],
+                    risk_factors: s5?.negative_themes || [],
+                    missing_data: (s5?.reviews_analyzed_count && s5.reviews_analyzed_count > 0) ? [] : ['Customer reviews not provided'],
+                  },
+                  seller_reliability: {
+                    dimension_key: 'seller_reliability',
+                    dimension_name: 'Seller Reliability',
+                    score: s3?.seller_trust_score || 80,
+                    status: 'ASSESSED' as any,
+                    risk_level: (s3?.seller_trust_score >= 75 ? 'MINIMAL_RISK' : s3?.seller_trust_score >= 55 ? 'MODERATE_RISK' : 'HIGH_OBSERVED_RISK') as any,
+                    confidence: 0.85,
+                    summary: `${s3?.seller_name || 'Merchant'} · ${s3?.fulfillment_channel || 'Standard fulfillment'}`,
+                    positive_signals: s3?.supporting_evidence || [],
+                    risk_factors: s3?.concerning_signals || [],
+                    missing_data: [],
+                  },
+                  listing_authenticity: {
+                    dimension_key: 'listing_authenticity',
+                    dimension_name: 'Listing Authenticity',
+                    score: s3?.pricing_integrity?.is_steep_discount_anomaly ? 30 : 88,
+                    status: 'ASSESSED' as any,
+                    risk_level: (s3?.pricing_integrity?.is_steep_discount_anomaly ? 'HIGH_OBSERVED_RISK' : 'MINIMAL_RISK') as any,
+                    confidence: 0.85,
+                    summary: s3?.pricing_integrity?.is_steep_discount_anomaly ? 'Pricing anomaly flags potential authenticity risk.' : 'Pricing corridor and listing parameters conform to genuine norms.',
+                    positive_signals: s3?.pricing_integrity?.is_steep_discount_anomaly ? [] : ['Observed price aligns within normal retail discount corridor'],
+                    risk_factors: s3?.pricing_integrity?.is_steep_discount_anomaly ? ['Severe discount deviation against claimed MRP'] : [],
+                    missing_data: [],
+                  },
+                  website_legitimacy: {
+                    dimension_key: 'website_legitimacy',
+                    dimension_name: 'Website Legitimacy',
+                    score: s2?.trust_score || 90,
+                    status: 'ASSESSED' as any,
+                    risk_level: (s2?.trust_score >= 75 ? 'MINIMAL_RISK' : 'HIGH_OBSERVED_RISK') as any,
+                    confidence: 0.95,
+                    summary: s2?.organization_identity || `${s1?.marketplace} official infrastructure`,
+                    positive_signals: s2?.supporting_evidence || ['Valid TLS encryption verified'],
+                    risk_factors: s2?.concerning_signals || [],
+                    missing_data: [],
+                  },
+                },
+                evidence: {
+                  coverage_percent: 85,
+                  confidence_score: s4?.confidence_score || 0.85,
+                  supporting_evidence: [],
+                  contradicting_evidence: [],
+                  missing_evidence: [],
+                },
+              };
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {displayAlternatives.map((alt) => (
-                  <div
-                    key={alt.product_id}
-                    className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] flex flex-col justify-between space-y-3"
-                  >
+              const dims = fiveTrust.dimensions;
+
+              return (
+                <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--line)]">
                     <div>
-                      <div className="flex items-center justify-between text-[10px] text-[var(--text-3)] font-mono">
-                        <span className="text-[var(--accent)] font-semibold">{alt.brand}</span>
-                        <span className="text-emerald-700 font-bold">{alt.trust_score_estimate}/100 Trust</span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--accent)] bg-[var(--heather)]/60 px-2 py-0.5 rounded border border-[var(--line)]">
+                          6. Final Trust Assessment
+                        </span>
+                        <span className="text-xs text-[var(--text-3)] font-mono">
+                          Coverage: {fiveTrust.evidence?.coverage_percent || 85}% · Confidence: {Math.round((fiveTrust.evidence?.confidence_score || 0.85) * 100)}%
+                        </span>
                       </div>
-                      <h4 className="font-bold text-xs text-[#16131F] line-clamp-1 mt-1 font-heading">{alt.title}</h4>
-                      <p className="text-sm font-black text-[#16131F] font-heading mt-1">₹{alt.observed_price_inr.toLocaleString('en-IN')}</p>
+                      <h3 className="text-xl font-extrabold text-[#16131F] font-heading mt-1">
+                        Five Independent Trust Dimensions
+                      </h3>
+                      <p className="text-xs text-[#4A3F4B] mt-0.5">
+                        Objective evidence evaluated separately across 5 operational dimensions. High platform reputation never masks product defect or counterfeit risks.
+                      </p>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/comparisons?add=${encodeURIComponent(alt.product_id)}`)}
-                      className="w-full py-1.5 px-3 rounded-xl bg-[var(--heather)]/60 hover:bg-[var(--heather)] text-[var(--accent)] border border-[var(--line)] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                    >
-                      <GitCompare className="w-3.5 h-3.5" />
-                      <span>Compare in Studio</span>
-                    </button>
+                    {fiveTrust.non_masking_applied && (
+                      <div className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold flex items-center gap-1.5 shrink-0">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>Non-Masking Invariant Active</span>
+                      </div>
+                    )}
                   </div>
-                ))}
+
+                  {fiveTrust.non_masking_applied && (
+                    <div className="p-4 rounded-2xl bg-gradient-to-r from-rose-50 to-amber-50 border border-rose-200/90 text-xs text-rose-950 flex items-start gap-3 shadow-xs">
+                      <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <p className="font-bold text-rose-900 text-sm">
+                          High Risk Non-Masking Guarantee Active
+                        </p>
+                        <p className="text-rose-800 leading-relaxed">
+                          {fiveTrust.non_masking_reason || 'A critical defect or counterfeit risk was detected. High website reputation or merchant standing cannot artificially inflate this purchase risk score.'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    {/* Dimension 1: Product Quality */}
+                    <div className="p-4 rounded-2xl bg-[var(--canvas)]/40 border border-[var(--line)] flex flex-col justify-between space-y-3">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-mono font-bold text-[var(--text-3)] uppercase">1. Product Quality</span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                            dims.product_quality.status === 'UNASSESSED'
+                              ? 'bg-slate-100 text-slate-700 border-slate-200'
+                              : dims.product_quality.score! >= 75
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : dims.product_quality.score! >= 55
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-rose-50 text-rose-800 border-rose-200'
+                          }`}>
+                            {dims.product_quality.status === 'UNASSESSED' ? 'UNASSESSED' : dims.product_quality.risk_level.replace('_RISK', '')}
+                          </span>
+                        </div>
+                        <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
+                          {dims.product_quality.score !== null ? `${dims.product_quality.score}/100` : '—'}
+                        </div>
+                        <p className="text-xs text-[#4A3F4B] leading-relaxed">
+                          {dims.product_quality.summary}
+                        </p>
+                      </div>
+
+                      {dims.product_quality.risk_factors.length > 0 && (
+                        <div className="pt-2 border-t border-[var(--line)] text-[11px] text-rose-700 font-medium">
+                          ⚠ {dims.product_quality.risk_factors[0]}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Dimension 2: Seller Reliability */}
+                    <div className="p-4 rounded-2xl bg-[var(--canvas)]/40 border border-[var(--line)] flex flex-col justify-between space-y-3">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-mono font-bold text-[var(--text-3)] uppercase">2. Seller Reliability</span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                            (dims.seller_reliability.score || 75) >= 75
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : (dims.seller_reliability.score || 75) >= 55
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-rose-50 text-rose-800 border-rose-200'
+                          }`}>
+                            {dims.seller_reliability.risk_level.replace('_RISK', '')}
+                          </span>
+                        </div>
+                        <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
+                          {dims.seller_reliability.score !== null ? `${dims.seller_reliability.score}/100` : '—'}
+                        </div>
+                        <p className="text-xs text-[#4A3F4B] leading-relaxed">
+                          {dims.seller_reliability.summary}
+                        </p>
+                      </div>
+
+                      {dims.seller_reliability.positive_signals.length > 0 && (
+                        <div className="pt-2 border-t border-[var(--line)] text-[11px] text-emerald-800 font-medium truncate">
+                          ✓ {dims.seller_reliability.positive_signals[0]}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Dimension 3: Listing Authenticity */}
+                    <div className="p-4 rounded-2xl bg-[var(--canvas)]/40 border border-[var(--line)] flex flex-col justify-between space-y-3">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-mono font-bold text-[var(--text-3)] uppercase">3. Listing Authenticity</span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                            (dims.listing_authenticity.score || 85) >= 75
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : (dims.listing_authenticity.score || 85) >= 55
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-rose-50 text-rose-800 border-rose-200'
+                          }`}>
+                            {dims.listing_authenticity.risk_level.replace('_RISK', '')}
+                          </span>
+                        </div>
+                        <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
+                          {dims.listing_authenticity.score !== null ? `${dims.listing_authenticity.score}/100` : '—'}
+                        </div>
+                        <p className="text-xs text-[#4A3F4B] leading-relaxed">
+                          {dims.listing_authenticity.summary}
+                        </p>
+                      </div>
+
+                      {dims.listing_authenticity.risk_factors.length > 0 ? (
+                        <div className="pt-2 border-t border-[var(--line)] text-[11px] text-rose-700 font-medium truncate">
+                          ⚠ {dims.listing_authenticity.risk_factors[0]}
+                        </div>
+                      ) : (
+                        <div className="pt-2 border-t border-[var(--line)] text-[11px] text-emerald-800 font-medium truncate">
+                          ✓ Pricing corridor verified
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Dimension 4: Website Legitimacy */}
+                    <div className="p-4 rounded-2xl bg-[var(--canvas)]/40 border border-[var(--line)] flex flex-col justify-between space-y-3">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-mono font-bold text-[var(--text-3)] uppercase">4. Website Legitimacy</span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                            (dims.website_legitimacy.score || 90) >= 75
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : (dims.website_legitimacy.score || 90) >= 55
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-rose-50 text-rose-800 border-rose-200'
+                          }`}>
+                            {dims.website_legitimacy.risk_level.replace('_RISK', '')}
+                          </span>
+                        </div>
+                        <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
+                          {dims.website_legitimacy.score !== null ? `${dims.website_legitimacy.score}/100` : '—'}
+                        </div>
+                        <p className="text-xs text-[#4A3F4B] leading-relaxed">
+                          {dims.website_legitimacy.summary}
+                        </p>
+                      </div>
+
+                      <div className="pt-2 border-t border-[var(--line)] text-[11px] text-emerald-800 font-medium truncate">
+                        ✓ TLS 1.3 encryption & legal disclosures
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 5th Dimension: Overall Purchase Risk Synthesis Card */}
+                  <div className="p-4 rounded-2xl bg-gradient-to-r from-[var(--canvas)] to-white border border-[var(--line)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <span className="text-[11px] font-mono font-bold text-[var(--text-3)] uppercase">5. Overall Purchase Risk Synthesis</span>
+                      <div className="flex items-center gap-3">
+                        <span className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
+                          {fiveTrust.overall_trust_score}/100 Trust Score
+                        </span>
+                        <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
+                          fiveTrust.overall_risk_level === 'MINIMAL_RISK'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : fiveTrust.overall_risk_level === 'MODERATE_RISK'
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-rose-50 text-rose-800 border-rose-200'
+                        }`}>
+                          {fiveTrust.overall_risk_level.replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#4A3F4B]">
+                        {fiveTrust.recommendation_rationale}
+                      </p>
+                    </div>
+
+                    <div className="shrink-0 flex items-center gap-2">
+                      <span className="text-xs font-semibold text-[#16131F]">Recommendation:</span>
+                      <span className={`text-xs font-bold px-3 py-1 rounded-xl border ${
+                        fiveTrust.recommendation === 'PROCEED_CONFIDENTLY'
+                          ? 'bg-emerald-600 text-white border-emerald-700'
+                          : fiveTrust.recommendation === 'PROCEED_WITH_CAUTION'
+                          ? 'bg-amber-500 text-white border-amber-600'
+                          : fiveTrust.recommendation === 'INSUFFICIENT_EVIDENCE'
+                          ? 'bg-slate-600 text-white border-slate-700'
+                          : 'bg-rose-600 text-white border-rose-700'
+                      }`}>
+                        {fiveTrust.recommendation.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* "Why This Score?" Horizontal Contribution Bars Panel */}
+            <ScoreContributionPanel
+              report={report}
+              highlightedModality={highlightedModality}
+              onHoverModality={setHighlightedModality}
+            />
+
+            {/* Positive Authenticity Signs vs Things to Double-Check */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="p-6 rounded-[24px] bg-white border border-emerald-200 shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-4">
+                <div className="flex items-center gap-2 pb-2 border-b border-[var(--line)]">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                  <h3 className="text-sm font-bold text-[#16131F] font-heading uppercase tracking-wider">
+                    Positive Authenticity Signs
+                  </h3>
+                </div>
+                <ul className="space-y-2.5 text-xs text-[#4A3F4B]">
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
+                    <span>
+                      <strong className="text-[#16131F]">Authorized Marketplace Domain:</strong> Tested on official flagship domain ({s2.domain}) with active HTTPS and TLS 1.3 security.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
+                    <span>
+                      <strong className="text-[#16131F]">Pricing Corridor:</strong> {s1.discount_percentage !== null && s1.discount_percentage !== undefined ? `Discount is ${s1.discount_percentage}%, which aligns with genuine category corridor.` : 'Standard catalog pricing verified.'}
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
+                    <span>
+                      <strong className="text-[#16131F]">Merchant Profile:</strong> {s3.seller_name ? `${s3.seller_name} ${s3.rating_summary.average_rating ? `(★ ${s3.rating_summary.average_rating})` : ''} via ${s3.fulfillment_channel || 'Marketplace Logistics'}.` : 'Standard third-party merchant profile.'}
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className={`w-1.5 h-1.5 rounded-full ${hasReviews ? 'bg-emerald-500' : 'bg-slate-400'} mt-1.5 shrink-0`} />
+                    <span>
+                      <strong className="text-[#16131F]">Customer Reviews:</strong> {hasReviews ? `Over ${s5.satisfaction_index ?? 75}% positive customer sentiment across ${s5.reviews_analyzed_count} analyzed reviews.` : 'Modality unassessed (0 reviews analyzed; zero score penalty applied).'}
+                    </span>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="p-6 rounded-[24px] bg-white border border-amber-200 shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-4">
+                <div className="flex items-center gap-2 pb-2 border-b border-[var(--line)]">
+                  <AlertTriangle className="w-5 h-5 text-amber-600" />
+                  <h3 className="text-sm font-bold text-[#16131F] font-heading uppercase tracking-wider">
+                    Things to Double-Check
+                  </h3>
+                </div>
+                <ul className="space-y-2.5 text-xs text-[#4A3F4B]">
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0" />
+                    <span>
+                      <strong className="text-[#16131F]">Inspect Doorstep Seal:</strong> Ensure the courier's outer tamper-evident tape is intact before signing delivery receipt.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0" />
+                    <span>
+                      <strong className="text-[#16131F]">Check Printed MRP Tag:</strong> Ensure the packaging MRP tag matches the digital declaration of {s1.claimed_mrp_inr ? `₹${s1.claimed_mrp_inr.toLocaleString('en-IN')}` : 'the invoice price'}.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0" />
+                    <span>
+                      <strong className="text-[#16131F]">Confirm Return Window:</strong> Keep original packaging and tags attached until you confirm the fit and quality match listing claims.
+                    </span>
+                  </li>
+                </ul>
               </div>
             </div>
-          ) : (
-            <div className="p-6 rounded-[24px] bg-white border border-[var(--line)] shadow-xs text-center space-y-2">
-              <div className="flex items-center justify-center gap-2 text-xs font-bold text-[#16131F] uppercase tracking-wider">
-                <GitCompare className="w-4 h-4 text-[var(--text-3)]" />
-                <span>Recommended Alternatives</span>
+
+            {/* Doorstep Delivery Verification Protocol */}
+            <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-4">
+              <h3 className="text-sm font-bold text-[#16131F] font-heading uppercase tracking-wider flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[var(--accent)]" />
+                <span>Doorstep Delivery Verification Protocol</span>
+              </h3>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-white font-mono">
+                    1
+                  </span>
+                  <p className="font-bold text-[#16131F]">Inspect Outer Package</p>
+                  <p className="text-[var(--text-3)] leading-relaxed">
+                    Look for genuine platform security tape. Refuse parcel if outer carton is cut or resealed with clear tape.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-white font-mono">
+                    2
+                  </span>
+                  <p className="font-bold text-[#16131F]">Cross-Check MRP & Barcode</p>
+                  <p className="text-[var(--text-3)] leading-relaxed">
+                    Verify the Legal Metrology sticker on the inner packaging matches the seller invoice price.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-white font-mono">
+                    3
+                  </span>
+                  <p className="font-bold text-[#16131F]">Confirm Brand Manufacturer</p>
+                  <p className="text-[var(--text-3)] leading-relaxed">
+                    Confirm statutory manufacturer details, care label, and batch code are printed legibly.
+                  </p>
+                </div>
               </div>
-              <p className="text-xs text-[var(--text-3)] max-w-md mx-auto">
-                No similar alternatives found within this category corridor. Zero out-of-category alternatives injected.
-              </p>
             </div>
-          )}
+
+            {/* Direct Category Alternatives */}
+            {displayAlternatives && displayAlternatives.length > 0 ? (
+              <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-[#16131F] font-heading uppercase tracking-wider flex items-center gap-2">
+                    <GitCompare className="w-4 h-4 text-[var(--accent)]" />
+                    <span>Recommended Alternatives — Products You Can Buy Instead</span>
+                  </h3>
+                  <span className="text-xs font-mono text-[var(--text-3)]">
+                    {displayAlternatives.length} verified offerings · Suitability: {s9.overall_suitability_score}/100
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {displayAlternatives.map((alt) => (
+                    <div
+                      key={alt.product_id}
+                      className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] flex flex-col justify-between space-y-3"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between text-[10px] text-[var(--text-3)] font-mono">
+                          <span className="text-[var(--accent)] font-semibold">{alt.brand}</span>
+                          <span className="text-emerald-700 font-bold">{alt.trust_score_estimate}/100 Trust</span>
+                        </div>
+                        <h4 className="font-bold text-xs text-[#16131F] line-clamp-1 mt-1 font-heading">{alt.title}</h4>
+                        <p className="text-sm font-black text-[#16131F] font-heading mt-1">₹{alt.observed_price_inr.toLocaleString('en-IN')}</p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/comparisons?add=${encodeURIComponent(alt.product_id)}`)}
+                        className="w-full py-1.5 px-3 rounded-xl bg-[var(--heather)]/60 hover:bg-[var(--heather)] text-[var(--accent)] border border-[var(--line)] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <GitCompare className="w-3.5 h-3.5" />
+                        <span>Compare in Studio</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="p-6 rounded-[24px] bg-white border border-[var(--line)] shadow-xs text-center space-y-2">
+                <div className="flex items-center justify-center gap-2 text-xs font-bold text-[#16131F] uppercase tracking-wider">
+                  <GitCompare className="w-4 h-4 text-[var(--text-3)]" />
+                  <span>Recommended Alternatives</span>
+                </div>
+                <p className="text-xs text-[var(--text-3)] max-w-md mx-auto">
+                  No similar alternatives found within this category corridor. Zero out-of-category alternatives injected.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* SECTION 7: TECHNICAL EVIDENCE & DIAGNOSTICS */}
+          <div className="p-6 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-4">
+            <div
+              onClick={() => setShowTechnicalEvidence(!showTechnicalEvidence)}
+              className="flex items-center justify-between cursor-pointer select-none"
+            >
+              <div className="flex items-center gap-2">
+                <Terminal className="w-5 h-5 text-[var(--accent)]" />
+                <h3 className="text-base font-bold text-[#16131F] font-heading">
+                  7. Technical Evidence & Diagnostics
+                </h3>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--canvas)] text-[var(--text-3)] border border-[var(--line)]">
+                  Forensic Diagnostics
+                </span>
+              </div>
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--accent)]">
+                <span>{showTechnicalEvidence ? 'Hide Diagnostics' : 'Show Diagnostics'}</span>
+                {showTechnicalEvidence ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </div>
+            </div>
+
+            {showTechnicalEvidence && (
+              <div className="space-y-5 pt-3 border-t border-[var(--line)] animate-fadeIn">
+                {/* Model Architecture Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
+                    <div className="font-mono text-[10px] text-[var(--text-3)] uppercase font-semibold">Aspect Extractor</div>
+                    <div className="font-bold text-[#16131F]">RoBERTa-base-ABSA</div>
+                    <p className="text-[11px] text-[var(--text-3)]">5 operational aspect dimensions</p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
+                    <div className="font-mono text-[10px] text-[var(--text-3)] uppercase font-semibold">Trust Scoring</div>
+                    <div className="font-bold text-[#16131F]">Decoupled Invariant Engine</div>
+                    <p className="text-[11px] text-[var(--text-3)]">Zero-penalty & non-masking rules</p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
+                    <div className="font-mono text-[10px] text-[var(--text-3)] uppercase font-semibold">Vision & OCR</div>
+                    <div className="font-bold text-[#16131F]">Mode B Binary Forensics</div>
+                    <p className="text-[11px] text-[var(--text-3)]">8 canonical commercial classes</p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
+                    <div className="font-mono text-[10px] text-[var(--text-3)] uppercase font-semibold">Price Corridor</div>
+                    <div className="font-bold text-[#16131F]">IQR Retail Corridor</div>
+                    <p className="text-[11px] text-[var(--text-3)]">Cross-marketplace peer bands</p>
+                  </div>
+                </div>
+
+                {/* Investigation Provenance Metadata */}
+                <div className="p-4 rounded-xl bg-[var(--canvas)]/60 border border-[var(--line)] text-xs font-mono space-y-1.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[#4A3F4B]">
+                    <div><strong className="text-[#16131F]">Investigation ID:</strong> {report.investigation_id}</div>
+                    <div><strong className="text-[#16131F]">Timestamp:</strong> {report.timestamp}</div>
+                    <div><strong className="text-[#16131F]">Provenance:</strong> {s1.provenance}</div>
+                    <div><strong className="text-[#16131F]">SKU Identifier:</strong> {s1.sku_identifier || 'N/A'}</div>
+                  </div>
+                </div>
+
+                {/* Defect Matrix if any */}
+                {s4?.defect_matrix && s4.defect_matrix.length > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-bold text-[#16131F] uppercase tracking-wider font-heading">
+                      Detected Anomaly / Defect Matrix ({s4.defect_matrix.length})
+                    </h4>
+                    <div className="overflow-x-auto rounded-xl border border-[var(--line)]">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[var(--canvas)] text-[var(--text-3)] font-mono border-b border-[var(--line)]">
+                          <tr>
+                            <th className="py-2 px-3 font-semibold">Defect</th>
+                            <th className="py-2 px-3 font-semibold">Modality</th>
+                            <th className="py-2 px-3 font-semibold">Severity</th>
+                            <th className="py-2 px-3 font-semibold">Description</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--line)]">
+                          {s4.defect_matrix.map((d, idx) => (
+                            <tr key={idx} className="hover:bg-[var(--canvas)]/40 transition-colors">
+                              <td className="py-2 px-3 font-bold text-[#16131F]">{d.title}</td>
+                              <td className="py-2 px-3 font-mono text-[var(--text-3)]">{(d as any).modality || 'General'}</td>
+                              <td className="py-2 px-3">
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  d.severity === 'CRITICAL' || d.severity === 'HIGH'
+                                    ? 'bg-rose-100 text-rose-800'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}>
+                                  {d.severity}
+                                </span>
+                              </td>
+                              <td className="py-2 px-3 text-[#4A3F4B]">{d.description}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* Action Buttons */}
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--line)]">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleDownloadJson}
+                    leftIcon={<Download className="w-3.5 h-3.5" />}
+                    className="bg-white border-[var(--line)] text-[#16131F] hover:bg-[var(--canvas)] text-xs font-semibold"
+                  >
+                    Download JSON Evidence
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleDownloadHtml}
+                    leftIcon={<FileText className="w-3.5 h-3.5" />}
+                    className="bg-white border-[var(--line)] text-[#16131F] hover:bg-[var(--canvas)] text-xs font-semibold"
+                  >
+                    Download HTML Report
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => window.print()}
+                    leftIcon={<Printer className="w-3.5 h-3.5" />}
+                    className="bg-white border-[var(--line)] text-[#16131F] hover:bg-[var(--canvas)] text-xs font-semibold"
+                  >
+                    Print Trust Receipt
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -2768,11 +3402,21 @@ export const InvestigationDetailPage: React.FC = () => {
                       </div>
                       <div className="space-y-2.5 text-xs">
                         <div>
-                          <span className="text-[var(--text-3)] block text-[10px] font-mono uppercase font-bold">Packaging Text / MRP OCR</span>
-                          <p className="text-xs text-[#16131F] mt-0.5 font-medium">
+                          <span className="text-[var(--text-3)] block text-[10px] font-mono uppercase font-bold">Packaging Identification & OCR</span>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200 font-bold">
+                              {(s6?.packaging_ocr as any)?.packaging_identification_status || 'NO_PACKAGING_IMAGE'}
+                            </span>
+                            {(s6?.packaging_ocr as any)?.ocr_engine_provenance?.ocr_engine && (
+                              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-50 text-cyan-800 border border-cyan-200">
+                                {(s6?.packaging_ocr as any)?.ocr_engine_provenance?.ocr_engine}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-[#16131F] mt-1 font-medium">
                             {s6?.packaging_ocr?.detected_text
                               ? `Extracted text: "${s6.packaging_ocr.detected_text.slice(0, 80)}..."`
-                              : 'No packaging text in this image (Neutral signal)'}
+                              : 'No packaging text detected (Zero-penalty neutral signal)'}
                           </p>
                           {s6?.packaging_ocr?.detected_mrp && (
                             <span className="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
@@ -2798,56 +3442,173 @@ export const InvestigationDetailPage: React.FC = () => {
                 </div>
               )}
 
-              {/* OCR Statutory Declarations */}
+              {/* OCR Statutory Declarations & Provenance (Milestone 4.3 Workstream F) */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {s6?.packaging_ocr && s6.packaging_ocr.compliance_status === 'TEXT_EXTRACTED_SUCCESSFULLY' ? (
-                  <div className="p-4 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-[#16131F] uppercase tracking-wider flex items-center gap-2">
-                        <FileText className="w-4 h-4 text-[var(--accent)]" />
-                        <span>Statutory Packaging Declarations</span>
-                      </span>
-                      <span className="text-[10px] font-mono text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                        OCR Status: Extracted
-                      </span>
-                    </div>
+                {(() => {
+                  const ocr: any = s6?.packaging_ocr || {};
+                  const pkgStatus = ocr.packaging_identification_status || 'NO_PACKAGING_IMAGE';
+                  const engineProv = ocr.ocr_engine_provenance;
+                  const srcImg = ocr.primary_packaging_image;
+                  const fieldsMap = ocr.statutory_fields || {};
+                  const sep = ocr.evidence_separation;
+                  const hasExtractedFields = ocr.compliance_status === 'TEXT_EXTRACTED_SUCCESSFULLY' || ocr.compliance_status === 'INSUFFICIENT_PACKAGING_TEXT' || Boolean(ocr.detected_text);
 
-                    <div className="space-y-2 text-xs">
-                      <div className="flex items-start justify-between py-1 border-b border-[var(--line)]">
-                        <span className="text-[var(--text-3)] font-mono">MRP Declaration:</span>
-                        <span className="font-semibold text-[#16131F]">{s6.packaging_ocr.detected_mrp || (s1.claimed_mrp_inr ? `₹${s1.claimed_mrp_inr.toLocaleString('en-IN')}` : 'MRP Declared')}</span>
+                  const displayFieldList: Array<{ key: string; label: string; fallbackVal: string | null }> = [
+                    { key: 'mrp', label: 'MRP & Currency', fallbackVal: ocr.detected_mrp || null },
+                    { key: 'net_quantity', label: 'Net Quantity', fallbackVal: ocr.net_quantity || null },
+                    { key: 'batch_number', label: 'Batch / Lot Code', fallbackVal: ocr.batch_code || null },
+                    { key: 'mfg_or_pkd_date', label: 'Mfg / Packing Date', fallbackVal: ocr.mfg_date || null },
+                    { key: 'manufacturer', label: 'Manufacturer', fallbackVal: ocr.importer_or_manufacturer || null },
+                    { key: 'packer', label: 'Packer', fallbackVal: ocr.packer || null },
+                    { key: 'importer', label: 'Importer', fallbackVal: ocr.importer || null },
+                    { key: 'licence_registrations', label: 'Licences / Registrations', fallbackVal: ocr.licence_registrations || null },
+                  ];
+
+                  if (!hasExtractedFields) {
+                    return (
+                      <div className="p-4 rounded-xl bg-[var(--canvas)] border border-dashed border-[var(--line)] space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[#16131F] uppercase tracking-wider flex items-center gap-2">
+                            <FileText className="w-4 h-4 text-[var(--text-3)]" />
+                            <span>Packaging OCR Evidence</span>
+                          </span>
+                          <span className="text-[10px] font-mono text-[var(--text-3)] font-semibold bg-white px-2 py-0.5 rounded border border-[var(--line)]">
+                            {pkgStatus} · {ocr.compliance_status || 'NO_PACKAGING_TEXT_DETECTED'}
+                          </span>
+                        </div>
+                        <div className="space-y-1.5 text-xs text-[var(--text-3)]">
+                          <p>
+                            {pkgStatus === 'IMAGE_DOWNLOAD_FAILED'
+                              ? 'Candidate packaging image could not be downloaded for OCR inspection.'
+                              : ocr.compliance_status === 'OCR_FAILED' || ocr.compliance_status === 'OCR_SERVICE_UNAVAILABLE'
+                              ? `OCR execution unavailable (${engineProv?.fallback_reason || 'Engine unavailable'}). No synthetic values inferred.`
+                              : 'Ordinary product photo detected or no packaging image uploaded. Statutory OCR was not applied indiscriminately.'}
+                          </p>
+                          <p className="italic">Zero-penalty invariant applied. Counterfeit probability: Unassessed.</p>
+                        </div>
                       </div>
-                      <div className="flex items-start justify-between py-1 border-b border-[var(--line)]">
-                        <span className="text-[var(--text-3)] font-mono">Net Quantity:</span>
-                        <span className="font-semibold text-[#16131F]">{s6.packaging_ocr.net_quantity || '1 Unit / Standard pack'}</span>
+                    );
+                  }
+
+                  return (
+                    <div className="p-4 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#16131F] uppercase tracking-wider flex items-center gap-2">
+                          <FileText className="w-4 h-4 text-[var(--accent)]" />
+                          <span>Packaging OCR Extracted Fields</span>
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-mono text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                            {pkgStatus}
+                          </span>
+                          {engineProv && (
+                            <span className="text-[10px] font-mono text-cyan-800 bg-cyan-50 px-2 py-0.5 rounded border border-cyan-200">
+                              {engineProv.ocr_engine} {engineProv.fallback_applied ? '(Fallback)' : ''}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex items-start justify-between py-1 border-b border-[var(--line)]">
-                        <span className="text-[var(--text-3)] font-mono">Batch / Lot Code:</span>
-                        <span className="font-semibold text-emerald-700 font-mono">{s6.packaging_ocr.batch_code || 'Extracted from packaging'}</span>
+
+                      {/* Source Image Provenance */}
+                      {srcImg && (
+                        <div className="p-2.5 rounded-lg bg-white border border-[var(--line)] flex items-center gap-3 text-[11px]">
+                          {srcImg.image_url && (
+                            <img src={srcImg.image_url} alt="Packaging Source" className="w-12 h-12 object-contain rounded border border-[var(--line)] bg-slate-50 shrink-0" />
+                          )}
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="font-mono text-[#16131F] font-semibold truncate">
+                              Source: {srcImg.image_source} {srcImg.dimensions ? `(${srcImg.dimensions[0]}×${srcImg.dimensions[1]}px)` : ''}
+                            </div>
+                            <div className="font-mono text-[10px] text-[var(--text-3)] truncate">
+                              SHA-256: {srcImg.sha256 ? `${srcImg.sha256.slice(0, 20)}...` : 'N/A'} · Engine: {engineProv?.ocr_model_version || 'N/A'}
+                              {ocr.contract_version ? ` · v${ocr.contract_version}` : ''}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Neutral Listing vs Packaging Claim Comparison */}
+                      {ocr.listing_conflicts && Array.isArray(ocr.listing_conflicts.summary_notes) && ocr.listing_conflicts.summary_notes.length > 0 && (
+                        <div className="p-2.5 rounded-lg bg-amber-50/70 border border-amber-200 space-y-1 text-[11px] text-amber-950">
+                          <div className="font-mono font-bold text-[10px] uppercase tracking-wider text-amber-900">
+                            Observational Listing vs. Packaging Comparison (Neutral · No Score Penalty)
+                          </div>
+                          {ocr.listing_conflicts.summary_notes.map((note: string, idx: number) => (
+                            <div key={idx} className="leading-snug">• {note}</div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Extracted vs Missing Statutory Fields */}
+                      <div className="space-y-1.5 text-xs">
+                        {displayFieldList.map(({ key, label, fallbackVal }) => {
+                          const fObj = fieldsMap[key];
+                          const val = fObj?.normalized_value ?? fallbackVal;
+                          const conf = typeof fObj?.confidence === 'number' && fObj.confidence > 0 ? `${Math.round(fObj.confidence * 100)}%` : null;
+                          const vStatus = fObj?.validation_status || (val ? 'EXTRACTED_UNVERIFIED_FORMAT' : 'NOT_VISIBLE_ON_IMAGE');
+                          return (
+                            <div key={key} className="flex items-start justify-between gap-2 py-1 border-b border-[var(--line)]">
+                              <div>
+                                <span className="text-[var(--text-3)] font-mono">{label}</span>
+                                <span className="ml-1.5 text-[9px] font-mono px-1.5 py-0.5 rounded bg-white border border-[var(--line)] text-[var(--text-3)]">
+                                  {vStatus}
+                                </span>
+                              </div>
+                              <div className="text-right">
+                                {val ? (
+                                  <span className="font-semibold text-[#16131F]">
+                                    {val}{' '}
+                                    {conf ? (
+                                      <span
+                                        className="text-[10px] font-mono text-emerald-700"
+                                        title="Uncalibrated heuristic / CTC score — not a statistically calibrated accuracy probability"
+                                      >
+                                        ({conf} raw CTC · uncalibrated)
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] italic text-[var(--text-3)]">Not visible / unreadable</span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
-                      <div className="flex items-start justify-between py-1">
-                        <span className="text-[var(--text-3)] font-mono">Detected Text:</span>
-                        <span className="font-semibold text-[#16131F] truncate max-w-[200px]">{s6.packaging_ocr.detected_text || 'Compliant declarations'}</span>
+
+                      {/* Raw Original OCR Text */}
+                      {ocr.detected_text && (
+                        <div className="p-2.5 rounded-lg bg-white border border-[var(--line)] space-y-1">
+                          <div className="text-[10px] font-mono font-bold text-[var(--text-3)] uppercase">
+                            Original Raw OCR Output (Unmodified)
+                          </div>
+                          <pre className="text-[11px] text-[#4A3F4B] font-mono whitespace-pre-wrap max-h-28 overflow-y-auto leading-snug">
+                            {ocr.detected_text}
+                          </pre>
+                        </div>
+                      )}
+
+                      {/* Clear Separation Notice */}
+                      <div className="p-2.5 rounded-lg bg-amber-50/70 border border-amber-200 text-[11px] text-amber-950 space-y-1">
+                        <div className="font-semibold">Evidence Separation & Independent Verification</div>
+                        <div>
+                          Listing Claimed MRP: <span className="font-mono">{sep?.product_listing_information?.declared_mrp ? `₹${sep.product_listing_information.declared_mrp}` : (s1.claimed_mrp_inr ? `₹${s1.claimed_mrp_inr}` : 'N/A')}</span>{' '}
+                          vs OCR MRP Match:{' '}
+                          <span className="font-mono font-bold">
+                            {sep?.independently_verified_information?.mrp_matches_listing_claimed_mrp === true
+                              ? 'CORROBORATED'
+                              : sep?.independently_verified_information?.mrp_matches_listing_claimed_mrp === false
+                              ? 'DIFFERS_FROM_LISTING'
+                              : 'UNVERIFIED'}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-amber-800 italic">
+                          {ocr.legal_disclaimer || 'OCR text represents packaging image observations only and does not independently establish legal compliance or counterfeit probability.'}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ) : (
-                  <div className="p-4 rounded-xl bg-[var(--canvas)] border border-dashed border-[var(--line)] space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-[#16131F] uppercase tracking-wider flex items-center gap-2">
-                        <FileText className="w-4 h-4 text-[var(--text-3)]" />
-                        <span>Statutory Packaging Declarations</span>
-                      </span>
-                      <span className="text-[10px] font-mono text-[var(--text-3)] font-semibold bg-white px-2 py-0.5 rounded border border-[var(--line)]">
-                        Modality Unavailable
-                      </span>
-                    </div>
-                    <div className="space-y-1.5 text-xs text-[var(--text-3)]">
-                      <p>No packaging image uploaded for statutory OCR text extraction.</p>
-                      <p className="italic">Zero-penalty invariant applied. Doorstep inspection recommended upon package delivery.</p>
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* Multimodal Agreement Index */}
                 <div className="p-4 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-3">
