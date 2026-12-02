@@ -77,38 +77,18 @@ export class AjioAdapter implements MarketplaceAdapter {
       brand = title.split(' ')[0];
     }
 
-    // Category inference
+    // Category inference from slug only (never invent hardcoded fabric/material specs)
     let category = 'Apparel / Fashion';
-    let specs: Record<string, string> = {
-      'Retailer Platform': 'AJIO Official Store (Reliance Retail)',
-      'Product SKU': id,
-    };
+    const specs: Record<string, string> = {};
 
     if (lower.match(/\b(shoe|shoes|sneaker|sneakers|runner|running|boots|loafers|slides|sandals)\b/)) {
       category = 'Footwear / Shoes';
-      specs = {
-        'Sub-Category': 'Footwear',
-        'Closure': 'Lace-Up / Slip-On',
-        'Occasion': 'Active / Casual Lifestyle',
-      };
     } else if (lower.match(/\b(jeans|denim|trousers|pants|chinos|joggers)\b/)) {
       category = "Men's / Women's Bottomwear";
-      specs = {
-        'Fit': 'Slim / Regular Fit',
-        'Fabric': 'Stretch Cotton Denim',
-      };
     } else if (lower.match(/\b(shirt|tshirt|t-shirt|tee|polo|hoodie|sweatshirt|jacket)\b/)) {
       category = 'Apparel / Topwear';
-      specs = {
-        'Fabric': '100% Cotton / Cotton Blend',
-        'Pattern': 'Solid / Printed',
-      };
     } else if (lower.match(/\b(kurta|kurti|saree|ethnic|dress|anarkali)\b/)) {
       category = 'Ethnic & Fusion Wear';
-      specs = {
-        'Style': 'Contemporary Ethnic Silhouette',
-        'Fabric': 'Viscose / Cotton Blend',
-      };
     } else if (lower.match(/\b(watch|sunglasses|belt|wallet|bag|backpack)\b/)) {
       category = 'Accessories & Lifestyle';
     }
@@ -139,7 +119,7 @@ export class AjioAdapter implements MarketplaceAdapter {
       discount_percent: discount,
       availability: 'IN_STOCK',
       seller_name: 'Reliance Retail Limited',
-      seller_rating: 4.8,
+      seller_rating: null,
       fulfillment_type: 'AJIO Direct Warehouse Dispatch',
       main_image_url: getCategoryFallbackImage(category, title),
       gallery_images: [],

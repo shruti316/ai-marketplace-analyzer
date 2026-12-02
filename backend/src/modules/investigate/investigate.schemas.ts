@@ -87,6 +87,8 @@ export type InvestigateAdhocInput = z.infer<typeof investigateAdhocSchema>;
 export const assistantChatSchema = z.object({
   query: z.string().min(1, 'Query is required').max(1000, 'Query cannot exceed 1000 characters'),
   canonical_product_id: z.preprocess(sanitizeString, z.string().max(100).optional()),
+  investigation_id: z.preprocess(sanitizeString, z.string().max(100).optional()),
+  report_context: z.record(z.unknown()).optional(),
   conversation_history: z.array(
     z.object({
       role: z.enum(['user', 'assistant', 'system']),

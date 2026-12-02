@@ -112,11 +112,7 @@ export class DecathlonAdapter implements MarketplaceAdapter {
       fulfillment_type: 'Direct Brand Warehouse Dispatch',
       main_image_url: undefined,
       gallery_images: [],
-      specs: {
-        'Retail Entity': 'Decathlon Sports India Pvt Ltd',
-        'Official Brand': brand,
-        'Item Model Code': sku,
-      },
+      specs: {},
       marketplace: 'Decathlon India',
       raw_url: url.toString(),
       extraction_provenance: 'MARKETPLACE_SLUG_DERIVED',

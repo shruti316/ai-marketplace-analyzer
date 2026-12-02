@@ -10,8 +10,20 @@ export interface ExactMarketplaceOffer {
   listing_url: string;
   in_stock: boolean;
   is_cheapest: boolean;
+  exact_match_confidence?: number;
   retrieval_provenance: string;
   retrieval_timestamp: string;
+}
+
+export interface PriceCorridorBand {
+  status: 'ESTABLISHED' | 'INSUFFICIENT_COMPARABLE_EVIDENCE';
+  min_inr: number | null;
+  median_inr: number | null;
+  max_inr: number | null;
+  offers_count: number;
+  extraction_timestamp: string;
+  evidence_provenance: string;
+  explanation: string;
 }
 
 export interface CompetingProductAlternative {
@@ -36,8 +48,14 @@ export interface CompetitorComparisonSnapshot {
   competing_alternatives: CompetingProductAlternative[];
   cheapest_verified_offer?: ExactMarketplaceOffer;
   price_dispersion_inr: number;
+  exact_match_confidence: number;
+  excluded_mismatches_count: number;
+  extraction_timestamp: string;
+  evidence_provenance: string;
+  mrp_corridor: PriceCorridorBand;
+  selling_price_corridor: PriceCorridorBand;
   corridor_status: 'MULTIPLE_VERIFIED_OFFERS' | 'SINGLE_OFFER_ONLY' | 'NO_VERIFIED_OFFERS';
-  cross_marketplace_comparison_status: 'AVAILABLE' | 'UNAVAILABLE_SINGLE_OFFER' | 'UNAVAILABLE_NO_OFFERS';
+  cross_marketplace_comparison_status: 'AVAILABLE' | 'UNAVAILABLE_SINGLE_OFFER' | 'UNAVAILABLE_NO_OFFERS' | 'INSUFFICIENT_COMPARABLE_EVIDENCE';
   matching_confidence_explanation: string;
   search_context: {
     category_searched: string;
@@ -206,30 +224,105 @@ export class CompetitorDiscoveryService {
   }
 
   /**
-   * Computes whether a candidate catalog product matches the exact model
-   * of the investigated product listing based on SKU/model codes and non-noise tokens.
+   * Extracts strict variant attributes (storage/RAM, pack count, dial/capacity size,
+   * and tier modifiers like Pro/Max/Plus/Ultra/5G) so mismatched SKUs never pollute exact offers.
    */
-  private computeModelMatchConfidence(
+  public extractVariantSignature(title: string) {
+    const t = (title || '').toLowerCase();
+    const storageMatches = Array.from(t.matchAll(/\b(\d+\s*(?:gb|tb|mb|ml|l|g|kg|mm|cm|mah|w|hz))\b/g)).map((m) =>
+      m[1].replace(/\s+/g, '')
+    );
+    const packMatch = t.match(/\b(?:pack\s+of\s+(\d+)|(\d+)\s*(?:pack|pcs|pieces|units))\b/);
+    const packCount = packMatch ? (packMatch[1] || packMatch[2]) : null;
+    const tierTokens = ['pro', 'max', 'ultra', 'plus', 'lite', 'mini', '5g', '4g', 'anc', 'se', 'fe', 'air'].filter(
+      (tok) => new RegExp(`\\b${tok}\\b`, 'i').test(t)
+    );
+    const modelCodes = Array.from(t.matchAll(/\b([a-z]{1,4}\d{2,}[a-z0-9-]*|\d{3,}[a-z]{1,4})\b/gi)).map((m) =>
+      m[1].toLowerCase()
+    );
+    return {
+      storageOrCapacity: Array.from(new Set(storageMatches)).sort(),
+      packCount,
+      tierTokens: tierTokens.sort(),
+      modelCodes: Array.from(new Set(modelCodes)),
+    };
+  }
+
+  /**
+   * Computes whether a candidate catalog product matches the exact model and variant
+   * of the investigated product listing, rejecting incompatible size/storage/tier variants.
+   */
+  public computeModelMatchConfidence(
     targetTitle: string,
     candidateTitle: string,
     targetModel?: string | null
-  ): { isExactModel: boolean; tokenOverlap: number } {
+  ): { isExactModel: boolean; tokenOverlap: number; variantConflictReason?: string } {
     const tLower = (targetTitle || '').toLowerCase();
     const cLower = (candidateTitle || '').toLowerCase();
 
-    // 1. If explicit model code is present and found in candidate title
-    if (targetModel && targetModel.length >= 4) {
-      const cleanModel = targetModel.trim().toLowerCase();
-      if (cLower.includes(cleanModel)) {
-        return { isExactModel: true, tokenOverlap: 1.0 };
+    const tSig = this.extractVariantSignature(tLower);
+    const cSig = this.extractVariantSignature(cLower);
+
+    // Hard Variant Compatibility Guards
+    if (
+      tSig.storageOrCapacity.length > 0 &&
+      cSig.storageOrCapacity.length > 0 &&
+      tSig.storageOrCapacity.join(',') !== cSig.storageOrCapacity.join(',')
+    ) {
+      return {
+        isExactModel: false,
+        tokenOverlap: 0,
+        variantConflictReason: `Capacity/size variant mismatch (${tSig.storageOrCapacity.join('/')} vs ${cSig.storageOrCapacity.join('/')})`,
+      };
+    }
+
+    if (tSig.packCount && cSig.packCount && tSig.packCount !== cSig.packCount) {
+      return {
+        isExactModel: false,
+        tokenOverlap: 0,
+        variantConflictReason: `Pack quantity mismatch (pack of ${tSig.packCount} vs ${cSig.packCount})`,
+      };
+    }
+    if ((tSig.packCount && !cSig.packCount) || (!tSig.packCount && cSig.packCount)) {
+      return {
+        isExactModel: false,
+        tokenOverlap: 0,
+        variantConflictReason: 'Single-unit vs multi-pack variant mismatch',
+      };
+    }
+
+    if (tSig.tierTokens.join(',') !== cSig.tierTokens.join(',')) {
+      return {
+        isExactModel: false,
+        tokenOverlap: 0,
+        variantConflictReason: `Model tier/variant modifier mismatch (${tSig.tierTokens.join('/') || 'base'} vs ${cSig.tierTokens.join('/') || 'base'})`,
+      };
+    }
+
+    if (tSig.modelCodes.length > 0 && cSig.modelCodes.length > 0) {
+      const hasSharedModelCode = tSig.modelCodes.some((code) => cSig.modelCodes.includes(code));
+      if (!hasSharedModelCode) {
+        return {
+          isExactModel: false,
+          tokenOverlap: 0,
+          variantConflictReason: `Different SKU/model code (${tSig.modelCodes[0]} vs ${cSig.modelCodes[0]})`,
+        };
       }
     }
 
-    // 2. Tokenize removing generic noise words
+    // 1. Explicit target model/SKU string match (only after variant guards pass)
+    if (targetModel && targetModel.trim().length >= 4 && !/UNINDEXED/i.test(targetModel)) {
+      const cleanModel = targetModel.trim().toLowerCase();
+      if (cLower.includes(cleanModel)) {
+        return { isExactModel: true, tokenOverlap: 0.96 };
+      }
+    }
+
+    // 2. Tokenize removing generic noise words (preserving model identifiers)
     const noiseWords = new Set([
       'for', 'men', 'women', 'boys', 'girls', 'unisex', 'casual', 'stylish',
       'latest', 'trendy', 'new', 'shoes', 'shoe', 'sneakers', 'sneaker',
-      'watch', 'watches', 'analog', 'quartz', 'black', 'white', 'blue',
+      'watch', 'watches', 'analog', 'quartz', 'black', 'white', 'blue', 'red', 'green', 'silver', 'gold',
       'combo', 'pack', 'of', 'in', 'and', 'with', 'dial', 'strap', 'the',
       'lifestyle', 'collection', 'edition', 'series'
     ]);
@@ -239,7 +332,7 @@ export class CompetitorDiscoveryService {
         .toLowerCase()
         .replace(/[^a-z0-9\s]/g, ' ')
         .split(/\s+/)
-        .filter(w => w.length >= 3 && !noiseWords.has(w));
+        .filter((w) => w.length >= 3 && !noiseWords.has(w));
 
     const tTokens = getTokens(tLower);
     const cTokens = getTokens(cLower);
@@ -254,9 +347,10 @@ export class CompetitorDiscoveryService {
       if (cSet.has(tok)) common++;
     }
 
-    const overlap = common / Math.max(tTokens.length, cTokens.length);
-    // Exact model requires high keyword overlap (>= 0.65) to prevent category drift
-    return { isExactModel: overlap >= 0.65, tokenOverlap: overlap };
+    const overlap = Math.round((common / Math.max(tTokens.length, cTokens.length)) * 100) / 100;
+    // Exact model requires high keyword overlap (>= 0.72) when explicit model code isn't present
+    const threshold = tSig.modelCodes.length > 0 && cSig.modelCodes.length > 0 ? 0.65 : 0.72;
+    return { isExactModel: overlap >= threshold, tokenOverlap: overlap };
   }
 
   /**
@@ -297,6 +391,7 @@ export class CompetitorDiscoveryService {
     const maxPriceCorridor = Math.round(currentPrice * 2.5);
 
     let candidatesFoundCount = 0;
+    let excludedMismatchesCount = 0;
 
     try {
       // 2. Query MySQL 8.4 indexed catalog products within category, price corridor, and strict product-type filters
@@ -377,24 +472,29 @@ export class CompetitorDiscoveryService {
         seenProducts.add(r.canonical_product_id);
         seenTitles.add(normalizedTitle);
 
-        const rMrp = Math.round(Number(r.mrp_inr || rPrice * 1.35));
+        const rMrp = r.mrp_inr ? Math.round(Number(r.mrp_inr)) : 0;
         const cleanBrand = (r.brand_id || 'Verified Brand').replace(/^BRAND_\d+_/, '').replace(/_/g, ' ');
 
-        // Check if candidate matches exact product model or brand alternative
+        // Check if candidate matches exact product model & variant compatibility
         const isExactBrand = brand.length > 2 && cleanBrand.toLowerCase().includes(brand.toLowerCase());
         const isSamePlatform = r.platform_name.toLowerCase() === currentMarketplace.toLowerCase();
         const modelMatch = this.computeModelMatchConfidence(productTitle, r.product_title, skuOrModel);
 
-        if (isExactBrand && modelMatch.isExactModel && !isSamePlatform && exactOffers.length < 3) {
+        if (isExactBrand && !modelMatch.isExactModel) {
+          excludedMismatchesCount++;
+        }
+
+        if (isExactBrand && modelMatch.isExactModel && !isSamePlatform && exactOffers.length < 4) {
           exactOffers.push({
             marketplace: r.platform_name,
             seller_name: 'Verified Marketplace Merchant',
             price_inr: rPrice,
             mrp_inr: rMrp,
-            discount_percent: rMrp > 0 ? Math.round(((rMrp - rPrice) / rMrp) * 100) : 0,
+            discount_percent: rMrp > rPrice ? Math.round(((rMrp - rPrice) / rMrp) * 100) : 0,
             listing_url: `https://www.${r.platform_name.toLowerCase().replace(/\s+/g, '')}.com`,
             in_stock: true,
             is_cheapest: false,
+            exact_match_confidence: modelMatch.tokenOverlap,
             retrieval_provenance: 'INDEXED_CATALOG_RECORD',
             retrieval_timestamp: nowIso,
           });
@@ -570,10 +670,74 @@ export class CompetitorDiscoveryService {
       console.warn('[CompetitorDiscoveryService] Database query error:', err.message);
     }
 
-    // Determine cheapest offer
+    // Separate peer offers from the inspected listing itself so reference corridors never self-compare
+    const peerOffers = exactOffers.filter(
+      (o) => o.retrieval_provenance !== 'LIVE_INPUT_INSPECTION' && o.price_inr > 0
+    );
+    const peerSellingPrices = peerOffers.map((o) => o.price_inr).sort((a, b) => a - b);
+    const peerMrps = peerOffers.map((o) => o.mrp_inr).filter((m) => m > 0).sort((a, b) => a - b);
+
+    const computeMedian = (sortedVals: number[]): number | null => {
+      if (sortedVals.length === 0) return null;
+      const mid = Math.floor(sortedVals.length / 2);
+      return sortedVals.length % 2 === 1
+        ? sortedVals[mid]
+        : Math.round((sortedVals[mid - 1] + sortedVals[mid]) / 2);
+    };
+
+    const sellingPriceCorridor: PriceCorridorBand = peerSellingPrices.length > 0
+      ? {
+          status: 'ESTABLISHED',
+          min_inr: peerSellingPrices[0],
+          median_inr: computeMedian(peerSellingPrices),
+          max_inr: peerSellingPrices[peerSellingPrices.length - 1],
+          offers_count: peerSellingPrices.length,
+          extraction_timestamp: nowIso,
+          evidence_provenance: 'INDEXED_CATALOG_EXACT_SKU_PEERS',
+          explanation: `Verified selling-price corridor established across ${peerSellingPrices.length} exact-variant peer offer(s).`,
+        }
+      : {
+          status: 'INSUFFICIENT_COMPARABLE_EVIDENCE',
+          min_inr: null,
+          median_inr: null,
+          max_inr: null,
+          offers_count: 0,
+          extraction_timestamp: nowIso,
+          evidence_provenance: 'NO_VERIFIED_PEER_OFFERS',
+          explanation: 'INSUFFICIENT_COMPARABLE_EVIDENCE: No exact-variant cross-marketplace peer selling prices verified.',
+        };
+
+    const mrpCorridor: PriceCorridorBand = peerMrps.length > 0
+      ? {
+          status: 'ESTABLISHED',
+          min_inr: peerMrps[0],
+          median_inr: computeMedian(peerMrps),
+          max_inr: peerMrps[peerMrps.length - 1],
+          offers_count: peerMrps.length,
+          extraction_timestamp: nowIso,
+          evidence_provenance: 'INDEXED_CATALOG_EXACT_SKU_MRP',
+          explanation: `Verified exact-variant MRP corridor established across ${peerMrps.length} peer listing(s).`,
+        }
+      : {
+          status: 'INSUFFICIENT_COMPARABLE_EVIDENCE',
+          min_inr: null,
+          median_inr: null,
+          max_inr: null,
+          offers_count: 0,
+          extraction_timestamp: nowIso,
+          evidence_provenance: 'NO_VERIFIED_PEER_MRP',
+          explanation: 'INSUFFICIENT_COMPARABLE_EVIDENCE: No verified identical-product MRP baseline available across other marketplaces.',
+        };
+
+    const exactMatchConfidence = peerOffers.length > 0
+      ? Math.round((peerOffers.reduce((acc, o) => acc + (o.exact_match_confidence ?? 0.72), 0) / peerOffers.length) * 100) / 100
+      : 0;
+
+    // Determine cheapest offer among available offers with positive price
+    const pricedOffers = exactOffers.filter((o) => o.price_inr > 0);
     let minPrice = Infinity;
     let cheapestOffer: ExactMarketplaceOffer | undefined = undefined;
-    for (const o of exactOffers) {
+    for (const o of pricedOffers) {
       if (o.price_inr < minPrice) {
         minPrice = o.price_inr;
         cheapestOffer = o;
@@ -583,28 +747,24 @@ export class CompetitorDiscoveryService {
       o.is_cheapest = o === cheapestOffer;
     }
 
-    const maxPrice = Math.max(...exactOffers.map((o) => o.price_inr));
-    const priceDispersion = exactOffers.length > 1
+    const maxPrice = pricedOffers.length > 0 ? Math.max(...pricedOffers.map((o) => o.price_inr)) : 0;
+    const priceDispersion = pricedOffers.length > 1
       ? maxPrice - (cheapestOffer ? cheapestOffer.price_inr : currentPrice)
       : 0;
 
-    const corridorStatus = exactOffers.length > 1
+    const corridorStatus = peerOffers.length > 0
       ? 'MULTIPLE_VERIFIED_OFFERS'
       : exactOffers.length === 1
       ? 'SINGLE_OFFER_ONLY'
       : 'NO_VERIFIED_OFFERS';
 
-    const crossMarketplaceStatus = exactOffers.length > 1
+    const crossMarketplaceStatus = peerOffers.length > 0
       ? 'AVAILABLE'
-      : exactOffers.length === 1
-      ? 'UNAVAILABLE_SINGLE_OFFER'
-      : 'UNAVAILABLE_NO_OFFERS';
+      : 'INSUFFICIENT_COMPARABLE_EVIDENCE';
 
-    const matchingConfidenceExplanation = exactOffers.length > 1
-      ? `Exact product matches identified across multi-store catalog using strict SKU/model token concordance (>=65% token overlap). Real observed selling prices compared.`
-      : exactOffers.length === 1
-      ? `Only 1 verified marketplace offer is currently recorded for this specific product identifier. Cross-marketplace comparison is unavailable until independent verified offers from additional merchant platforms are indexed.`
-      : `No verified identical marketplace offers indexed for this exact product specification.`;
+    const matchingConfidenceExplanation = peerOffers.length > 0
+      ? `Exact product matches verified across ${peerOffers.length} peer channel(s) with strict brand, model-code, and variant compatibility (${excludedMismatchesCount} mismatched variant(s) excluded).`
+      : `Only the inspected listing is verified for this exact product specification (${excludedMismatchesCount} non-identical variant(s) excluded). Cross-marketplace comparison status: INSUFFICIENT_COMPARABLE_EVIDENCE.`;
 
     const explanation = alternatives.length > 0
       ? `Discovered ${alternatives.length} verified alternatives within category corridor [${categoryAliases.join(', ')}] across ₹${minPriceCorridor.toLocaleString('en-IN')}–₹${maxPriceCorridor.toLocaleString('en-IN')}.`
@@ -615,6 +775,12 @@ export class CompetitorDiscoveryService {
       competing_alternatives: alternatives,
       cheapest_verified_offer: cheapestOffer,
       price_dispersion_inr: priceDispersion,
+      exact_match_confidence: exactMatchConfidence,
+      excluded_mismatches_count: excludedMismatchesCount,
+      extraction_timestamp: nowIso,
+      evidence_provenance: peerOffers.length > 0 ? 'MULTI_STORE_CATALOG_VERIFIED' : 'SINGLE_LISTING_INSUFFICIENT_PEERS',
+      mrp_corridor: mrpCorridor,
+      selling_price_corridor: sellingPriceCorridor,
       corridor_status: corridorStatus,
       cross_marketplace_comparison_status: crossMarketplaceStatus,
       matching_confidence_explanation: matchingConfidenceExplanation,
@@ -623,13 +789,13 @@ export class CompetitorDiscoveryService {
         normalized_categories: categoryAliases,
         price_min_inr: minPriceCorridor,
         price_max_inr: maxPriceCorridor,
-        sources_checked: 'MySQL 8.4 Verified Marketplace Catalog (3,643 historical offers)',
+        sources_checked: 'MySQL 8.4 Verified Marketplace Catalog',
         total_candidates_found: candidatesFoundCount,
         explanation,
       },
-      data_provenance_note: exactOffers.length > 1
-        ? 'Price comparisons sourced from verified marketplace catalog offers. Cross-marketplace prices reflect authenticated distributor records.'
-        : 'Only 1 verified marketplace offer is currently recorded for this specific product identifier. Comparative multi-store corridor will update as additional merchant listings are indexed.',
+      data_provenance_note: peerOffers.length > 0
+        ? 'Separate MRP and selling-price corridors computed strictly from verified identical-variant peer listings.'
+        : 'INSUFFICIENT_COMPARABLE_EVIDENCE: Only the current inspected listing is available; no fabricated peer prices or synthetic MRP corridors were injected.',
     };
   }
 }

@@ -56,9 +56,23 @@ export interface VisualAlignmentAssessment {
   } | null;
 }
 
+export interface MeasuredImageQuality {
+  width: number;
+  height: number;
+  resolution_tier: string;
+  blur_score: number;
+  is_sharp: boolean;
+  mean_brightness: number;
+  contrast_std: number;
+  background_luminance: number;
+  is_white_background: boolean;
+  quality_status: string;
+}
+
 export interface NeuralVisionAnalysisResult extends ModelExecutionProvenance {
   embedding_dimension: number;
   embedding_sample: number[];
+  image_quality?: MeasuredImageQuality | null;
   visual_alignment: VisualAlignmentAssessment;
 }
 
@@ -236,6 +250,7 @@ export class NeuralVisionService {
             evidence_provenance: parsed.visual_alignment?.best_matching_reference?.source_authority || 'VERIFIED_OFFICIAL_CATALOG_SPEC',
             embedding_dimension: parsed.embedding_dimension || 512,
             embedding_sample: parsed.embedding_sample || [],
+            image_quality: parsed.image_quality || null,
             visual_alignment: parsed.visual_alignment,
           });
         } catch (e: any) {

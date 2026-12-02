@@ -10,8 +10,8 @@ import {
 } from 'lucide-react';
 import { ProductTrustAssessment, UnifiedEvidenceItem } from '../../types/trust';
 import { Product } from '../../types/catalog';
-import { TypewriterText } from '../../components/ui/TypewriterText';
 import { investigateService, ProductIntelligenceReport } from '../../services/investigateService';
+import { buildCompactReportContext, FormattedMarkdownText } from '../../utils/assistantFormat';
 
 export interface AssistantDrawerProps {
   isOpen: boolean;
@@ -199,7 +199,10 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
     setIsTyping(true);
 
     try {
-      const canonicalId = product?.canonical_product_id || assessment?.canonical_product_id;
+      const canonicalId =
+        product?.canonical_product_id ||
+        assessment?.canonical_product_id ||
+        (report as any)?.canonical_product_id;
       const history = messages
         .filter((m) => !m.id.startsWith('welcome-'))
         .map((m) => ({
@@ -207,7 +210,10 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
           content: m.text,
         }));
 
-      const res = await investigateService.chatAssistant(text, canonicalId, history);
+      const res = await investigateService.chatAssistant(text, canonicalId, history, {
+        investigationId: report?.investigation_id,
+        reportContext: report ? buildCompactReportContext(report) : undefined,
+      });
       const assistantMsg: ChatMessage = {
         id: `assistant-${Date.now()}`,
         sender: 'assistant',
@@ -307,11 +313,11 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
                     : 'bg-[var(--canvas)] border border-[var(--line)] text-[#39322D] rounded-tl-none shadow-xs'
                 }`}
               >
-                <div className="whitespace-pre-line font-normal space-y-1">
-                  {msg.sender === 'assistant' && msg.id.startsWith('assistant-') ? (
-                    <TypewriterText text={msg.text} speedMs={8} />
+                <div className="font-normal space-y-1">
+                  {msg.sender === 'assistant' ? (
+                    <FormattedMarkdownText content={msg.text} />
                   ) : (
-                    msg.text
+                    <span className="whitespace-pre-line">{msg.text}</span>
                   )}
                 </div>
 

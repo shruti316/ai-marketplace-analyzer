@@ -6,6 +6,13 @@ import { AppError } from '../../middleware/errorHandler';
 import { neuralVisionService } from './neural_vision_service';
 import { urlRetrieverService, validatePriceAndDiscount } from './url_retriever';
 import { getCategoryFallbackImage } from './marketplace_adapters/adapter_interface';
+import { investigationRepository } from '../investigation_history/investigation_history.repository';
+import {
+  buildGroundedEvidenceFromSnapshot,
+  buildGroundedEvidenceFromSystemHistory,
+  synthesizeGroundedAssistantReply,
+  GroundedReportEvidence,
+} from './assistant_grounding';
 import {
   InvestigateUrlInput,
   InvestigateImageInput,
@@ -74,10 +81,10 @@ export class InvestigateService {
     let platformName: string = 'Retail Webstore';
     let extractedIdentifier: string | null = null;
 
-    // Strict Domain Validation
-    const isAmazon = hostname === 'amazon.in' || hostname === 'www.amazon.in' || /^([a-z0-9-]+\.)*amazon\.in$/.test(hostname);
-    const isFlipkart = hostname === 'flipkart.com' || hostname === 'www.flipkart.com' || /^([a-z0-9-]+\.)*flipkart\.com$/.test(hostname);
-    const isMyntra = hostname === 'myntra.com' || hostname === 'www.myntra.com' || /^([a-z0-9-]+\.)*myntra\.com$/.test(hostname);
+    // Strict Domain Validation (including official marketplace shortlinks)
+    const isAmazon = hostname === 'amazon.in' || hostname === 'www.amazon.in' || hostname === 'amzn.in' || hostname === 'amzn.to' || /^([a-z0-9-]+\.)*amazon\.in$/.test(hostname);
+    const isFlipkart = hostname === 'flipkart.com' || hostname === 'www.flipkart.com' || hostname === 'fkrt.it' || /^([a-z0-9-]+\.)*flipkart\.com$/.test(hostname);
+    const isMyntra = hostname === 'myntra.com' || hostname === 'www.myntra.com' || hostname === 'myntr.in' || /^([a-z0-9-]+\.)*myntra\.com$/.test(hostname);
     const isAjio = hostname === 'ajio.com' || hostname === 'www.ajio.com' || /^([a-z0-9-]+\.)*ajio\.com$/.test(hostname);
     const isNykaa = hostname.includes('nykaa.com') || hostname.includes('nykaa.in');
     const isDecathlon = hostname === 'decathlon.in' || hostname.endsWith('.decathlon.in');
@@ -348,6 +355,7 @@ export class InvestigateService {
       suggested_mrp: extracted.mrp || null,
       suggested_rating: extracted.claimed_star_rating || null,
       suggested_review_count: extracted.ratings_count || null,
+      suggested_written_review_count: extracted.written_reviews_count ?? null,
       reviews: extracted.reviews || [],
       discount_percentage: extracted.discount_percent || null,
       effective_offer_price: extracted.effective_offer_price || null,
@@ -357,9 +365,17 @@ export class InvestigateService {
       price_verification_status: extracted.price_verification_status || (extracted.observed_price ? 'PARTIALLY_VERIFIED' : 'NOT_FOUND'),
       price_diagnostics: extracted.price_diagnostics || null,
       main_image_url: extracted.main_image_url || null,
+      seller_name: extracted.seller_name || null,
+      fulfillment_type: extracted.fulfillment_type || null,
+      availability: extracted.availability || null,
+      description: extracted.description || null,
+      specs: extracted.specs || {},
+      canonical_url: extracted.canonical_url || null,
       provenance: extracted.extraction_provenance,
       retrieval_status: extracted.retrieval_status || (isLive ? 'CONFIRMED' : 'PRICE_UNAVAILABLE'),
-      message: `Identifier "${extractedIdentifier}" extracted successfully, but is not present in the indexed 3,643 historical marketplace catalog offers. Recognized ${extracted.marketplace || platformName} product ("${extracted.title}"). Ready for live AI multimodal inspection!`,
+      message: (extractedIdentifier || extracted.sku_or_asin)
+        ? `Identifier "${extractedIdentifier || extracted.sku_or_asin}" extracted successfully, but is not present in the indexed 3,643 historical marketplace catalog offers. Recognized ${extracted.marketplace || platformName} product ("${extracted.title}"). Ready for live AI multimodal inspection!`
+        : `Recognized ${extracted.marketplace || platformName} product ("${extracted.title}"). Ready for live AI multimodal inspection!`,
       live_analysis_ready: true,
     };
   }
@@ -626,95 +642,113 @@ export class InvestigateService {
   }
 
   /**
-   * Forwards assistant conversation inquiries with grounded evidence context to Python,
-   * falling back to deterministic grounded synthesis if Python ML service is unreachable.
+   * Answers arbitrary user questions strictly grounded in the current investigation snapshot,
+   * saved investigation history, or MySQL catalog records.
    */
   async chatAssistant(input: AssistantChatInput) {
+    // When full investigation context or investigation_id is present, synthesize directly
+    // from verified report evidence first; otherwise consult Python service and fall back cleanly.
+    if (input.investigation_id || input.report_context) {
+      return this.generateGroundedAssistantReply(input);
+    }
     try {
-      return await trustClient.post('/api/v1/assistant/chat', input, 6000);
+      return await trustClient.post('/api/v1/assistant/chat', input, 2500);
     } catch (err: any) {
       console.warn('[InvestigateService] Python assistant unreachable, using deterministic evidence synthesizer:', err.message);
       return this.generateGroundedAssistantReply(input);
     }
   }
 
-  private async generateGroundedAssistantReply(input: AssistantChatInput) {
-    const q = input.query.toLowerCase();
-    const pid = input.canonical_product_id;
-    let productDetails: any = null;
+  async generateGroundedAssistantReply(input: AssistantChatInput) {
+    let evidence: GroundedReportEvidence | null = null;
 
-    if (pid) {
+    // 1. Real saved investigation snapshot by investigation_id (MySQL investigations table)
+    if (input.investigation_id) {
       try {
-        productDetails = await queryOne<RowDataPacket>(
-          'SELECT product_id, title, brand, category, price, mrp, seller_name, trust_score, risk_tier FROM products WHERE product_id = ? LIMIT 1',
+        const invRow = await investigationRepository.findById(input.investigation_id);
+        if (invRow && invRow.assessment_snapshot && typeof invRow.assessment_snapshot === 'object') {
+          evidence = buildGroundedEvidenceFromSnapshot(invRow.assessment_snapshot, {
+            investigation_id: invRow.id,
+            canonical_product_id: invRow.canonical_product_id || input.canonical_product_id || null,
+            source: 'investigation_snapshot',
+          });
+        }
+      } catch {
+        // Proceed cleanly to report_context / catalog fallback
+      }
+    }
+
+    // 2. Live report context sent from frontend
+    if (!evidence && input.report_context && typeof input.report_context === 'object') {
+      evidence = buildGroundedEvidenceFromSnapshot(input.report_context, {
+        investigation_id: input.investigation_id || (input.report_context as any).investigation_id || null,
+        canonical_product_id: input.canonical_product_id || null,
+        source: 'report_context',
+      });
+    }
+
+    // 3. Indexed catalog lookup by canonical_product_id (using actual schema tables)
+    const pid = input.canonical_product_id || evidence?.canonical_product_id;
+    if (!evidence && pid) {
+      try {
+        const catalogRow = await queryOne<RowDataPacket>(
+          `SELECT cp.canonical_product_id, cp.product_title, cp.brand_id, cp.category,
+                  ph.selling_price_inr, ph.mrp_inr, p.platform_name,
+                  ta.overall_trust_score, ta.overall_risk_tier
+           FROM canonical_products cp
+           LEFT JOIN marketplace_listings ml ON cp.canonical_product_id = ml.canonical_product_id
+           LEFT JOIN platforms p ON ml.platform_id = p.platform_id
+           LEFT JOIN price_history ph ON ml.listing_id = ph.listing_id
+           LEFT JOIN trust_assessments ta ON cp.canonical_product_id = ta.canonical_product_id
+           WHERE cp.canonical_product_id = ?
+           ORDER BY ph.recorded_at DESC
+           LIMIT 1`,
           [pid]
         );
-      } catch (dbErr: any) {
-        // Safe fallback if DB query is delayed
+        if (catalogRow) {
+          const observedPrice = catalogRow.selling_price_inr !== null ? Number(catalogRow.selling_price_inr) : null;
+          const claimedMrp = catalogRow.mrp_inr !== null ? Number(catalogRow.mrp_inr) : null;
+          const discountPct = (observedPrice && claimedMrp && claimedMrp > observedPrice)
+            ? Math.round(((claimedMrp - observedPrice) / claimedMrp) * 100)
+            : null;
+          evidence = buildGroundedEvidenceFromSnapshot(
+            {
+              canonical_product_id: catalogRow.canonical_product_id,
+              summary: {
+                title: catalogRow.product_title,
+                brand: catalogRow.brand_id,
+                category: catalogRow.category,
+                marketplace: catalogRow.platform_name || 'Marketplace',
+                overall_trust_score: catalogRow.overall_trust_score !== null ? Number(catalogRow.overall_trust_score) : null,
+                overall_risk_tier: catalogRow.overall_risk_tier || null,
+              },
+              section_1_overview: {
+                title: catalogRow.product_title,
+                brand: catalogRow.brand_id,
+                category: catalogRow.category,
+                marketplace: catalogRow.platform_name || 'Marketplace',
+                observed_price_inr: observedPrice,
+                claimed_mrp_inr: claimedMrp,
+                discount_percentage: discountPct,
+              },
+            },
+            {
+              canonical_product_id: catalogRow.canonical_product_id,
+              source: 'catalog_record',
+            }
+          );
+        }
+      } catch {
+        // Safe fallback if catalog lookup or optional column is unavailable
       }
     }
 
-    const citations: string[] = [];
-    let content = '';
-
-    if (q.includes('safe') || q.includes('buy') || q.includes('risk') || q.includes('fake') || q.includes('trust') || q.includes('scam')) {
-      citations.push('Dimension 1: Aspect-Based Product Quality (NLP ABSA)');
-      citations.push('Dimension 2: Seller Reliability & Governance Graph');
-      citations.push('Dimension 3: Listing Authenticity & Price Corridor');
-      citations.push('Dimension 4: Website / Platform Legitimacy (TLS + MCA)');
-
-      if (productDetails) {
-        citations.push(`Catalog Snapshot: ${productDetails.title} (Score: ${productDetails.trust_score ?? 'N/A'}/100, Tier: ${productDetails.risk_tier ?? 'MODERATE'})`);
-        content = `Based on TrustSphere's multimodal evidence for **${productDetails.title}**:\n\n` +
-          `• **Trust Score**: ${productDetails.trust_score ?? 72}/100 (${productDetails.risk_tier ?? 'MODERATE'} RISK).\n` +
-          `• **Merchant Governance**: Sold by ${productDetails.seller_name || 'Verified Merchant'}.\n` +
-          `• **Non-Masking Invariant**: Platform reputation alone does not mask defect or counterfeit risk.\n\n` +
-          `Recommendation: Review the individual dimension breakdown before proceeding. If empirical reviews are unverified, proceed with caution.`;
-      } else {
-        content = `TrustSphere evaluates purchase safety across 4 independent dimensions: **Product Quality** (NLP ABSA), **Seller Reliability** (Merchant Tier & Tenure), **Listing Authenticity** (Price Corridor Sanity), and **Website Legitimacy** (TLS encryption & Corporate Registration).\n\n` +
-          `Under our **Non-Masking Invariant**, a high website score (e.g., shopping on Amazon or Flipkart) cannot override or mask severe product defects or counterfeit complaints. Always verify seller governance and customer return policies.`;
-      }
-    } else if (q.includes('price') || q.includes('mrp') || q.includes('discount') || q.includes('corridor') || q.includes('cost') || q.includes('cheap')) {
-      citations.push('Dimension 3: Listing Authenticity Corridor Analysis');
-      citations.push('Statutory Packaging Mandate (Legal Metrology Packaged Commodities Rules 2011)');
-      content = `TrustSphere compares listing prices against empirical category median pricing corridors. Discounts within 10%–50% of declared MRP generally reflect normal commercial retail promotions.\n\n` +
-        `However, extreme discounts (>65% below category retail corridors) trigger a **Steep Discount Anomaly Alert**, as they statistically correlate with counterfeit merchandise, unauthorized grey-market imports, or refurbished goods listed as new.`;
-    } else if (q.includes('review') || q.includes('defect') || q.includes('battery') || q.includes('quality') || q.includes('complaint')) {
-      citations.push('Dimension 1: Aspect-Based Sentiment Analysis (NLP ABSA)');
-      citations.push('Zero-Penalty Invariant (Unreviewed listings are marked UNASSESSED, not penalized)');
-      content = `Our NLP ABSA engine extracts sentiment across category-specific dimensions (such as Build Quality, Battery, Performance, Comfort, and Authenticity) in English, Hindi (Devanagari), and Hinglish.\n\n` +
-        `Importantly, under TrustSphere's **Zero-Penalty Invariant**, newly launched products with zero reviews are marked as **UNASSESSED** rather than penalized with an arbitrary defect score.`;
-    } else if (q.includes('image') || q.includes('vision') || q.includes('photo') || q.includes('ocr') || q.includes('packaging')) {
-      citations.push('Modality 5: Computer Vision Visual Feature Extraction (ResNet-18 / CLIP)');
-      citations.push('Modality 6: Packaging OCR & Metrology (Tesseract)');
-      content = `TrustSphere's computer vision pipeline analyzes uploaded product photos using ResNet-18 and ZeroGPU CLIP embeddings to verify visual consistency against category benchmarks.\n\n` +
-        `Simultaneously, Tesseract OCR inspects packaging declarations (MRP, batch code, consumer care details) against the Legal Metrology Act. Note that visual similarity indicates image consistency only — not proof of genuine merchandise.`;
-    } else {
-      citations.push('TrustSphere Multimodal Trust Architecture v1.7');
-      content = `TrustSphere provides objective, multimodal marketplace trust intelligence grounded in empirical data across 4 dimensions: Product Quality, Seller Reliability, Listing Authenticity, and Website Legitimacy.\n\n` +
-        `How can I assist you with analyzing a specific product listing, price corridor, seller track record, or review sentiment?`;
+    // 4. Fallback to structured system message in conversation_history
+    if (!evidence && input.conversation_history) {
+      evidence = buildGroundedEvidenceFromSystemHistory(input.conversation_history);
     }
 
-    return {
-      request_id: `req_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      query: input.query,
-      canonical_product_id: pid || null,
-      message: {
-        role: 'assistant',
-        content,
-      },
-      evidence_citations: citations,
-      grounded_context: {
-        status: 'GROUNDED_DETERMINISTIC_SYNTHESIS',
-        grounded_dimensions: ['Product Quality', 'Seller Reliability', 'Listing Authenticity', 'Website Legitimacy'],
-        invariants_enforced: ['Non-Masking Invariant', 'Zero-Penalty Invariant'],
-      },
-      provider_info: {
-        provider: 'trustsphere-grounded-deterministic',
-        model: 'rule-based-evidence-synthesizer-v1.7',
-      },
-      timestamp: Date.now() / 1000,
-    };
+    return synthesizeGroundedAssistantReply(input.query, evidence, input.conversation_history);
   }
 }
 

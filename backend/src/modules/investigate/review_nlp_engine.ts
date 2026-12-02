@@ -104,6 +104,7 @@ export interface ReviewNlpReport {
     duplicate_clusters_found: number;
     duplicate_reviews_count: number;
     is_suspicious_clustering: boolean;
+    similarity_methods_applied?: string[];
   };
   suspicious_patterns: {
     rating_review_dissonance_detected: boolean;
@@ -513,12 +514,12 @@ export function getAspectsForCategory(
   const combined = `${category || ''} ${title || ''}`.toLowerCase();
 
   // 1. WATCHES
-  if (combined.match(/\b(watch|watches|smartwatch|analog|quartz|dial|chronograph|timepiece|sonata|titan|casio|fastrack|fossil)\b/)) {
+  if (combined.match(/\b(watch|watches|smartwatch|smart\s*watch|analog|quartz|dial|chronograph|timepiece|sonata|titan|casio|fastrack|fossil)\b/)) {
     return {
       build_quality: {
         label: 'Build Quality',
         aliases: ['material_build', 'quality'],
-        keywords: ['build', 'case', 'brass', 'metal', 'stainless steel', 'glass', 'mineral glass', 'bezel', 'finish', 'finishing', 'casing', 'heavy', 'solid', 'sturdy', 'premium', 'flimsy', 'cheap metal'],
+        keywords: ['build', 'case', 'brass', 'metal', 'stainless steel', 'glass', 'mineral glass', 'bezel', 'finish', 'finishing', 'casing', 'heavy', 'solid', 'sturdy', 'premium', 'flimsy', 'cheap metal', 'not bad at all', 'not bad', 'decent'],
       },
       dial: {
         label: 'Dial & Aesthetics',
@@ -526,7 +527,7 @@ export function getAspectsForCategory(
         keywords: ['dial', 'green dial', 'blue dial', 'black dial', 'hands', 'face', 'numbers', 'index', 'color', 'colour', 'texture'],
       },
       appearance: {
-        label: 'Appearance & Style',
+        label: 'Design & Aesthetics',
         keywords: ['look', 'looks', 'looks good', 'look good', 'appearance', 'aesthetic', 'stylish', 'attractive', 'beautiful', 'shandar', 'mast', 'classy', 'elegant', 'pretty', 'cute', 'design', 'finish', 'लुक', 'सुंदर'],
       },
       comfort: {
@@ -566,21 +567,21 @@ export function getAspectsForCategory(
   }
 
   // 2. ELECTRONICS
-  if (combined.match(/\b(phone|mobile|smartphone|laptop|earphone|headphone|audio|tws|electronics|camera|tablet|tv|speaker|charger)\b/)) {
+  if (combined.match(/\b(phone|mobile|iphone|ipad|macbook|pixel|oneplus|redmi|xiaomi|smartphone|laptop|earphone|earphones|earbud|earbuds|airdope|airdopes|headphone|headphones|neckband|over-ear|in-ear|audio|tws|soundbar|speaker|speakers|electronics|camera|tablet|tv|monitor|printer|scanner|projector|router|charger|powerbank|trimmer)\b/)) {
     return {
       battery: {
         label: 'Battery Life & Power',
         aliases: ['battery_power'],
-        keywords: ['battery', 'backup', 'drain', 'drains', 'draining', 'mah', 'power', 'standby', 'battery backup', 'fast charge', 'battery khatam', 'battery backup toh mast', 'battery backup mast', 'backup mast', 'lasts 48 hours', '48 hours', 'बैटरी', 'बैकअप'],
+        keywords: ['battery', 'backup', 'drain', 'drains', 'draining', 'mah', 'power', 'standby', 'battery backup', 'fast charge', 'battery khatam', 'battery backup toh mast', 'battery backup mast', 'backup mast', 'lasts 48 hours', '48 hours', 'playback', 'playtime', 'hours', 'बैटरी', 'बैकअप'],
       },
       performance: {
         label: 'Performance & Speed',
-        keywords: ['performance', 'speed', 'fast', 'slow', 'lag', 'lagging', 'hanging', 'hang', 'smooth', 'processor', 'ram', 'fps', 'multitasking', 'sound', 'bass', 'audio', 'sound quality', 'volume', 'loud', 'साउंड'],
+        keywords: ['performance', 'speed', 'fast', 'slow', 'lag', 'lagging', 'hanging', 'hang', 'smooth', 'processor', 'ram', 'fps', 'multitasking', 'sound', 'bass', 'audio', 'sound quality', 'volume', 'loud', 'anc', 'noise cancellation', 'noise cancelling', 'clarity', 'treble', 'driver', 'mic', 'microphone', 'साउंड'],
       },
       charging: {
         label: 'Charging & Thermal',
         aliases: ['heating'],
-        keywords: ['charging', 'charger', 'type c', 'fast charge', 'heating', 'heat', 'overheating', 'warm', 'hot', 'garam', 'temperature', 'thermal', 'garam ho raha'],
+        keywords: ['charging', 'charger', 'type c', 'usb-c', 'fast charge', 'heating', 'heat', 'overheating', 'warm', 'hot', 'garam', 'temperature', 'thermal', 'garam ho raha'],
       },
       display: {
         label: 'Display & Screen Quality',
@@ -589,11 +590,11 @@ export function getAspectsForCategory(
       build_quality: {
         label: 'Build Quality & Materials',
         aliases: ['material_build'],
-        keywords: ['build', 'material', 'plastic', 'metal', 'glass', 'body', 'cheap plastic', 'solid', 'sturdy', 'build quality', 'finish', 'flimsy', 'standard plastic'],
+        keywords: ['build', 'material', 'plastic', 'metal', 'glass', 'body', 'cheap plastic', 'solid', 'sturdy', 'build quality', 'finish', 'flimsy', 'standard plastic', 'comfort', 'comfortable', 'ear cup', 'ear tips', 'cushion', 'clamping', 'lightweight', 'not bad at all', 'not bad'],
       },
       connectivity: {
         label: 'Connectivity & Network',
-        keywords: ['connectivity', 'bluetooth', 'wifi', 'wi-fi', '5g', '4g', 'network', 'signal', 'range', 'pairing', 'disconnect', 'call quality', 'drops', 'drops repeatedly', 'कनेक्टिविटी', 'ब्लूटूथ'],
+        keywords: ['connectivity', 'bluetooth', 'wifi', 'wi-fi', '5g', '4g', 'network', 'signal', 'range', 'pairing', 'multipoint', 'latency', 'disconnect', 'call quality', 'drops', 'drops repeatedly', 'कनेक्टिविटी', 'ब्लूटूथ'],
       },
       reliability: {
         label: 'Reliability & Durability',
@@ -603,13 +604,13 @@ export function getAspectsForCategory(
       value_for_money: {
         label: 'Value for Money',
         aliases: ['pricing', 'overall_experience'],
-        keywords: ['good', 'nice', 'super', 'superb', 'awesome', 'great', 'excellent', 'worth', 'value', 'paisa vasool', 'love', 'loved', 'too good', 'very nice', 'best', 'satisfied', 'satisfying', 'happy', 'worth it', 'mast', 'badiya', 'badhiya', 'shandar', 'shaandar', 'ekdum', 'waste', 'bad', 'poor', 'regret', 'not good', 'bekar', 'bekaar', 'ganda', 'ghatiya', 'paisa vasool nahi', 'paisa vasool nhi', 'paisa barbad', 'paise barbad', 'worth the price', 'totally worth'],
+        keywords: ['worth', 'value', 'paisa vasool', 'worth it', 'worth the price', 'totally worth', 'paisa vasool nahi', 'paisa vasool nhi', 'paisa barbad', 'paise barbad', 'overpriced', 'waste of money', 'बर्बादी', 'पूरी बर्बादी', 'मत खरीदना', 'पैसा वसूल', 'super', 'superb', 'awesome', 'great', 'excellent', 'love', 'loved', 'best', 'satisfied', 'satisfying', 'happy', 'mast', 'badiya', 'badhiya', 'shandar', 'shaandar', 'ekdum', 'waste', 'bad', 'poor', 'regret', 'not good', 'bekar', 'bekaar', 'ganda', 'ghatiya'],
       },
     };
   }
 
-  // 3. FOOTWEAR & SHOES (Sneakers, Formal Shoes, Casual Shoes, Sandals)
-  if (combined.match(/\b(shoe|shoes|sneaker|sneakers|footwear|runner|boot|boots|sandal|sandals|loafer|loafers|boldstep|red tape|campus|sparx|asian|bata|woodland)\b/)) {
+  // 3. FOOTWEAR & SHOES (Sneakers, Formal Shoes, Casual Shoes, Sandals, Flip Flops)
+  if (combined.match(/\b(shoe|shoes|sneaker|sneakers|footwear|runner|running shoes|boot|boots|sandal|sandals|loafer|loafers|flip-?flops?|slipper|slippers|sliders|clogs|crocs|boldstep|red tape|campus|sparx|asian|bata|woodland)\b/)) {
     return {
       comfort: {
         label: 'Comfort & Cushioning',
@@ -624,7 +625,7 @@ export function getAspectsForCategory(
       material: {
         label: 'Material Quality',
         aliases: ['material_quality', 'material_build'],
-        keywords: ['material', 'leather', 'mesh', 'canvas', 'synthetic', 'upper', 'fabric', 'cloth', 'breathable', 'crease', 'creasing', 'quality', 'premium material', 'cheap material', 'kapda', 'finishing', 'accha', 'achha', 'bahut accha', 'badiya', 'not bad at all', 'not bad'],
+        keywords: ['material', 'leather', 'mesh', 'canvas', 'synthetic', 'upper', 'fabric', 'cloth', 'breathable', 'crease', 'creasing', 'quality', 'premium material', 'cheap material', 'kapda', 'finishing', 'accha', 'achha', 'bahut accha', 'badiya', 'not bad at all', 'not bad', 'shoe is good', 'good only'],
       },
       stitching: {
         label: 'Stitching & Construction',
@@ -644,7 +645,7 @@ export function getAspectsForCategory(
       value_for_money: {
         label: 'Value for Money',
         aliases: ['pricing', 'overall_experience'],
-        keywords: ['good', 'nice', 'super', 'superb', 'awesome', 'great', 'excellent', 'worth', 'value', 'paisa vasool', 'love', 'loved', 'too good', 'very nice', 'best', 'satisfied', 'satisfying', 'happy', 'worth it', 'mast', 'badiya', 'badhiya', 'shandar', 'shaandar', 'ekdum', 'waste', 'bad', 'poor', 'regret', 'not good', 'bekar', 'bekaar', 'ganda', 'ghatiya', 'paisa vasool nahi', 'paisa vasool nhi', 'paisa barbad', 'paise barbad'],
+        keywords: ['worth', 'value', 'paisa vasool', 'worth it', 'worth the price', 'paisa vasool nahi', 'paisa vasool nhi', 'paisa barbad', 'paise barbad', 'waste of money', 'overpriced', 'बर्बादी', 'पूरी बर्बादी', 'मत खरीदना', 'पैसा वसूल', 'super', 'superb', 'awesome', 'great', 'excellent', 'love', 'loved', 'best', 'satisfied', 'satisfying', 'happy', 'mast', 'badiya', 'badhiya', 'shandar', 'shaandar', 'ekdum', 'waste', 'bad', 'poor', 'regret', 'not good', 'bekar', 'bekaar', 'ganda', 'ghatiya'],
       },
       authenticity: {
         label: 'Brand Authenticity',
@@ -665,25 +666,25 @@ export function getAspectsForCategory(
   }
 
   // 4. FASHION & APPAREL
-  if (combined.match(/\b(clothing|apparel|dress|shirt|tshirt|t-shirt|pant|jeans|jacket|coat|saree|kurta|kurti|fashion|hoodie|trouser)\b/)) {
+  if (combined.match(/\b(clothing|apparel|dress|shirt|tshirt|t-shirt|pant|pants|trouser|trousers|track\s*pant|tracksuit|jeans|jacket|down jacket|puffer|windcheater|fleece|sweatshirt|coat|saree|kurta|kurti|fashion|hoodie|activewear|sportswear)\b/)) {
     return {
       fabric: {
         label: 'Fabric & Material',
         aliases: ['material_build'],
-        keywords: ['fabric', 'material', 'cloth', 'cotton', 'polyester', 'silk', 'denim', 'linen', 'soft', 'texture', 'heavy', 'lightweight', 'breathable', 'kapda', 'leather', 'sole'],
+        keywords: ['fabric', 'material', 'cloth', 'cotton', 'polyester', 'silk', 'denim', 'linen', 'fleece', 'down', 'soft', 'texture', 'heavy', 'lightweight', 'breathable', 'waterproof', 'water repellent', 'warm', 'warmth', 'insulation', 'packable', 'kapda', 'leather', 'sole'],
       },
       fit: {
         label: 'Fit & Silhouette',
-        keywords: ['fit', 'fitting', 'slim', 'regular', 'relaxed', 'loose', 'shape', 'cut', 'oversized', 'tight', 'flattering'],
+        keywords: ['fit', 'fitting', 'slim', 'regular', 'relaxed', 'loose', 'shape', 'cut', 'oversized', 'tight', 'flattering', 'hood'],
       },
       comfort: {
         label: 'Comfort & Wearability',
         aliases: ['comfort_usability'],
-        keywords: ['comfort', 'comfortable', 'uncomfortable', 'soft', 'skin friendly', 'itchy', 'sweat', 'summer', 'daily wear', 'irritation', 'cushion'],
+        keywords: ['comfort', 'comfortable', 'uncomfortable', 'soft', 'skin friendly', 'itchy', 'sweat', 'summer', 'winter', 'cold', 'cozy', 'daily wear', 'irritation', 'cushion'],
       },
       stitching: {
         label: 'Stitching & Finishing',
-        keywords: ['stitching', 'stitch', 'seam', 'seams', 'thread', 'hem', 'buttons', 'zipper', 'loose thread', 'torn', 'stitching quality'],
+        keywords: ['stitching', 'stitch', 'seam', 'seams', 'thread', 'hem', 'buttons', 'zipper', 'zip', 'pocket', 'pockets', 'loose thread', 'torn', 'stitching quality'],
       },
       colour: {
         label: 'Colour & Vibrancy',
@@ -701,7 +702,7 @@ export function getAspectsForCategory(
       overall_experience: {
         label: 'Overall Experience & Value',
         aliases: ['value_for_money', 'quality'],
-        keywords: ['good', 'nice', 'super', 'superb', 'awesome', 'great', 'excellent', 'worth', 'value', 'paisa vasool', 'love', 'loved', 'too good', 'very nice', 'best', 'satisfied', 'satisfying', 'happy', 'worth it', 'mast', 'badiya', 'badhiya', 'shandar', 'shaandar', 'ekdum', 'accha', 'achha', 'waste', 'bad', 'poor', 'regret', 'not good', 'bekar', 'bekaar', 'ganda', 'ghatiya'],
+        keywords: ['worth', 'value', 'paisa vasool', 'worth it', 'बर्बादी', 'पूरी बर्बादी', 'मत खरीदना', 'पैसा वसूल', 'good', 'nice', 'super', 'superb', 'awesome', 'great', 'excellent', 'love', 'loved', 'too good', 'very nice', 'best', 'satisfied', 'satisfying', 'happy', 'mast', 'badiya', 'badhiya', 'shandar', 'shaandar', 'ekdum', 'accha', 'achha', 'waste', 'bad', 'poor', 'regret', 'not good', 'bekar', 'bekaar', 'ganda', 'ghatiya'],
       },
     };
   }
@@ -894,6 +895,95 @@ export class ReviewNlpEngine {
   }
 
   /**
+   * Detects exact, character-trigram Jaccard, and TF-IDF cosine near-duplicate review clusters.
+   */
+  private detectDuplicateClusters(cleanTexts: string[]): {
+    duplicateIndices: Set<number>;
+    clusterCount: number;
+  } {
+    const n = cleanTexts.length;
+    const duplicateIndices = new Set<number>();
+    if (n < 2) return { duplicateIndices, clusterCount: 0 };
+
+    // Build word-level TF-IDF vectors for reviews with >= 4 tokens
+    const tokenLists = cleanTexts.map((t) => t.split(/\s+/).filter((w) => w.length >= 2));
+    const df = new Map<string, number>();
+    tokenLists.forEach((toks) => {
+      for (const w of new Set(toks)) {
+        df.set(w, (df.get(w) || 0) + 1);
+      }
+    });
+    const tfidfVectors: Array<{ weights: Map<string, number>; norm: number } | null> = tokenLists.map((toks) => {
+      if (toks.length < 4) return null;
+      const tf = new Map<string, number>();
+      toks.forEach((w) => tf.set(w, (tf.get(w) || 0) + 1));
+      const weights = new Map<string, number>();
+      let normSq = 0;
+      tf.forEach((count, term) => {
+        const idf = Math.log((1 + n) / (1 + (df.get(term) || 1))) + 1;
+        const val = (count / toks.length) * idf;
+        weights.set(term, val);
+        normSq += val * val;
+      });
+      return normSq > 0 ? { weights, norm: Math.sqrt(normSq) } : null;
+    });
+
+    const trigrams: Array<Set<string> | null> = cleanTexts.map((t) => {
+      if (t.length < 20) return null;
+      const s = new Set<string>();
+      for (let k = 0; k < t.length - 2; k++) s.add(t.slice(k, k + 3));
+      return s;
+    });
+
+    const parent = Array.from({ length: n }, (_, i) => i);
+    const find = (x: number): number => (parent[x] === x ? x : (parent[x] = find(parent[x])));
+    const union = (a: number, b: number) => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        let isMatch = cleanTexts[i] === cleanTexts[j] && cleanTexts[i].length > 10;
+
+        if (!isMatch && trigrams[i] && trigrams[j]) {
+          const t1 = trigrams[i]!;
+          const t2 = trigrams[j]!;
+          let inter = 0;
+          t1.forEach((tg) => {
+            if (t2.has(tg)) inter++;
+          });
+          const unionSz = t1.size + t2.size - inter;
+          if (unionSz > 0 && inter / unionSz >= 0.78) isMatch = true;
+        }
+
+        if (!isMatch && tfidfVectors[i] && tfidfVectors[j]) {
+          const v1 = tfidfVectors[i]!;
+          const v2 = tfidfVectors[j]!;
+          let dot = 0;
+          v1.weights.forEach((w1, term) => {
+            const w2 = v2.weights.get(term);
+            if (w2 !== undefined) dot += w1 * w2;
+          });
+          const cosSim = dot / (v1.norm * v2.norm);
+          if (cosSim >= 0.84) isMatch = true;
+        }
+
+        if (isMatch) {
+          duplicateIndices.add(i);
+          duplicateIndices.add(j);
+          union(i, j);
+        }
+      }
+    }
+
+    const clusterRoots = new Set<number>();
+    duplicateIndices.forEach((idx) => clusterRoots.add(find(idx)));
+    return { duplicateIndices, clusterCount: clusterRoots.size };
+  }
+
+  /**
    * Main analysis pipeline for customer reviews.
    */
   public analyzeReviews(
@@ -1065,39 +1155,22 @@ export class ReviewNlpEngine {
       aspectMap[key] = { pos: 0, neg: 0, neutral: 0, totalScore: 0, praises: [], complaints: [] };
     }
 
-    const normalizedTexts: string[] = [];
-    const duplicates: Set<number> = new Set();
-
-    items.forEach((item, idx) => {
+    const combinedTexts = items.map((item) => {
       const rawBody = (item.review_text || '').trim();
       const rawTitle = (item.review_title || '').trim();
-      const text = rawTitle && !rawBody.toLowerCase().startsWith(rawTitle.toLowerCase())
+      return rawTitle && !rawBody.toLowerCase().startsWith(rawTitle.toLowerCase())
         ? `${rawTitle}. ${rawBody}`
         : rawBody;
-      const cleanNorm = text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+    });
+    const normalizedTexts = combinedTexts.map((t) =>
+      t.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
+    );
+    const { duplicateIndices: duplicates, clusterCount: duplicateClusterCount } =
+      this.detectDuplicateClusters(normalizedTexts);
 
-      // Check exact and near-duplicates
-      for (let j = 0; j < normalizedTexts.length; j++) {
-        if (normalizedTexts[j] === cleanNorm && cleanNorm.length > 10) {
-          duplicates.add(idx);
-          duplicates.add(j);
-        } else if (cleanNorm.length >= 20 && normalizedTexts[j].length >= 20) {
-          // Trigram Jaccard similarity for near-duplicates
-          const t1 = new Set<string>();
-          for (let k = 0; k < cleanNorm.length - 2; k++) t1.add(cleanNorm.slice(k, k + 3));
-          const t2 = new Set<string>();
-          for (let k = 0; k < normalizedTexts[j].length - 2; k++) t2.add(normalizedTexts[j].slice(k, k + 3));
-          let inter = 0;
-          t1.forEach(t => { if (t2.has(t)) inter++; });
-          const union = t1.size + t2.size - inter;
-          const sim = union > 0 ? inter / union : 0.0;
-          if (sim >= 0.78) {
-            duplicates.add(idx);
-            duplicates.add(j);
-          }
-        }
-      }
-      normalizedTexts.push(cleanNorm);
+    items.forEach((item, idx) => {
+      const text = combinedTexts[idx];
+      const cleanNorm = normalizedTexts[idx];
 
       // Check generic reviews (< 4 words with minimal content e.g. "Good", "Nice product")
       const words = cleanNorm.split(/\s+/).filter(Boolean);
@@ -1188,27 +1261,38 @@ export class ReviewNlpEngine {
     const neuPct = Math.max(0, 100 - posPct - negPct);
 
     let satisfactionIndex = Math.round(Math.max(10, Math.min(98, ((avgScore + 1.0) / 2.0) * 100)));
-    let ratingReviewDissonanceDetected = dissonantCount > 0;
+    // Single discordant review inside a larger batch should not escalate to a product-wide discordance flag
+    let ratingReviewDissonanceDetected =
+      total >= 5
+        ? (dissonantCount >= 2 && dissonantCount / total >= 0.25)
+        : (dissonantCount >= 2 || (dissonantCount / Math.max(1, total)) >= 0.50);
 
     const claimedStars = options?.claimedStarRating;
     const ratingsCount = options?.ratingsCount;
+    const hasHighVolumeStrongStars = typeof claimedStars === 'number' && claimedStars >= 4.2 && (ratingsCount ?? 0) >= 100;
 
-    // Check Aggregate Rating vs Text Review Discordance (Case B fix)
+    // Sample-size-aware aggregate rating vs written review comparison
     if (typeof claimedStars === 'number' && claimedStars > 0) {
-      // If marketplace claimed rating indicates dissatisfaction (<= 3.7/5) and text reviews sample is predominantly positive (>= 60%)
-      if (claimedStars <= 3.7 && posPct >= 60) {
+      if (claimedStars <= 3.7 && posPct >= 60 && (typeof ratingsCount !== 'number' || ratingsCount >= 10 || total < 10)) {
         ratingReviewDissonanceDetected = true;
         const starSat = Math.round(((claimedStars - 1) / 4.0) * 100);
         const dissatPct = Math.round((1 - (claimedStars - 1) / 4.0) * 100);
         observations.push(
-          `Rating-Review Discordance: Marketplace aggregate rating is ★ ${claimedStars.toFixed(1)} / 5.0${ratingsCount ? ` (${ratingsCount.toLocaleString()} ratings)` : ''}, indicating ~${dissatPct}% customer dissatisfaction. The small ${total}-review positive text sample represents sampling bias. Satisfaction index grounded in aggregate rating.`
+          `Rating-Review Discordance (Caution): Marketplace aggregate rating is ★ ${claimedStars.toFixed(1)} / 5.0${ratingsCount ? ` (${ratingsCount.toLocaleString()} ratings)` : ''}, indicating ~${dissatPct}% dissatisfaction while the ${total}-review text sample skews positive.`
         );
-        // Ground satisfaction_index in aggregate rating to prevent positive sampling bias
-        satisfactionIndex = Math.round(satisfactionIndex * 0.25 + starSat * 0.75);
+        // Weight aggregate stars strongly only when backed by meaningful ratings volume
+        satisfactionIndex = typeof ratingsCount === 'number' && ratingsCount < 20
+          ? Math.round(satisfactionIndex * 0.55 + starSat * 0.45)
+          : Math.round(satisfactionIndex * 0.30 + starSat * 0.70);
+      } else if (hasHighVolumeStrongStars && total < 15 && negPct >= 30 && negPct < 60 && counterfeitComplaints < 2) {
+        ratingReviewDissonanceDetected = true;
+        observations.push(
+          `Small-Sample Caution: Aggregate ★ ${claimedStars.toFixed(1)} / 5.0 (${ratingsCount!.toLocaleString()} ratings) is strong overall, while ${negPct}% of the small retrieved sample (${total} reviews) expresses frustration. Weighted proportionally rather than treated as widespread failure.`
+        );
       }
     }
 
-    // Aspect findings - using dynamic category-specific aspects
+    // Aspect findings - sample-size and aggregate-rating aware defect risk classification
     const aspects: AspectFinding[] = Object.entries(categoryAspects).map(([key, def]) => {
       const data = aspectMap[key] || { pos: 0, neg: 0, neutral: 0, totalScore: 0, praises: [], complaints: [] };
       const mentions = data.pos + data.neg + data.neutral;
@@ -1248,9 +1332,12 @@ export class ReviewNlpEngine {
         label = 'NEUTRAL';
       }
 
-      const isRecurringHighRisk =
-        (data.neg >= 2 && (data.neg / Math.max(1, total) >= 0.15 || (mentions >= 3 && aspectScore < -0.35))) ||
-        (total < 5 && data.neg >= 2 && aspectScore < -0.35);
+      // Prevent 1-2 negative aspect comments inside a small sample on a strongly-rated high-volume product
+      // from prematurely triggering a critical HIGH defect collapse unless pervasive or counterfeit-backed.
+      const isRecurringHighRisk = hasHighVolumeStrongStars && total < 15 && counterfeitComplaints < 2
+        ? (data.neg >= 3 && data.neg / Math.max(1, total) >= 0.40 && aspectScore < -0.35)
+        : (data.neg >= 2 && (data.neg / Math.max(1, total) >= 0.20 || (mentions >= 3 && aspectScore < -0.35))) ||
+          (total < 5 && data.neg >= 2 && aspectScore < -0.35);
       const defectRisk = isRecurringHighRisk ? 'HIGH' : (aspectScore < 0 ? 'MODERATE' : 'LOW');
       const conf = Math.round(Math.min(0.95, 0.55 + (mentions * 0.12)) * 100) / 100;
       const primarySpan = data.complaints[0] || data.praises[0] || null;
@@ -1402,9 +1489,10 @@ export class ReviewNlpEngine {
       aspects,
       four_way_classification: fourWayClassification,
       duplicate_review_indicators: {
-        duplicate_clusters_found: duplicates.size > 0 ? Math.floor(duplicates.size / 2) : 0,
+        duplicate_clusters_found: duplicateClusterCount,
         duplicate_reviews_count: duplicates.size,
         is_suspicious_clustering: duplicates.size >= 3,
+        similarity_methods_applied: ['EXACT_NORMALIZED', 'CHAR_TRIGRAM_JACCARD', 'WORD_TFIDF_COSINE'],
       },
       suspicious_patterns: {
         rating_review_dissonance_detected: ratingReviewDissonanceDetected,

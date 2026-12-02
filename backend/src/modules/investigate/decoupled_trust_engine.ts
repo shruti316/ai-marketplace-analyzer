@@ -81,6 +81,10 @@ export interface FiveDimensionInput {
   mrp?: number | null;
   effectiveOfferPrice?: number | null;
   referenceMarketPrice?: number | null;
+  mrpReferenceMedian?: number | null;
+  sellingReferenceMedian?: number | null;
+  mrpCorridorStatus?: 'ESTABLISHED' | 'INSUFFICIENT_COMPARABLE_EVIDENCE';
+  sellingCorridorStatus?: 'ESTABLISHED' | 'INSUFFICIENT_COMPARABLE_EVIDENCE';
   priceVerificationStatus?: PriceVerificationStatus;
   validatedPrice?: ValidatedPriceItem | null;
   sellerName?: string | null;
@@ -158,6 +162,12 @@ export class DecoupledTrustEngine {
     let qualityScore = 70; // baseline
     let confidence = 0.50;
 
+    const hasHighVolumeStrongStars = Boolean(
+      hasStars && claimedStarRating! >= 4.2 && (ratingsCount ?? 0) >= 100
+    );
+    const analyzedCount = nlpReport?.reviews_analyzed_count || 0;
+    const counterfeitCount = nlpReport?.suspicious_patterns?.counterfeit_complaints_count ?? 0;
+
     if (hasNlp && nlpReport) {
       const sat = nlpReport.satisfaction_index ?? 50;
       const negPct = nlpReport.sentiment_distribution.negative_percentage;
@@ -170,25 +180,42 @@ export class DecoupledTrustEngine {
       if (posPct >= 70) {
         positiveSignals.push(`Strong customer sentiment: ${posPct}% positive feedback across analyzed reviews`);
       }
-      if (negPct >= 30) {
+      if (negPct >= 30 && !(hasHighVolumeStrongStars && analyzedCount < 15 && negPct < 50 && counterfeitCount < 2)) {
         riskFactors.push(`Elevated dissatisfaction: ${negPct}% of reviews express critical sentiment`);
+      } else if (negPct >= 30) {
+        riskFactors.push(`Small-sample review caution: ${negPct}% dissatisfaction in ${analyzedCount} retrieved reviews (aggregate ★ ${claimedStarRating?.toFixed(1)} across ${(ratingsCount || 0).toLocaleString()} ratings)`);
       }
 
-      // Check aspect defect risks (require recurring complaints rather than a single isolated comment)
-      const totalReviewed = Math.max(1, nlpReport.reviews_analyzed_count || 1);
+      // Check aspect defect risks with sample-size and aggregate-rating weighting
+      const totalReviewed = Math.max(1, analyzedCount || 1);
+      const isIsolatedSmallSampleCaution = Boolean(
+        hasHighVolumeStrongStars && analyzedCount < 15 && negPct < 50 && counterfeitCount < 2
+      );
+
       nlpReport.aspects.forEach((aspect) => {
         if (aspect.status === 'EVALUATED') {
           if (aspect.sentiment_label === 'POSITIVE' && aspect.mention_count >= 2) {
             positiveSignals.push(`Positive feedback on ${aspect.display_name} (${aspect.satisfaction_pct}% satisfaction)`);
           } else if (aspect.defect_risk_level === 'HIGH' && aspect.negative_mentions >= 2) {
-            riskFactors.push(`High defect complaints reported in ${aspect.display_name}`);
-            qualityScore = Math.min(qualityScore, 38);
-          } else if (aspect.defect_risk_level === 'HIGH' || (aspect.defect_risk_level === 'MODERATE' && aspect.negative_mentions / totalReviewed >= 0.08)) {
+            if (isIsolatedSmallSampleCaution) {
+              riskFactors.push(`Small-sample negative mentions in ${aspect.display_name} (${aspect.negative_mentions}/${totalReviewed} reviews)`);
+              qualityScore -= 5;
+            } else {
+              riskFactors.push(`High defect complaints reported in ${aspect.display_name}`);
+              qualityScore = Math.min(qualityScore, 38);
+            }
+          } else if (aspect.defect_risk_level === 'HIGH' || (aspect.defect_risk_level === 'MODERATE' && aspect.negative_mentions / totalReviewed >= 0.12)) {
             riskFactors.push(`Concerns reported regarding ${aspect.display_name}`);
-            qualityScore -= 4;
+            qualityScore -= 3;
           }
         }
       });
+
+      // Treat rating-review discordance as low-weight caution unless corroborated by duplicates or counterfeits
+      if (nlpReport.suspicious_patterns?.rating_review_dissonance_detected && counterfeitCount < 2 && (nlpReport.duplicate_review_indicators?.duplicate_clusters_found ?? 0) === 0) {
+        riskFactors.push('Minor caution: Divergence observed between headline rating and small extracted review text sample');
+        qualityScore -= 4;
+      }
     }
 
     if (hasStars) {
@@ -204,12 +231,16 @@ export class DecoupledTrustEngine {
         riskFactors.push(`Low retailer aggregate rating: ★ ${stars.toFixed(1)} / 5.0${ratingsCount ? ` (${ratingsCount.toLocaleString()} ratings)` : ''} indicates ~${dissatEst}% customer dissatisfaction`);
       }
 
-      // Blend star score with NLP sentiment if both present
+      // Blend star score with NLP sentiment proportional to evidence mass
       const starEquivScore = Math.round(((stars - 1) / 4.0) * 100);
-      if (hasNlp) {
-        if (stars <= 3.7) {
-          // Case B Grounding: Don't let a small text sample whitewash poor star ratings
-          qualityScore = Math.round(starEquivScore * 0.75 + qualityScore * 0.25);
+      if (hasNlp && nlpReport) {
+        const negPct = nlpReport.sentiment_distribution.negative_percentage;
+        if (stars <= 3.7 && (ratingsCount === undefined || ratingsCount === null || ratingsCount >= 10)) {
+          // Grounding: don't let tiny positive text sample override poor verified ratings
+          qualityScore = Math.round(starEquivScore * 0.72 + qualityScore * 0.28);
+        } else if (hasHighVolumeStrongStars && analyzedCount < 15 && negPct < 55 && counterfeitCount < 2) {
+          // Grounding: small mixed/negative text sample shouldn't crush thousands of 4.2+ ratings
+          qualityScore = Math.round(starEquivScore * 0.65 + qualityScore * 0.35);
         } else {
           qualityScore = Math.round(qualityScore * 0.65 + starEquivScore * 0.35);
         }
@@ -422,45 +453,90 @@ export class DecoupledTrustEngine {
       score = Math.min(score, 70);
     }
 
-    // Price Corridor & Discount Anomaly Analysis
+    // Corroboration context: promotional discounts alone are not counterfeit proof
+    const effectiveSellingRef = input.sellingReferenceMedian ?? referenceMarketPrice ?? null;
+    const effectiveMrpRef = input.mrpReferenceMedian ?? null;
+    const hasPeerSellingRef = Boolean(effectiveSellingRef && effectiveSellingRef > 0);
+    const hasPeerMrpRef = Boolean(effectiveMrpRef && effectiveMrpRef > 0);
+
+    const isPeerUndercut = Boolean(hasPeerSellingRef && observedPrice && (observedPrice - effectiveSellingRef!) / effectiveSellingRef! < -0.50);
+    const isMrpInflatedVsPeers = Boolean(hasPeerMrpRef && mrp && mrp > effectiveMrpRef! * 1.35);
+    const counterfeitComplaints = nlpReport?.suspicious_patterns?.counterfeit_complaints_count ?? 0;
+    const hasCounterfeitComplaints = Boolean(
+      nlpReport?.four_way_classification?.authenticity_concerns?.detected &&
+      counterfeitComplaints >= 2
+    );
+    const hasReplicaTitle = Boolean(
+      productTitle && /(?:first\s+copy|replica|duplicate\s+product)/i.test(productTitle)
+    );
+    const hasCorroboratedFraudSignals = Boolean(
+      input.isLookalike ||
+      isPeerUndercut ||
+      isMrpInflatedVsPeers ||
+      hasCounterfeitComplaints ||
+      hasReplicaTitle
+    );
+
+    // Price Corridor & Discount Calibration
     if (observedPrice && mrp && mrp > 0) {
       const discount = Math.round(((mrp - observedPrice) / mrp) * 100);
       const bLower = (brand || '').toLowerCase();
-      const isPromotionalBrand = ['red tape', 'campus', 'sparx', 'asian', 'bata', 'woodland', 'kotty', 'souled store', 'flying machine', 'peter england', 'roadster', 'highlander', 'hrx', 'tokyo talkies', 'sonata'].some(b => bLower.includes(b));
       const isStrictPricingBrand = ['apple', 'rolex', 'dyson', 'bose', 'sony', 'playstation', 'louis vuitton', 'gucci', 'prada', 'chanel', 'omega'].some(b => bLower.includes(b));
 
       if (isStrictPricingBrand && discount >= 50) {
-        riskFactors.push(`Severe pricing anomaly: ${discount}% discount on brand tier (${brand}) with strict minimum advertised pricing (extreme counterfeit/scam risk)`);
-        score -= 50;
-      } else if (isPromotionalBrand && discount >= 60) {
-        positiveSignals.push(`Observed price (₹${observedPrice.toLocaleString()}) reflects standard promotional discount (${discount}% off anchor MRP) characteristic of ${brand} campaigns`);
-        score -= Math.min(10, Math.round((discount - 60) * 0.35));
-      } else if (discount >= 80) {
-        riskFactors.push(`Extreme discount observed: ${discount}% off claimed MRP ₹${mrp.toLocaleString()}. Cross-verify seller and customer satisfaction`);
-        score -= 22;
-      } else if (discount >= 65) {
-        riskFactors.push(`Elevated promotional discount: ${discount}% off claimed MRP`);
-        score -= 12;
-      } else if (discount >= 0 && discount <= 50) {
+        riskFactors.push(`Severe pricing anomaly: ${discount}% discount on strict-MAP brand (${brand})`);
+        score -= 45;
+      } else if (discount > 80) {
+        if (hasCorroboratedFraudSignals) {
+          riskFactors.push(`Severe corroborated discount anomaly: ${discount}% off declared MRP ₹${mrp.toLocaleString()} backed by peer/authenticity risk signals`);
+          score -= 26;
+        } else {
+          riskFactors.push(`Uncorroborated steep promotional discount (${discount}% off MRP ₹${mrp.toLocaleString()}). Discount size alone does not prove counterfeit; verify seller and peer prices.`);
+          score -= 8;
+        }
+      } else if (discount > 55) {
+        if (hasCorroboratedFraudSignals) {
+          riskFactors.push(`Elevated discount (${discount}% off MRP) combined with corroborating peer/authenticity anomalies`);
+          score -= 14;
+        } else {
+          positiveSignals.push(`Observed discount (${discount}% off claimed MRP ₹${mrp.toLocaleString()}) reflects ordinary promotional retail pricing; not treated as counterfeit proof.`);
+          // At most minimal neutral caution above 70%, keeping Listing Authenticity >= 74
+          score -= discount >= 72 ? 3 : 0;
+        }
+      } else if (discount >= 0) {
         positiveSignals.push(`Normal commercial pricing corridor: ${discount}% discount against declared MRP`);
       }
     }
 
-    // Reference Market Price Comparison (from actual cross-marketplace offers)
-    if (observedPrice && referenceMarketPrice && referenceMarketPrice > 0) {
-      const delta = (observedPrice - referenceMarketPrice) / referenceMarketPrice;
+    // Separate MRP Reference Corridor Validation
+    if (hasPeerMrpRef && mrp) {
+      if (isMrpInflatedVsPeers) {
+        const inflationPct = Math.round(((mrp - effectiveMrpRef!) / effectiveMrpRef!) * 100);
+        riskFactors.push(`MRP Inflation Flag: Declared MRP ₹${mrp.toLocaleString()} is ${inflationPct}% above verified exact-product peer MRP median (₹${effectiveMrpRef!.toLocaleString()})`);
+        score -= 16;
+      } else {
+        positiveSignals.push(`Declared MRP ₹${mrp.toLocaleString()} aligns with verified cross-marketplace exact-product MRP corridor (median ₹${effectiveMrpRef!.toLocaleString()})`);
+        score += 4;
+      }
+    } else {
+      missingData.push('Cross-marketplace exact-product MRP corridor: INSUFFICIENT_COMPARABLE_EVIDENCE');
+    }
+
+    // Separate Selling-Price Reference Corridor Comparison
+    if (observedPrice && hasPeerSellingRef) {
+      const delta = (observedPrice - effectiveSellingRef!) / effectiveSellingRef!;
       if (delta < -0.50) {
-        riskFactors.push(`Significant price variance: Observed price ₹${observedPrice.toLocaleString()} is ${Math.abs(Math.round(delta * 100))}% lower than verified peer offers (₹${referenceMarketPrice.toLocaleString()})`);
-        score -= 20;
+        riskFactors.push(`Significant price variance: Observed price ₹${observedPrice.toLocaleString()} is ${Math.abs(Math.round(delta * 100))}% lower than verified peer selling-price median (₹${effectiveSellingRef!.toLocaleString()})`);
+        score -= 22;
       } else if (Math.abs(delta) <= 0.25) {
-        positiveSignals.push(`Observed price is consistent with cross-marketplace peer offers (±${Math.abs(Math.round(delta * 100))}%)`);
+        positiveSignals.push(`Observed price aligns with verified cross-marketplace peer selling-price corridor (±${Math.abs(Math.round(delta * 100))}%)`);
         score += 8;
       }
     } else {
-      missingData.push('Multi-platform historical reference market pricing insufficient');
+      missingData.push('Cross-marketplace exact-product selling-price corridor: INSUFFICIENT_COMPARABLE_EVIDENCE');
     }
 
-    // NLP Authenticity & Counterfeit Warnings (scaled by complaint prevalence to prevent singleton distortion)
+    // NLP Authenticity & Counterfeit Warnings (scaled by complaint prevalence)
     if (nlpReport) {
       const analyzedTotal = nlpReport.reviews_analyzed_count || 0;
       const counterfeitCount = nlpReport.suspicious_patterns?.counterfeit_complaints_count ?? 0;
@@ -469,9 +545,9 @@ export class DecoupledTrustEngine {
         const isIsolatedLargeSample = analyzedTotal >= 10 && counterfeitCount <= 1;
         score -= isIsolatedLargeSample ? 8 : 30;
       }
-      if (nlpReport.four_way_classification?.manipulated_reviews?.detected) {
+      if (nlpReport.four_way_classification?.manipulated_reviews?.detected && (nlpReport.duplicate_review_indicators?.duplicate_clusters_found ?? 0) > 0) {
         riskFactors.push(nlpReport.four_way_classification.manipulated_reviews.summary);
-        score -= 18;
+        score -= 16;
       }
     }
 
@@ -740,22 +816,22 @@ export class DecoupledTrustEngine {
         pricingDesc = 'Price manually entered by user. Automated marketplace verification was blocked or unavailable.';
       } else {
         const s = listing_authenticity.score;
-        if (s >= 80) {
+        if (s >= 78) {
           pricingDelta = +14;
           pricingLabel = 'Normal Retail Corridor';
-          pricingDesc = 'Observed price aligns within genuine category retail corridor.';
+          pricingDesc = 'Observed price aligns within genuine retail and promotional pricing norms.';
         } else if (s >= 65) {
           pricingDelta = +6;
-          pricingLabel = 'Acceptable Corridor';
-          pricingDesc = 'Minor discount variance within promotional boundaries.';
+          pricingLabel = 'Promotional Corridor';
+          pricingDesc = 'Promotional discount observed without contradicting peer corridor or counterfeit corroboration.';
         } else if (s >= 45) {
-          pricingDelta = -10;
-          pricingLabel = 'Steep Discount Risk';
-          pricingDesc = 'Steep discount observed outside standard retail corridor.';
+          pricingDelta = -8;
+          pricingLabel = 'Uncorroborated Steep Discount';
+          pricingDesc = 'Deep promotional discount observed; treat with verification caution rather than standalone counterfeit proof.';
         } else {
           pricingDelta = -22;
-          pricingLabel = 'Steep Anomaly Risk';
-          pricingDesc = 'Severe price anomaly detected (>65% below genuine market corridor).';
+          pricingLabel = 'Corroborated Price Anomaly';
+          pricingDesc = 'Severe pricing divergence corroborated against peer corridors or authenticity risk signals.';
         }
       }
     }

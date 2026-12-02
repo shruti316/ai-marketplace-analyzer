@@ -251,4 +251,18 @@ describe('Phase 2B Computer Vision UI Separation & Reference Image Handling', ()
     expect(screen.getByText(/Manufacturer Reference Image Unavailable/i)).toBeInTheDocument();
     expect(screen.queryByAltText('Reference Catalog Asset')).not.toBeInTheDocument();
   });
+
+  it('recognizes DIRECT_BRAND_FLAGSHIP sellers, suppresses fake ₹699 chart when price is null, and reflects Soft Focus blur', () => {
+    const base = buildBaseReport({ is_sharp: false, laplacian_blur_score: 42.5 });
+    base.section_1_overview.observed_price_inr = null;
+    base.section_1_overview.claimed_mrp_inr = null;
+    base.section_1_overview.discount_percentage = null;
+    base.section_3_seller_trust.seller_tier = 'DIRECT_BRAND_FLAGSHIP';
+    renderReport(base);
+
+    fireEvent.click(screen.getByText(/Inspect All Signal Cards/i));
+    expect(screen.getByText(/Official Brand Flagship \(\+12 Trust Delta\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Price Corridor Chart unavailable/i)).toBeInTheDocument();
+    expect(screen.getByText(/42\.5 \(Soft Focus\)/i)).toBeInTheDocument();
+  });
 });

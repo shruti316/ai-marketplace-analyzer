@@ -3,11 +3,96 @@ import { AppError } from '../../middleware/errorHandler';
 import {
   adapterRegistry,
   ExtractedProductData,
+  FieldProvenance,
   PriceEvidenceItem,
   PriceVerificationStatus,
   PriceType,
   ValidatedPriceItem,
 } from './marketplace_adapters';
+
+export function decodeHtmlEntities(input: string): string {
+  if (!input) return '';
+  return input
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&#x27;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&rsquo;|&lsquo;/gi, "'")
+    .replace(/&rdquo;|&ldquo;/gi, '"')
+    .replace(/&ndash;|&mdash;/gi, '-')
+    .replace(/&#(\d+);/g, (_, num) => {
+      const code = parseInt(num, 10);
+      return Number.isFinite(code) && code > 0 ? String.fromCharCode(code) : '';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 ? String.fromCharCode(code) : '';
+    });
+}
+
+/**
+ * Safely extracts a balanced `{ ... }` JSON/object payload starting after `anchorRe`,
+ * tracking string literals and escape sequences so nested `};` inside strings or sub-objects
+ * never truncates the state payload (critical for Flipkart __INITIAL_STATE__ and Croma __INITIAL_DATA__).
+ */
+export function extractBalancedJsonObject(html: string, anchorRe: RegExp): any | null {
+  const match = anchorRe.exec(html);
+  if (!match) return null;
+
+  let i = match.index + match[0].length;
+  while (i < html.length && html[i] !== '{') {
+    if (html[i] === '<') return null; // Hit HTML tag before object start
+    i++;
+  }
+  if (i >= html.length || html[i] !== '{') return null;
+
+  const start = i;
+  let depth = 0;
+  let inString = false;
+  let stringQuote = '';
+  let escaped = false;
+
+  for (; i < html.length; i++) {
+    const ch = html[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === stringQuote) {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      inString = true;
+      stringQuote = ch;
+    } else if (ch === '{') {
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 0) {
+        const rawSlice = html.slice(start, i + 1);
+        try {
+          return JSON.parse(rawSlice);
+        } catch {
+          // Handle Croma / JS-serialized `: undefined` properties safely
+          const sanitized = rawSlice
+            .replace(/(":\s*|:\s*|,\s*|\[\s*)undefined(?=\s*[,}\]])/g, '$1null')
+            .replace(/[\u0000-\u001F]+/g, (c) => (c === '\t' || c === '\r' || c === '\n' ? ' ' : ''));
+          try {
+            return JSON.parse(sanitized);
+          } catch {
+            return null;
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
 
 export function isJunkBotBlockTitle(t?: string | null): boolean {
   if (!t) return true;
@@ -234,105 +319,209 @@ export class UrlRetrieverService {
   }
 
   /**
+   * Follows up to 5 HTTP redirects safely with SSRF validation on every hop
+   * (supports amzn.in, amzn.to, fkrt.it, dl.flipkart.com, myntr.in, bit.ly, and canonical redirects).
+   */
+  private async safeFetchPageHtml(initialUrl: URL): Promise<{
+    ok: boolean;
+    status: number;
+    finalUrl: URL;
+    text: string;
+    wasBlocked: boolean;
+    blockReason: string;
+  } | null> {
+    let currentUrl = initialUrl;
+    const headers: Record<string, string> = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+      'Accept-Language': 'en-IN,en-US;q=0.9,en;q=0.8',
+      'Upgrade-Insecure-Requests': '1',
+    };
+
+    for (let hop = 0; hop <= 5; hop++) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 7500);
+      let response: Response | null = null;
+      try {
+        response = await fetch(currentUrl.toString(), {
+          method: 'GET',
+          headers,
+          redirect: 'manual',
+          signal: controller.signal,
+        });
+      } catch {
+        clearTimeout(timeout);
+        return null;
+      }
+      clearTimeout(timeout);
+
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        if (!location || hop === 5) {
+          break;
+        }
+        try {
+          const resolvedNext = new URL(location, currentUrl).toString();
+          currentUrl = this.validateAndNormalizeUrl(resolvedNext);
+          continue;
+        } catch (err: any) {
+          if (err instanceof AppError) throw err;
+          return null;
+        }
+      }
+
+      if (!response.ok) {
+        const isChallengeStatus = response.status === 403 || response.status === 503 || response.status === 429;
+        return {
+          ok: false,
+          status: response.status,
+          finalUrl: currentUrl,
+          text: '',
+          wasBlocked: isChallengeStatus,
+          blockReason: isChallengeStatus ? `HTTP ${response.status} Anti-Bot Gate` : `HTTP ${response.status}`,
+        };
+      }
+
+      const text = await response.text();
+      const blockCheck = this.detectWafOrChallenge(text, currentUrl);
+      return {
+        ok: true,
+        status: response.status,
+        finalUrl: currentUrl,
+        text,
+        wasBlocked: blockCheck.blocked,
+        blockReason: blockCheck.reason,
+      };
+    }
+
+    return null;
+  }
+
+  /**
+   * Accurate WAF / CAPTCHA / Interstitial detector.
+   * Never marks valid large SSR bundles (e.g. Myntra 450KB HTML with window.__myx / JSON-LD)
+   * as blocked merely because a bundled JS script contains substrings like "captcha".
+   */
+  public detectWafOrChallenge(text: string, url: URL): { blocked: boolean; reason: string } {
+    if (!text || text.trim().length < 200) {
+      return { blocked: true, reason: 'Empty or truncated server response' };
+    }
+
+    const hostLower = url.hostname.toLowerCase();
+    const titleMatch = text.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const pageTitle = decodeHtmlEntities(titleMatch?.[1] || '').trim().toLowerCase();
+
+    const hasStructuredPayload =
+      text.includes('application/ld+json') ||
+      text.includes('window.__myx') ||
+      text.includes('window.__INITIAL_STATE__') ||
+      text.includes('window.__INITIAL_DATA__') ||
+      text.includes('window.__PRELOADED_STATE__') ||
+      text.includes('__NEXT_DATA__') ||
+      text.includes('id="productTitle"') ||
+      text.includes("id='productTitle'");
+
+    const isChallengeTitle =
+      /^(?:robot check|attention required!?\s*\|\s*cloudflare|access denied|just a moment|security check|are you human|pardon our interruption)/i.test(pageTitle) ||
+      pageTitle.includes('amazon.in captcha');
+
+    if (isChallengeTitle) {
+      return { blocked: true, reason: `Anti-bot challenge title detected ("${pageTitle.slice(0, 60)}")` };
+    }
+
+    if (hostLower.includes('amazon.') && text.length < 25000 && !text.includes('id="productTitle"') && !text.includes("id='productTitle'") && !text.includes('dp-container')) {
+      return { blocked: true, reason: 'Amazon Anti-Bot JS Challenge Interstitial' };
+    }
+
+    if (hostLower.includes('flipkart.') && text.length < 15000 && !text.includes('__INITIAL_STATE__') && !text.includes('application/ld+json') && !text.includes('Nx9bqj')) {
+      return { blocked: true, reason: 'Flipkart Access Challenge Interstitial' };
+    }
+
+    if (!hasStructuredPayload && text.length < 40000) {
+      const visibleText = text
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      if (/(?:Attention Required!\s*\|\s*Cloudflare|Robot Check|Are you a robot|Verify you are human|Access Denied|You don't have permission to access|Sign in to continue|enable JavaScript and cookies to continue)/i.test(visibleText)) {
+        return { blocked: true, reason: 'Cloudflare / WAF / CAPTCHA Challenge' };
+      }
+    }
+
+    return { blocked: false, reason: '' };
+  }
+
+  /**
    * Layered product metadata and price extraction pipeline:
+   * Layer 0: Safe Redirect & Shortlink Resolution (amzn.in, fkrt.it, myntr.in)
    * Layer 1: JSON-LD Structured Data (<script type="application/ld+json">)
-   * Layer 2: Embedded Next.js / Nuxt / Hydration State (__NEXT_DATA__)
-   * Layer 3: Open Graph and Product Meta Tags (og:price:amount, product:price:amount)
-   * Layer 4: Semantic DOM Microdata (itemprop="price", retailer-specific price classes)
-   * Layer 5: Marketplace-Specific Slug and URL Parameter Parsers
+   * Layer 2: Embedded Application State (__NEXT_DATA__, __myx, __INITIAL_STATE__, __INITIAL_DATA__, __PRELOADED_STATE__)
+   * Layer 3: Open Graph and Product Meta Tags
+   * Layer 4: Scoped Semantic DOM & Retailer Containers (never scans unrelated page filters)
+   * Layer 5: DOM Customer Reviews & Marketplace Public Review APIs
    */
   async retrieveAndExtract(rawUrl: string): Promise<ExtractedProductData> {
-    const url = this.validateAndNormalizeUrl(rawUrl);
-    const adapter = adapterRegistry.getAdapter(url);
+    const initialUrl = this.validateAndNormalizeUrl(rawUrl);
+    let activeUrl = initialUrl;
+    let adapter = adapterRegistry.getAdapter(initialUrl);
 
     // Initial deterministic baseline extraction from adapter slug
-    const slugData = adapter.extractFromSlug(url);
-    const urlPriceData = this.extractPriceFromUrl(url);
+    let slugData = adapter.extractFromSlug(initialUrl);
+    const urlPriceData = this.extractPriceFromUrl(initialUrl);
     let wasBlocked = false;
     let blockReason = '';
 
     try {
-      // Safe, non-invasive fetch with 7-second timeout
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 7000);
+      const fetchOutcome = await this.safeFetchPageHtml(initialUrl);
 
-      const response = await fetch(url.toString(), {
-        method: 'GET',
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-          'Accept-Language': 'en-IN,en-US;q=0.9,en;q=0.8',
-          'Sec-Ch-Ua': '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
-          'Sec-Ch-Ua-Mobile': '?0',
-          'Sec-Ch-Ua-Platform': '"Windows"',
-        },
-        signal: controller.signal,
-      }).catch(() => null);
+      if (fetchOutcome) {
+        if (fetchOutcome.finalUrl.toString() !== initialUrl.toString()) {
+          activeUrl = fetchOutcome.finalUrl;
+          adapter = adapterRegistry.getAdapter(activeUrl);
+          slugData = adapter.extractFromSlug(activeUrl);
+        }
 
-      clearTimeout(timeout);
+        if (fetchOutcome.wasBlocked) {
+          wasBlocked = true;
+          blockReason = fetchOutcome.blockReason;
+        } else if (fetchOutcome.ok && fetchOutcome.text) {
+          const htmlChunk = fetchOutcome.text;
+          const isSoftNotFound = /<title[^>]*>\s*(?:404\b|page not found\b|product not found\b)/i.test(htmlChunk);
+          const finalUrl = activeUrl.toString();
+          const canonicalMatch = htmlChunk.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i);
+          const rawCanonical = canonicalMatch?.[1] || finalUrl;
+          const canonicalUrl = rawCanonical.startsWith('http') ? rawCanonical : new URL(rawCanonical, activeUrl).toString();
 
-      if (response) {
-        const finalUrl = response.url || url.toString();
-        if (!response.ok) {
-          if (response.status === 403 || response.status === 503 || response.status === 429) {
-            wasBlocked = true;
-            blockReason = `HTTP ${response.status} Anti-Bot Gate`;
-          }
-        } else {
-          const text = await response.text();
-          const hostLower = url.hostname.toLowerCase();
-          const isAmazonBotInterstitial =
-            hostLower.includes('amazon.') &&
-            text.length < 25000 &&
-            !text.includes('id="productTitle"') &&
-            !text.includes("id='productTitle'") &&
-            !text.includes('dp-container');
-          const isFlipkartShellBlock =
-            hostLower.includes('flipkart.') &&
-            text.length < 15000 &&
-            !text.includes('__INITIAL_STATE__') &&
-            !text.includes('Nx9bqj');
+          // Layer 1: JSON-LD Structured Data
+          const jsonLdData = this.parseJsonLd(htmlChunk);
 
-          if (
-            text.includes('Attention Required! | Cloudflare') ||
-            text.includes('Robot Check') ||
-            text.includes('security check') ||
-            text.includes('captcha') ||
-            text.includes('Sign in to continue') ||
-            isAmazonBotInterstitial ||
-            isFlipkartShellBlock ||
-            text.trim().length < 200
-          ) {
-            wasBlocked = true;
-            blockReason = isAmazonBotInterstitial
-              ? 'Amazon Anti-Bot JS Challenge Interstitial'
-              : isFlipkartShellBlock
-              ? 'Flipkart Access Challenge Interstitial'
-              : 'Cloudflare / CAPTCHA Bot Challenge / Empty Response';
-          } else {
-            const htmlChunk = text;
-            const canonicalMatch = htmlChunk.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i);
-            const canonicalUrl = canonicalMatch?.[1] || finalUrl;
+          // Layer 2: Embedded Page State (__NEXT_DATA__, __myx, __INITIAL_STATE__, __INITIAL_DATA__, __PRELOADED_STATE__)
+          const embeddedStateData = this.parseEmbeddedState(htmlChunk, activeUrl.hostname);
 
-            // Layer 1: JSON-LD Structured Data
-            const jsonLdData = this.parseJsonLd(htmlChunk);
+          // Layer 3: Open Graph and Meta Tags
+          const metaTags = this.parseMetaTags(htmlChunk);
+          const metaData = adapter.extractFromMetadata(activeUrl, metaTags);
 
-        // Layer 2: Embedded Page State (__NEXT_DATA__, Nuxt, inline hydration blobs)
-        const embeddedStateData = this.parseEmbeddedState(htmlChunk);
+          // Layer 4: Scoped DOM Prices & Availability & Marketplace Product Details (Breadcrumbs, Seller, Specs, Written Count)
+          const domPriceData = this.parseDomPrices(htmlChunk, activeUrl.hostname);
+          const domDetails = this.parseDomProductDetails(htmlChunk, activeUrl.hostname);
 
-        // Layer 3: Open Graph and Meta Tags
-        const metaTags = this.parseMetaTags(htmlChunk);
-        const metaData = adapter.extractFromMetadata(url, metaTags);
-
-        // Layer 4: DOM-based Semantic and Retailer Prices
-        const domPriceData = this.parseDomPrices(htmlChunk);
-
-        // Layer 5: DOM-based Customer Review Extraction
-        const domReviews = this.parseDomReviews(htmlChunk, adapter.platformName);
+          // Layer 5: DOM-based Customer Review Extraction
+          const domReviews = this.parseDomReviews(htmlChunk, adapter.platformName);
 
         // ===============================================================
         // LAYERED WATERFALL & PRICE CONFLICT RESOLUTION
         // ===============================================================
+        const resolvedAvailability = isSoftNotFound
+          ? 'OUT_OF_STOCK'
+          : (domPriceData.unavailable ? 'OUT_OF_STOCK' : undefined) ||
+            embeddedStateData.availability ||
+            domDetails.availability ||
+            jsonLdData.availability ||
+            'UNKNOWN';
+
         const candidates: Array<{ source: string; amount: number }> = [];
         if (jsonLdData.price !== undefined && jsonLdData.price > 0) {
           candidates.push({ source: 'JSON_LD', amount: jsonLdData.price });
@@ -366,14 +555,14 @@ export class UrlRetrieverService {
           }
         }
 
-        // Waterfall priority: JSON-LD -> Embedded State -> Meta Tags -> DOM Semantic -> URL Query -> Slug
+        // Waterfall priority: JSON-LD -> Embedded State -> Meta Tags -> Scoped DOM -> URL Query -> Slug
         if (jsonLdData.price !== undefined && jsonLdData.price > 0) {
           resolvedPrice = jsonLdData.price;
           resolvedMrp = jsonLdData.mrp || null;
           priceExtractionSource = 'JSON_LD';
           priceConfidence = 0.98;
           if (verificationStatus !== 'CONFLICTING_SOURCES') {
-            verificationStatus = candidates.length >= 2 ? 'VERIFIED' : 'VERIFIED';
+            verificationStatus = 'VERIFIED';
           }
         } else if (embeddedStateData.price !== undefined && embeddedStateData.price > 0) {
           resolvedPrice = embeddedStateData.price;
@@ -381,7 +570,7 @@ export class UrlRetrieverService {
           priceExtractionSource = 'EMBEDDED_STATE';
           priceConfidence = 0.97;
           if (verificationStatus !== 'CONFLICTING_SOURCES') {
-            verificationStatus = candidates.length >= 2 ? 'VERIFIED' : 'VERIFIED';
+            verificationStatus = 'VERIFIED';
           }
         } else if (metaData.observed_price !== undefined && metaData.observed_price !== null && metaData.observed_price > 0) {
           resolvedPrice = metaData.observed_price;
@@ -421,20 +610,22 @@ export class UrlRetrieverService {
           resolvedMrp = jsonLdData.mrp || embeddedStateData.mrp || domPriceData.mrp || metaData.mrp || urlPriceData.mrp || slugData.mrp || null;
         }
 
-        // Offer price resolution
         if (!resolvedOfferPrice && domPriceData.effective_offer_price) {
           resolvedOfferPrice = domPriceData.effective_offer_price;
         }
 
         // Title resolution: Structured data -> Embedded state -> Clean meta -> Slug
-        // CRITICAL: Strictly reject junk / bot-block / generic domain titles at every stage!
         let resolvedTitle = slugData.title;
+        let titleSource = 'SLUG_DERIVED';
         if (jsonLdData.title && jsonLdData.title.length > 3 && !isJunkBotBlockTitle(jsonLdData.title)) {
           resolvedTitle = jsonLdData.title;
+          titleSource = 'JSON_LD';
         } else if (embeddedStateData.title && embeddedStateData.title.length > 3 && !isJunkBotBlockTitle(embeddedStateData.title)) {
           resolvedTitle = embeddedStateData.title;
+          titleSource = 'EMBEDDED_STATE';
         } else if (metaData.title && metaData.title.length > 3 && !isJunkBotBlockTitle(metaData.title)) {
           resolvedTitle = metaData.title;
+          titleSource = 'OPEN_GRAPH_META';
         } else if (slugData.title && !isJunkBotBlockTitle(slugData.title)) {
           resolvedTitle = slugData.title;
         } else {
@@ -442,26 +633,36 @@ export class UrlRetrieverService {
         }
 
         // Brand resolution
-        let resolvedBrand = jsonLdData.brand || embeddedStateData.brand || metaTags['og:brand'] || metaTags['product:brand'] || slugData.brand;
-        const MARKETPLACE_NAMES = /^(?:amazon(?:\.in)?|flipkart|myntra|ajio|meesho|croma|nykaa|tatacliq)$/i;
+        let resolvedBrand = jsonLdData.brand || embeddedStateData.brand || domDetails.brand || metaTags['og:brand'] || metaTags['product:brand'] || slugData.brand;
+        const MARKETPLACE_NAMES = /^(?:amazon(?:\.in)?|flipkart|myntra|ajio|meesho|croma|nykaa|tatacliq|generic)$/i;
         if (!resolvedBrand || MARKETPLACE_NAMES.test(resolvedBrand.trim())) {
-          const titleBrandMatch = resolvedTitle.match(/^(boAt|Noise|Apple|Samsung|OnePlus|Titan|Sonata|Fastrack|Realme|Sony|JBL|Puma|Nike|Adidas|Bata|Red Tape|Kielz|Klaur|Boult|Zebronics|Fire-Boltt|TAG Heuer)\b/i);
+          const titleBrandMatch = resolvedTitle.match(/^(boAt|Noise|Apple|Samsung|OnePlus|Titan|Sonata|Fastrack|Realme|Sony|JBL|Puma|Nike|Adidas|Bata|Red Tape|Casio|Dell|HP|Lenovo|Asus|LG|Nothing|Kielz|Klaur|Boult|Zebronics|Fire-Boltt|TAG Heuer|Roadster)\b/i);
           if (titleBrandMatch) {
             resolvedBrand = titleBrandMatch[1];
+          } else if (domDetails.brand && !MARKETPLACE_NAMES.test(domDetails.brand)) {
+            resolvedBrand = domDetails.brand;
           } else if (slugData.brand && !MARKETPLACE_NAMES.test(slugData.brand)) {
             resolvedBrand = slugData.brand;
           }
         }
 
-        // Category resolution
-        const resolvedCategory = jsonLdData.category || embeddedStateData.category || slugData.category;
+        // Category & Description resolution (Embedded State -> JSON-LD -> DOM Breadcrumbs -> Slug)
+        const resolvedCategory = embeddedStateData.category || jsonLdData.category || domDetails.category || slugData.category;
+        const resolvedDescription =
+          jsonLdData.description ||
+          embeddedStateData.description ||
+          domDetails.description ||
+          (metaTags['og:description'] && metaTags['og:description'].length > 15 ? metaTags['og:description'] : undefined);
+        const resolvedModel = jsonLdData.model || embeddedStateData.model || slugData.model;
+        const resolvedSku = jsonLdData.sku || slugData.sku_or_asin;
+        const resolvedVariants = embeddedStateData.variants || jsonLdData.variants;
 
         // Image & Gallery extraction (Workstream A: multi-image packaging discovery)
         let domImage: string | null = null;
         const amazonImgMatch = htmlChunk.match(/id=["']landingImage["'][^>]*?data-a-dynamic-image="\{&quot;([^&]+)&quot;/i) ||
                                htmlChunk.match(/id=["']landingImage["'][^>]*?src=["']([^"']+)["']/i) ||
                                htmlChunk.match(/data-old-hires=["']([^"']+)["']/i);
-        if (amazonImgMatch) domImage = amazonImgMatch[1];
+        if (amazonImgMatch) domImage = decodeHtmlEntities(amazonImgMatch[1]);
         if (!domImage) {
           const fkImgMatch = htmlChunk.match(/<img[^>]*?class=["'][^"']*?(?:_396cs4|_2r_T1I|DByuf4)[^"']*?["'][^>]*?src=["']([^"']+)["']/i);
           if (fkImgMatch) domImage = fkImgMatch[1];
@@ -490,66 +691,29 @@ export class UrlRetrieverService {
         }
         const resolvedGallery = Array.from(gallerySet).slice(0, 10);
 
-        // Detect canonical URL & slug identity conflicts (e.g. URL slug says "men" while SKU resolves to "women")
-        const resolvedSpecs: Record<string, string> = { ...(slugData.specs || {}) };
-        if (canonicalUrl && canonicalUrl !== url.toString()) {
+        // Real specifications only (embedded state + DOM tables + canonical conflict note — never invented)
+        const resolvedSpecs: Record<string, string> = {
+          ...(domDetails.specs || {}),
+          ...(embeddedStateData.specs || {}),
+        };
+        if (canonicalUrl && canonicalUrl !== activeUrl.toString()) {
           resolvedSpecs['Canonical Listing URL'] = canonicalUrl;
         }
         let slugIdentityConflict: string | undefined = undefined;
-        const inputSlugLower = url.pathname.toLowerCase();
+        const inputSlugLower = activeUrl.pathname.toLowerCase();
         const canonicalLower = `${canonicalUrl} ${resolvedTitle}`.toLowerCase();
         const slugHasMen = /(?:^|[-_/])men(?:s|'s)?(?:[-_/]|$)/.test(inputSlugLower) && !/(?:^|[-_/])women(?:s|'s)?(?:[-_/]|$)/.test(inputSlugLower);
         const canonicalHasWomen = /\bwomen(?:'?s)?\b/.test(canonicalLower) && !/\bmen(?:'?s)?\b/.test(canonicalLower);
         const slugHasWomen = /(?:^|[-_/])women(?:s|'s)?(?:[-_/]|$)/.test(inputSlugLower);
         const canonicalHasMen = /\bmen(?:'?s)?\b/.test(canonicalLower) && !/\bwomen(?:'?s)?\b/.test(canonicalLower);
         if ((slugHasMen && canonicalHasWomen) || (slugHasWomen && canonicalHasMen)) {
-          slugIdentityConflict = `URL slug ("${url.pathname}") conflicts with canonical product identity for SKU ${slugData.sku_or_asin || 'unknown'} ("${resolvedTitle}" at ${canonicalUrl}). Canonical product data takes precedence.`;
+          slugIdentityConflict = `URL slug ("${activeUrl.pathname}") conflicts with canonical product identity for SKU ${slugData.sku_or_asin || 'unknown'} ("${resolvedTitle}" at ${canonicalUrl}). Canonical product data takes precedence.`;
           resolvedSpecs['URL Slug Identity Note'] = slugIdentityConflict;
         }
 
-        // Seller & Merchant extraction
-        let extractedSeller: string | null = null;
-        let extractedFulfillment: string | null = null;
-
-        const amazonSellerMatch = htmlChunk.match(/id=["']sellerProfileTriggerId["'][^>]*>([^<]+)<\/a>/i) ||
-                                  htmlChunk.match(/id=["']merchant-info["'][^>]*>[\s\S]*?Sold by\s*:?\s*<a[^>]*>([^<]+)<\/a>/i) ||
-                                  htmlChunk.match(/Sold by\s*:?\s*([^<.,\n]+)/i);
-        if (amazonSellerMatch) {
-          extractedSeller = amazonSellerMatch[1].trim();
-        }
-        if (htmlChunk.includes('Fulfilled by Amazon') || htmlChunk.includes('amazon.in/gp/help/customer/display.html?nodeId=200904360')) {
-          extractedFulfillment = 'Fulfilled by Amazon (Direct Brand Fulfillment)';
-        }
-
-        const fkSellerMatch = htmlChunk.match(/id=["']sellerName["'][^>]*>[\s\S]*?<span>([^<]+)<\/span>/i) ||
-                              htmlChunk.match(/class=["'][^"']*?_3enT-a[^"']*?["'][^>]*>([^<]+)<\/span>/i);
-        if (fkSellerMatch) {
-          extractedSeller = fkSellerMatch[1].trim();
-        }
-        if (htmlChunk.includes('F-Assured') || htmlChunk.includes('plus-badge')) {
-          extractedFulfillment = 'Flipkart Assured (F-Assured Warehouse)';
-        }
-
-        const resolvedSeller = extractedSeller || slugData.seller_name || null;
-        const resolvedFulfillment = extractedFulfillment || slugData.fulfillment_type || null;
-
-        // Ratings & review count extraction (strictly separated from written review retrieval)
-        let domRating: number | null = null;
-        let domRatingsCount: number | null = null;
-        let domWrittenReviewsCount: number | null = null;
-        const ratingMatch = htmlChunk.match(/id=["']acrPopover["'][^>]*?title=["']([0-9\.]+)\s*out of/i) ||
-                            htmlChunk.match(/class=["'][^"']*?a-icon-star[^"']*?["'][^>]*><span[^>]*>([0-9\.]+)\s*out of/i) ||
-                            htmlChunk.match(/class=["'][^"']*?(?:_3LWZlK|XQDdHH)[^"']*?["'][^>]*>([0-9\.]+)/i);
-        if (ratingMatch) domRating = parseFloat(ratingMatch[1]);
-
-        const countMatch = htmlChunk.match(/id=["']acrCustomerReviewText["'][^>]*>([0-9,]+)/i) ||
-                           htmlChunk.match(/data-hook=["']total-review-count["'][^>]*>([0-9,]+)/i) ||
-                           htmlChunk.match(/class=["'][^"']*?_2_R_DZ[^"]*?"[^>]*><span>([0-9,]+)\s*Ratings/i);
-        if (countMatch) domRatingsCount = parseInt(countMatch[1].replace(/,/g, ''), 10);
-
-        const amazonWrittenMatch = htmlChunk.match(/([0-9,]+)\s*with\s*reviews/i) ||
-                                   htmlChunk.match(/class=["'][^"']*?_2_R_DZ[^"]*?"[^>]*>[\s\S]*?([0-9,]+)\s*Reviews/i);
-        if (amazonWrittenMatch) domWrittenReviewsCount = parseInt(amazonWrittenMatch[1].replace(/,/g, ''), 10);
+        // Seller & Merchant resolution (never invent third-party seller)
+        const resolvedSeller = jsonLdData.seller || embeddedStateData.seller || domDetails.seller || slugData.seller_name || null;
+        const resolvedFulfillment = embeddedStateData.fulfillment || domDetails.fulfillment || slugData.fulfillment_type || null;
 
         // Live review retrieval across JSON-LD, embedded hydration state, DOM cards, and public marketplace review endpoints
         let extractedReviews: NonNullable<ExtractedProductData['reviews']> = [];
@@ -599,9 +763,15 @@ export class UrlRetrieverService {
           if (decApi.averageRating) apiRating = decApi.averageRating;
         }
 
-        const resolvedRating = jsonLdData.rating || embeddedStateData.rating || apiRating || domRating || null;
-        const resolvedRatingsCount = jsonLdData.ratings_count || embeddedStateData.ratings_count || apiRatingsCount || domRatingsCount || null;
-        const resolvedWrittenReviewsCount = apiWrittenCount || domWrittenReviewsCount || (extractedReviews.length > 0 ? extractedReviews.length : null);
+        // Strict separation: ratings_count vs written_reviews_count (never equate retrieved sample length with total written count)
+        const resolvedRating = jsonLdData.rating || embeddedStateData.rating || apiRating || domDetails.rating || null;
+        const resolvedRatingsCount = jsonLdData.ratings_count || embeddedStateData.ratings_count || apiRatingsCount || domDetails.ratings_count || null;
+        const resolvedWrittenReviewsCount =
+          apiWrittenCount ??
+          domDetails.written_reviews_count ??
+          embeddedStateData.written_reviews_count ??
+          jsonLdData.written_reviews_count ??
+          null;
 
         if (extractedReviews.length === 0) {
           if (reviewRetrievalStatus !== 'BLOCKED') {
@@ -623,17 +793,21 @@ export class UrlRetrieverService {
           verificationStatus = priceValidation.status;
         }
 
-        const isLiveExtracted = Boolean(resolvedPrice || (jsonLdData.title && !isJunkBotBlockTitle(jsonLdData.title)) || (embeddedStateData.title && !isJunkBotBlockTitle(embeddedStateData.title)));
+        const isLiveExtracted = Boolean(
+          resolvedPrice ||
+          (jsonLdData.title && !isJunkBotBlockTitle(jsonLdData.title)) ||
+          (embeddedStateData.title && !isJunkBotBlockTitle(embeddedStateData.title)) ||
+          resolvedRatingsCount
+        );
         const nowIso = new Date().toISOString();
 
-        // Construct ValidatedPriceItem
         const priceType: PriceType = (resolvedPrice !== null && resolvedMrp !== null && resolvedPrice < resolvedMrp)
           ? 'DISCOUNTED_PRICE'
           : 'SELLING_PRICE';
 
         const validatedPrice: ValidatedPriceItem = {
           value: resolvedPrice,
-          currency: 'INR',
+          currency: jsonLdData.currency || 'INR',
           price_type: priceType,
           source: (priceExtractionSource === 'JSON_LD'
             ? 'JSON_LD'
@@ -659,9 +833,22 @@ export class UrlRetrieverService {
             : verificationStatus === 'PARTIALLY_VERIFIED'
             ? 'Extracted from a single layer on the webpage; uncorroborated by secondary structured source.'
             : verificationStatus === 'NOT_FOUND'
-            ? 'Price not found on page or listing is gated behind anti-bot challenge.'
+            ? (resolvedAvailability === 'OUT_OF_STOCK'
+                ? 'Listing is currently unavailable / out of stock on marketplace; no selling price exposed.'
+                : 'Price not found on page or listing is gated behind anti-bot challenge.')
             : 'Derived from URL parameters or slug hints only.',
           conflicting_sources: conflictingSources,
+        };
+
+        const provenanceMap: Record<string, FieldProvenance<any>> = {
+          title: { value: resolvedTitle, source: titleSource, source_url: canonicalUrl, timestamp: nowIso, method: titleSource, confidence: titleSource === 'SLUG_DERIVED' ? 0.7 : 0.96, validation_status: resolvedTitle !== 'Marketplace Product Listing' ? 'EXTRACTED' : 'NOT_FOUND' },
+          brand: { value: resolvedBrand, source: jsonLdData.brand ? 'JSON_LD' : embeddedStateData.brand ? 'EMBEDDED_STATE' : 'SLUG_OR_TITLE', source_url: canonicalUrl, timestamp: nowIso, method: 'EXTRACTED', confidence: jsonLdData.brand || embeddedStateData.brand ? 0.95 : 0.75, validation_status: resolvedBrand && resolvedBrand !== 'Generic' ? 'EXTRACTED' : 'PARTIALLY_EXTRACTED' },
+          category: { value: resolvedCategory, source: jsonLdData.category ? 'JSON_LD' : embeddedStateData.category ? 'EMBEDDED_STATE' : domDetails.category ? 'BREADCRUMB_DOM' : 'SLUG_DERIVED', source_url: canonicalUrl, timestamp: nowIso, method: 'TAXONOMY', confidence: 0.9, validation_status: 'EXTRACTED' },
+          selling_price: { value: resolvedPrice, source: priceExtractionSource, source_url: canonicalUrl, timestamp: nowIso, method: priceExtractionSource, confidence: priceConfidence, validation_status: resolvedPrice !== null ? 'EXTRACTED' : 'NOT_FOUND' },
+          mrp: { value: resolvedMrp, source: jsonLdData.mrp ? 'JSON_LD' : embeddedStateData.mrp ? 'EMBEDDED_STATE' : domPriceData.mrp ? 'DOM_SEMANTIC' : 'NONE', source_url: canonicalUrl, timestamp: nowIso, method: 'STRUCTURED', confidence: resolvedMrp !== null ? 0.95 : 0.0, validation_status: resolvedMrp !== null ? 'EXTRACTED' : 'UNAVAILABLE' },
+          seller_name: { value: resolvedSeller, source: jsonLdData.seller ? 'JSON_LD' : embeddedStateData.seller ? 'EMBEDDED_STATE' : domDetails.seller ? 'DOM_SEMANTIC' : slugData.seller_name ? 'RETAILER_DIRECT' : 'NONE', source_url: canonicalUrl, timestamp: nowIso, method: 'SELLER', confidence: resolvedSeller ? 0.92 : 0.0, validation_status: resolvedSeller ? 'EXTRACTED' : 'UNAVAILABLE' },
+          ratings_count: { value: resolvedRatingsCount, source: jsonLdData.ratings_count ? 'JSON_LD' : embeddedStateData.ratings_count ? 'EMBEDDED_STATE' : domDetails.ratings_count ? 'DOM_SEMANTIC' : 'NONE', source_url: canonicalUrl, timestamp: nowIso, method: 'RATINGS', confidence: resolvedRatingsCount !== null ? 0.95 : 0.0, validation_status: resolvedRatingsCount !== null ? 'EXTRACTED' : 'UNAVAILABLE' },
+          written_reviews_count: { value: resolvedWrittenReviewsCount, source: resolvedWrittenReviewsCount !== null ? 'LISTING_METADATA' : 'NONE', source_url: canonicalUrl, timestamp: nowIso, method: 'REVIEWS_COUNT', confidence: resolvedWrittenReviewsCount !== null ? 0.95 : 0.0, validation_status: resolvedWrittenReviewsCount !== null ? 'EXTRACTED' : 'UNAVAILABLE' },
         };
 
         // Construct 4 Distinct Price Concepts (Price Evidence)
@@ -669,10 +856,10 @@ export class UrlRetrieverService {
         if (resolvedPrice !== null) {
           priceEvidence.push({
             amount: resolvedPrice,
-            currency: 'INR',
-            source_url: url.toString(),
+            currency: jsonLdData.currency || 'INR',
+            source_url: canonicalUrl,
             marketplace: slugData.marketplace,
-            seller: slugData.seller_name || undefined,
+            seller: resolvedSeller || undefined,
             product_identity: resolvedTitle,
             variant: 'Standard / Selected Listing Variant',
             retrieval_timestamp: nowIso,
@@ -683,10 +870,10 @@ export class UrlRetrieverService {
         if (resolvedMrp !== null) {
           priceEvidence.push({
             amount: resolvedMrp,
-            currency: 'INR',
-            source_url: url.toString(),
+            currency: jsonLdData.currency || 'INR',
+            source_url: canonicalUrl,
             marketplace: slugData.marketplace,
-            seller: slugData.seller_name || undefined,
+            seller: resolvedSeller || undefined,
             product_identity: resolvedTitle,
             variant: 'Manufacturer Statutory Declaration',
             retrieval_timestamp: nowIso,
@@ -697,10 +884,10 @@ export class UrlRetrieverService {
         if (resolvedOfferPrice !== null) {
           priceEvidence.push({
             amount: resolvedOfferPrice,
-            currency: 'INR',
-            source_url: url.toString(),
+            currency: jsonLdData.currency || 'INR',
+            source_url: canonicalUrl,
             marketplace: slugData.marketplace,
-            seller: slugData.seller_name || undefined,
+            seller: resolvedSeller || undefined,
             product_identity: resolvedTitle,
             variant: 'Conditional Coupon / Bank Offer',
             retrieval_timestamp: nowIso,
@@ -716,8 +903,13 @@ export class UrlRetrieverService {
           title: resolvedTitle,
           brand: resolvedBrand,
           category: resolvedCategory,
+          model: resolvedModel,
+          sku_or_asin: resolvedSku,
+          description: resolvedDescription,
+          variants: resolvedVariants,
           observed_price: resolvedPrice,
           mrp: resolvedMrp,
+          currency: jsonLdData.currency || 'INR',
           discount_percent: discount,
           is_price_inconsistent: priceValidation.is_price_inconsistent,
           price_anomaly_reason: priceValidation.anomaly_note,
@@ -739,6 +931,7 @@ export class UrlRetrieverService {
             conflicting_sources: conflictingSources,
             note: validatedPrice.explanation || '',
           },
+          availability: resolvedAvailability,
           claimed_star_rating: resolvedRating,
           ratings_count: resolvedRatingsCount,
           written_reviews_count: resolvedWrittenReviewsCount,
@@ -750,7 +943,8 @@ export class UrlRetrieverService {
           canonical_url: canonicalUrl,
           slug_identity_conflict: slugIdentityConflict,
           specs: resolvedSpecs,
-          raw_url: canonicalUrl || url.toString(),
+          provenance_map: provenanceMap,
+          raw_url: canonicalUrl || activeUrl.toString(),
           main_image_url: resolvedImage,
           gallery_images: resolvedGallery,
           seller_name: resolvedSeller,
@@ -762,11 +956,11 @@ export class UrlRetrieverService {
           retrieval_timestamp: nowIso,
           retrieval_status: resolvedPrice !== null ? 'CONFIRMED' : 'PRICE_UNAVAILABLE',
         };
-          }
         }
       }
-    } catch {
-      // Fallback gracefully to slug extraction if live network retrieval is blocked
+    } catch (err: any) {
+      if (err instanceof AppError) throw err;
+      // Fallback gracefully to slug extraction if live network retrieval fails
     }
 
     const rawFallbackPrice = wasBlocked ? null : (urlPriceData.price || slugData.observed_price || null);
@@ -806,6 +1000,7 @@ export class UrlRetrieverService {
     return {
       ...slugData,
       title: !isJunkBotBlockTitle(slugData.title) ? slugData.title : 'Marketplace Product Listing',
+      availability: 'UNKNOWN',
       observed_price: finalPrice,
       mrp: finalMrp,
       discount_percent: finalDiscount,
@@ -839,44 +1034,65 @@ export class UrlRetrieverService {
 
   /**
    * Layer 1: Parses JSON-LD script blocks (<script type="application/ld+json">)
-   * Supports schema.org Product, Offer, AggregateOffer, nested @graph, and schema arrays.
+   * Supports schema.org Product, ProductGroup, Offer, AggregateOffer, nested @graph, and schema arrays.
+   * Strictly separates aggregateRating.ratingCount from aggregateRating.reviewCount.
    */
   public parseJsonLd(htmlChunk: string): {
     title?: string;
     brand?: string;
     category?: string;
+    model?: string;
+    sku?: string;
+    description?: string;
     price?: number;
     mrp?: number;
     image?: string;
     images?: string[];
     currency?: string;
     availability?: string;
+    seller?: string;
     rating?: number;
     ratings_count?: number;
+    written_reviews_count?: number;
+    variants?: Array<{ name: string; value: string; sku?: string }>;
     reviews?: Array<{ review_text: string; review_title?: string; rating?: number; reviewer_name?: string; date?: string }>;
   } {
     const res: {
       title?: string;
       brand?: string;
       category?: string;
+      model?: string;
+      sku?: string;
+      description?: string;
       price?: number;
       mrp?: number;
       image?: string;
       images?: string[];
       currency?: string;
       availability?: string;
+      seller?: string;
       rating?: number;
       ratings_count?: number;
+      written_reviews_count?: number;
+      variants?: Array<{ name: string; value: string; sku?: string }>;
       reviews?: Array<{ review_text: string; review_title?: string; rating?: number; reviewer_name?: string; date?: string }>;
     } = {};
 
     const scriptRegex = /<script\s+[^>]*?type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
     let match: RegExpExecArray | null;
 
+    const cleanText = (v: unknown): string =>
+      decodeHtmlEntities(String(v ?? '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+
+    const parseMoney = (v: unknown): number => {
+      if (typeof v === 'number') return v;
+      if (typeof v === 'string') return parseFloat(v.replace(/[₹,\sINR]/gi, ''));
+      return NaN;
+    };
+
     while ((match = scriptRegex.exec(htmlChunk)) !== null) {
       try {
         const rawJson = match[1].trim();
-        // Sanitize illegal control characters in JSON strings
         const sanitized = rawJson.replace(/[\u0000-\u001F]+/g, (c) => (c === '\t' || c === '\r' || c === '\n' ? ' ' : ''));
         const parsed = JSON.parse(sanitized);
 
@@ -887,29 +1103,58 @@ export class UrlRetrieverService {
 
           const rawType = item['@type'];
           const types = Array.isArray(rawType) ? rawType.map(t => String(t).toLowerCase()) : [String(rawType || '').toLowerCase()];
+
+          if (types.some(t => t.includes('breadcrumblist')) && !res.category && Array.isArray(item.itemListElement)) {
+            const titleLower = (res.title || '').toLowerCase();
+            const crumbs = item.itemListElement
+              .map((el: any) => cleanText(el?.name || el?.item?.name || ''))
+              .filter((c: string) =>
+                c &&
+                !/^(home|croma|amazon|flipkart|myntra|decathlon)$/i.test(c) &&
+                !/^more by\b/i.test(c) &&
+                c.toLowerCase() !== titleLower
+              );
+            if (crumbs.length > 0) {
+              const candidate = crumbs[crumbs.length - 1];
+              if (candidate.length <= 45) {
+                res.category = candidate;
+              } else if (crumbs.length >= 2) {
+                res.category = crumbs[crumbs.length - 2];
+              }
+            }
+          }
+
           const isProduct = types.some(t => t.includes('product'));
 
           if (isProduct) {
-            const rawName = item.name && typeof item.name === 'string' ? item.name.replace(/\s+/g, ' ').trim() : '';
+            const rawName = item.name && typeof item.name === 'string' ? cleanText(item.name) : '';
             if (rawName === 'undefined' || rawName === 'null') {
               continue;
             }
-            // Title
-            if (rawName) {
-              res.title = rawName;
+            if (rawName && !res.title) res.title = rawName;
+
+            if (!res.category && item.category && typeof item.category === 'string' && item.category !== 'undefined') {
+              res.category = cleanText(item.category);
             }
 
-            // Category
-            if (item.category && typeof item.category === 'string' && item.category !== 'undefined') {
-              res.category = item.category.trim();
+            if (!res.description && item.description && typeof item.description === 'string') {
+              const desc = cleanText(item.description);
+              if (desc && desc !== 'undefined') res.description = desc.slice(0, 800);
+            }
+
+            if (!res.sku && (item.sku || item.productID)) {
+              res.sku = cleanText(item.sku || item.productID);
+            }
+            if (!res.model && item.model) {
+              res.model = typeof item.model === 'string' ? cleanText(item.model) : cleanText(item.model?.name);
             }
 
             // Brand
-            if (item.brand) {
+            if (!res.brand && item.brand) {
               if (typeof item.brand === 'string') {
-                res.brand = item.brand.trim();
+                res.brand = cleanText(item.brand);
               } else if (typeof item.brand === 'object' && item.brand.name) {
-                res.brand = String(item.brand.name).trim();
+                res.brand = cleanText(item.brand.name);
               }
             }
 
@@ -934,33 +1179,54 @@ export class UrlRetrieverService {
               }
             }
 
-            // Offers (Price & MRP)
+            // ProductGroup variant aggregation
+            const offerCandidates: any[] = [];
             if (item.offers) {
-              const offerList = Array.isArray(item.offers) ? item.offers : [item.offers];
-              for (const offer of offerList) {
-                if (!offer || typeof offer !== 'object') continue;
-
-                // Selling price
-                const p = parseFloat(offer.price || offer.lowPrice);
-                if (!isNaN(p) && p > 0 && !res.price) {
-                  res.price = p;
+              offerCandidates.push(...(Array.isArray(item.offers) ? item.offers : [item.offers]));
+            }
+            if (Array.isArray(item.hasVariant)) {
+              const variants: Array<{ name: string; value: string; sku?: string }> = [];
+              for (const variant of item.hasVariant.slice(0, 12)) {
+                if (!variant || typeof variant !== 'object') continue;
+                const vLabel = cleanText(variant.size || variant.color || variant.name || '');
+                if (vLabel) {
+                  variants.push({
+                    name: variant.size ? 'Size' : variant.color ? 'Color' : 'Variant',
+                    value: vLabel,
+                    sku: variant.sku ? String(variant.sku) : undefined,
+                  });
                 }
-
-                // Currency
-                if (offer.priceCurrency && !res.currency) {
-                  res.currency = String(offer.priceCurrency).toUpperCase();
+                if (variant.offers) {
+                  offerCandidates.push(...(Array.isArray(variant.offers) ? variant.offers : [variant.offers]));
                 }
-
-                // Availability
-                if (offer.availability && !res.availability) {
-                  res.availability = String(offer.availability).includes('InStock') ? 'IN_STOCK' : 'OUT_OF_STOCK';
+                if (!res.image && variant.image) {
+                  const vu = typeof variant.image === 'string' ? variant.image : variant.image?.url;
+                  if (typeof vu === 'string' && /^https?:\/\//i.test(vu)) res.image = vu;
                 }
+              }
+              if (variants.length > 0 && !res.variants) res.variants = variants;
+            }
 
-                // MRP / High price
-                const high = parseFloat(offer.highPrice || offer.priceSpecification?.maxPrice);
-                if (!isNaN(high) && high > (res.price || 0) && !res.mrp) {
-                  res.mrp = high;
-                }
+            // Offers (Price, MRP, Seller, Currency, Availability)
+            for (const offer of offerCandidates) {
+              if (!offer || typeof offer !== 'object') continue;
+              const p = parseMoney(offer.price ?? offer.lowPrice);
+              if (!isNaN(p) && p > 0 && !res.price) {
+                res.price = p;
+              }
+              if (offer.priceCurrency && !res.currency) {
+                res.currency = String(offer.priceCurrency).toUpperCase();
+              }
+              if (offer.availability && !res.availability) {
+                res.availability = String(offer.availability).includes('InStock') ? 'IN_STOCK' : 'OUT_OF_STOCK';
+              }
+              if (!res.seller && offer.seller) {
+                const sName = typeof offer.seller === 'string' ? offer.seller : offer.seller?.name;
+                if (sName) res.seller = cleanText(sName);
+              }
+              const high = parseMoney(offer.highPrice ?? offer.priceSpecification?.maxPrice);
+              if (!isNaN(high) && high > (res.price || 0) && !res.mrp) {
+                res.mrp = high;
               }
             }
 
@@ -973,32 +1239,39 @@ export class UrlRetrieverService {
               }
             }
 
-            // Aggregate Rating (Rating value and review/rating count)
+            // Aggregate Rating: strictly separate ratingCount from reviewCount
             if (item.aggregateRating) {
               const rVal = parseFloat(item.aggregateRating.ratingValue);
               if (!isNaN(rVal) && rVal >= 1 && rVal <= 5) {
                 res.rating = Math.round(rVal * 10) / 10;
               }
-              const countVal = parseInt(item.aggregateRating.ratingCount || item.aggregateRating.reviewCount, 10);
-              if (!isNaN(countVal) && countVal > 0) {
-                res.ratings_count = countVal;
+              const rCountVal = parseInt(String(item.aggregateRating.ratingCount ?? '').replace(/,/g, ''), 10);
+              if (!isNaN(rCountVal) && rCountVal > 0) {
+                res.ratings_count = rCountVal;
+              }
+              const wCountVal = parseInt(String(item.aggregateRating.reviewCount ?? '').replace(/,/g, ''), 10);
+              if (!isNaN(wCountVal) && wCountVal > 0) {
+                res.written_reviews_count = wCountVal;
               }
             }
 
             // Customer Reviews Array
             if (item.review) {
               const reviewList = Array.isArray(item.review) ? item.review : [item.review];
-              const extractedReviews: Array<{ review_text: string; rating?: number; reviewer_name?: string; date?: string }> = [];
+              const extractedReviews: Array<{ review_text: string; review_title?: string; rating?: number; reviewer_name?: string; date?: string }> = [];
               for (const rev of reviewList) {
                 if (!rev || typeof rev !== 'object') continue;
-                const text = rev.reviewBody || rev.description || rev.name;
-                if (typeof text === 'string' && text.trim().length > 5) {
+                const body = cleanText(rev.reviewBody || rev.description || '');
+                const rTitle = rev.name ? cleanText(rev.name) : undefined;
+                const text = body.length >= 4 ? body : (rTitle || '');
+                if (text.length >= 4) {
                   const revRating = parseFloat(rev.reviewRating?.ratingValue);
                   const author = typeof rev.author === 'string' ? rev.author : rev.author?.name;
                   extractedReviews.push({
-                    review_text: text.trim(),
+                    review_text: text,
+                    review_title: rTitle && rTitle !== text ? rTitle : undefined,
                     rating: !isNaN(revRating) ? revRating : undefined,
-                    reviewer_name: author ? String(author).trim() : undefined,
+                    reviewer_name: author ? cleanText(author) : undefined,
                     date: rev.datePublished ? String(rev.datePublished) : undefined,
                   });
                 }
@@ -1018,110 +1291,313 @@ export class UrlRetrieverService {
   }
 
   /**
-   * Layer 2: Parses Embedded Application State (__NEXT_DATA__, Nuxt, inline hydration blobs)
-   * Critical for modern React/Next.js/Nuxt webstores like Decathlon, Croma, Nike, Tata CLiQ.
+   * Layer 2: Parses Embedded Application State using brace-balanced JSON extraction
+   * (__NEXT_DATA__, Myntra __myx, Flipkart __INITIAL_STATE__, Croma __INITIAL_DATA__, AJIO __PRELOADED_STATE__).
    */
-  public parseEmbeddedState(htmlChunk: string): {
+  public parseEmbeddedState(htmlChunk: string, hostname = ''): {
     title?: string;
     brand?: string;
     category?: string;
+    model?: string;
+    description?: string;
     price?: number;
     mrp?: number;
     image?: string;
     images?: string[];
+    seller?: string;
+    fulfillment?: string;
+    availability?: string;
+    specs?: Record<string, string>;
+    variants?: Array<{ name: string; value: string; sku?: string }>;
     rating?: number;
     ratings_count?: number;
+    written_reviews_count?: number;
     reviews?: Array<{ review_text: string; review_title?: string; rating?: number; reviewer_name?: string; date?: string }>;
   } {
     const res: {
       title?: string;
       brand?: string;
       category?: string;
+      model?: string;
+      description?: string;
       price?: number;
       mrp?: number;
       image?: string;
       images?: string[];
+      seller?: string;
+      fulfillment?: string;
+      availability?: string;
+      specs?: Record<string, string>;
+      variants?: Array<{ name: string; value: string; sku?: string }>;
       rating?: number;
       ratings_count?: number;
+      written_reviews_count?: number;
       reviews?: Array<{ review_text: string; review_title?: string; rating?: number; reviewer_name?: string; date?: string }>;
     } = {};
+    const hostLower = hostname.toLowerCase();
 
-    // 1. Next.js Hydration Payload: <script id="__NEXT_DATA__" type="application/json">
+    // 1. Myntra window.__myx SSR payload
+    if (hostLower.includes('myntra') || htmlChunk.includes('window.__myx')) {
+      const myx = extractBalancedJsonObject(htmlChunk, /window\.__myx\s*=\s*/);
+      const pd = myx?.pdpData;
+      if (pd && typeof pd === 'object') {
+        if (pd.name) res.title = decodeHtmlEntities(String(pd.name)).trim();
+        if (pd.brand?.name) res.brand = decodeHtmlEntities(String(pd.brand.name)).trim();
+        const catParts = [pd.analytics?.masterCategory, pd.analytics?.articleType].filter((x) => typeof x === 'string' && x.trim());
+        if (catParts.length > 0) res.category = catParts.join(' / ');
+
+        if (pd.price?.discounted) res.price = Number(pd.price.discounted);
+        if (pd.price?.mrp || pd.mrp) res.mrp = Number(pd.price?.mrp || pd.mrp);
+
+        const primarySeller = Array.isArray(pd.sellers) && pd.sellers[0] ? (pd.sellers[0].displayName || pd.sellers[0].sellerName) : null;
+        if (primarySeller) res.seller = String(primarySeller).trim();
+
+        if (Array.isArray(pd.descriptors)) {
+          const descEntry = pd.descriptors.find((d: any) => String(d?.title || '').toLowerCase() === 'description');
+          if (descEntry?.description) {
+            res.description = decodeHtmlEntities(String(descEntry.description).replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 700);
+          }
+        }
+        if (pd.articleAttributes && typeof pd.articleAttributes === 'object') {
+          const specs: Record<string, string> = {};
+          for (const [k, v] of Object.entries(pd.articleAttributes)) {
+            if (v && typeof v === 'string' && v.toLowerCase() !== 'na' && Object.keys(specs).length < 12) {
+              specs[k] = v.trim();
+            }
+          }
+          if (Object.keys(specs).length > 0) res.specs = specs;
+        }
+        if (Array.isArray(pd.sizes)) {
+          const anyAvail = pd.sizes.some((s: any) => Boolean(s?.available));
+          res.availability = anyAvail ? 'IN_STOCK' : 'OUT_OF_STOCK';
+          res.variants = pd.sizes.slice(0, 12).map((s: any) => ({
+            name: 'Size',
+            value: String(s?.label || s?.unifiedSize || ''),
+            sku: s?.skuId ? String(s.skuId) : undefined,
+          })).filter((v: any) => v.value);
+        }
+
+        const albums = Array.isArray(pd.media?.albums) ? pd.media.albums : [];
+        const imgs: string[] = [];
+        for (const alb of albums) {
+          for (const imgObj of (alb.images || [])) {
+            const rawSrc = imgObj?.secureSrc || imgObj?.imageURL || imgObj?.src;
+            if (typeof rawSrc === 'string' && /^https?:\/\//i.test(rawSrc)) {
+              imgs.push(rawSrc.replace(/\(\$height\)/g, '1080').replace(/\(\$qualityPercentage\)/g, '90').replace(/\(\$width\)/g, '810'));
+            }
+          }
+        }
+        if (imgs.length > 0) {
+          res.image = imgs[0];
+          res.images = Array.from(new Set(imgs)).slice(0, 10);
+        }
+        if (pd.ratings?.averageRating) {
+          const rv = parseFloat(pd.ratings.averageRating);
+          if (!isNaN(rv) && rv >= 1 && rv <= 5) res.rating = Math.round(rv * 10) / 10;
+        }
+        if (pd.ratings?.totalCount) {
+          const tc = parseInt(pd.ratings.totalCount, 10);
+          if (!isNaN(tc) && tc > 0) res.ratings_count = tc;
+        }
+        if (pd.ratings?.reviewInfo?.reviewsCount) {
+          const wc = parseInt(String(pd.ratings.reviewInfo.reviewsCount), 10);
+          if (!isNaN(wc) && wc >= 0) res.written_reviews_count = wc;
+        }
+        const topRevs = pd.ratings?.reviewInfo?.topReviews;
+        if (Array.isArray(topRevs) && topRevs.length > 0) {
+          const extracted: Array<{ review_text: string; review_title?: string; rating?: number; reviewer_name?: string; date?: string }> = [];
+          for (const r of topRevs) {
+            const txt = r?.review || r?.reviewText || r?.comment;
+            if (typeof txt === 'string' && txt.trim().length > 3) {
+              const rScore = parseFloat(r.userRating ?? r.rating);
+              extracted.push({
+                review_text: decodeHtmlEntities(txt).trim(),
+                rating: !isNaN(rScore) && rScore >= 1 && rScore <= 5 ? rScore : undefined,
+                reviewer_name: r.userName ? String(r.userName).trim() : undefined,
+                date: r.updatedAt ? String(r.updatedAt) : undefined,
+              });
+            }
+          }
+          if (extracted.length > 0) res.reviews = extracted;
+        }
+      }
+    }
+
+    // 2. Croma window.__INITIAL_DATA__ payload
+    if (hostLower.includes('croma') || htmlChunk.includes('window.__INITIAL_DATA__')) {
+      const cromaState = extractBalancedJsonObject(htmlChunk, /window\.__INITIAL_DATA__\s*=\s*/);
+      const pdpData = cromaState?.pdpReducer?.pdpData;
+      const priceData = cromaState?.pdpPriceReducer?.pdpPriceData;
+      if (priceData) {
+        const sp = parseFloat(String(priceData.sellingPrice?.value ?? ''));
+        const mrp = parseFloat(String(priceData.mrp?.value ?? ''));
+        if (!isNaN(sp) && sp >= 50) res.price = sp;
+        if (!isNaN(mrp) && mrp >= 50) res.mrp = mrp;
+      }
+      if (pdpData && typeof pdpData === 'object') {
+        if (!res.title && pdpData.name) res.title = decodeHtmlEntities(String(pdpData.name)).trim();
+        if (!res.description && (pdpData.summary || pdpData.description)) {
+          res.description = decodeHtmlEntities(String(pdpData.summary || pdpData.description).replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 700);
+        }
+        if (pdpData.averageRating) {
+          const rv = parseFloat(pdpData.averageRating);
+          if (!isNaN(rv) && rv >= 1 && rv <= 5) res.rating = Math.round(rv * 10) / 10;
+        }
+        if (pdpData.numberOfRatings) {
+          const rc = parseInt(String(pdpData.numberOfRatings), 10);
+          if (!isNaN(rc) && rc >= 0) res.ratings_count = rc;
+        }
+        if (pdpData.numberOfReviews !== undefined) {
+          const wc = parseInt(String(pdpData.numberOfReviews), 10);
+          if (!isNaN(wc) && wc >= 0) res.written_reviews_count = wc;
+        }
+        if (pdpData.stock?.stockLevelStatus) {
+          res.availability = String(pdpData.stock.stockLevelStatus).toLowerCase().includes('out') ? 'OUT_OF_STOCK' : 'IN_STOCK';
+        }
+        if (Array.isArray(pdpData.categories) && pdpData.categories.length > 0) {
+          const catNames = pdpData.categories.map((c: any) => c?.name).filter((n: any) => typeof n === 'string' && !/croma/i.test(n));
+          if (catNames.length > 0) res.category = catNames[catNames.length - 1];
+        }
+        const specs: Record<string, string> = {};
+        if (Array.isArray(pdpData.classifications)) {
+          for (const cls of pdpData.classifications) {
+            for (const feat of (cls?.features || [])) {
+              const fName = feat?.name;
+              const fVal = feat?.featureValues?.[0]?.value;
+              if (fName && fVal) {
+                if (fName === 'Brand' && !res.brand) res.brand = String(fVal).trim();
+                if ((fName === 'Model Number' || fName === 'Model Series') && !res.model) res.model = String(fVal).trim();
+                if (Object.keys(specs).length < 14) specs[String(fName)] = String(fVal).trim();
+              }
+            }
+          }
+        }
+        if (!res.brand && pdpData.brandName) res.brand = String(pdpData.brandName).trim();
+        if (Object.keys(specs).length > 0) res.specs = specs;
+
+        if (Array.isArray(pdpData.images)) {
+          const imgs: string[] = [];
+          for (const im of pdpData.images) {
+            const rawImg = im?.url;
+            if (typeof rawImg === 'string') {
+              const full = rawImg.startsWith('http') ? rawImg : `https://media.tatacroma.com${rawImg}`;
+              if (/^https?:\/\//i.test(full)) imgs.push(full);
+            }
+          }
+          if (imgs.length > 0) {
+            res.image = res.image || imgs[0];
+            res.images = Array.from(new Set([...(res.images || []), ...imgs])).slice(0, 10);
+          }
+        }
+        if (!res.seller) res.seller = 'Infiniti Retail Limited (Tata Croma)';
+        if (!res.fulfillment) res.fulfillment = 'Tata Croma Authorized Store Dispatch';
+      }
+      const cRevs = cromaState?.reviewProductReducer?.reviewProductData?.reviews;
+      if (Array.isArray(cRevs) && cRevs.length > 0 && !res.reviews) {
+        const extracted = cRevs
+          .filter((r: any) => r?.comment && String(r.comment).trim().length >= 4)
+          .map((r: any) => ({
+            review_text: decodeHtmlEntities(String(r.comment)).trim(),
+            review_title: r.headline ? decodeHtmlEntities(String(r.headline)).trim() : undefined,
+            rating: typeof r.rating === 'number' ? r.rating : undefined,
+            reviewer_name: r.alias ? String(r.alias).trim() : undefined,
+            date: r.date ? String(r.date) : undefined,
+          }));
+        if (extracted.length > 0) res.reviews = extracted;
+      }
+    }
+
+    // 3. Flipkart brace-balanced window.__INITIAL_STATE__
+    if (hostLower.includes('flipkart') || htmlChunk.includes('window.__INITIAL_STATE__')) {
+      const fkState = extractBalancedJsonObject(htmlChunk, /window\.__INITIAL_STATE__\s*=\s*/);
+      if (fkState && typeof fkState === 'object') {
+        const ctx = fkState.multiWidgetState?.pageDataResponse?.pageContext || fkState.pageDataV4?.page?.context;
+        const tv2 = ctx?.trackingDataV2;
+        if (tv2 && typeof tv2 === 'object') {
+          if (tv2.sellerCount === 0 && tv2.serviceable === false) {
+            res.availability = 'OUT_OF_STOCK';
+          }
+          if (tv2.sellerName && !res.seller) res.seller = String(tv2.sellerName).trim();
+          if (tv2.fbfAvailable && !res.fulfillment) res.fulfillment = 'Flipkart Assured (F-Assured Warehouse)';
+        }
+        const pr = ctx?.fdpEventTracking?.events?.psi?.pr;
+        if (pr && typeof pr === 'object') {
+          if (pr.ratingCount && !res.ratings_count) res.ratings_count = Number(pr.ratingCount);
+          if (pr.reviewCount !== undefined && !res.written_reviews_count) res.written_reviews_count = Number(pr.reviewCount);
+        }
+        const trackingPrice = fkState.multiWidgetState?.pageDataResponse?.tracking;
+        if (trackingPrice?.MetaKey === 'productPrice' && trackingPrice?.MetaValue && !res.price) {
+          const tp = parseFloat(String(trackingPrice.MetaValue));
+          if (!isNaN(tp) && tp >= 50) res.price = tp;
+        }
+      }
+    }
+
+    // 4. AJIO window.__PRELOADED_STATE__
+    if (hostLower.includes('ajio') || htmlChunk.includes('window.__PRELOADED_STATE__')) {
+      const ajioState = extractBalancedJsonObject(htmlChunk, /window\.__PRELOADED_STATE__\s*=\s*/);
+      const pd = ajioState?.product?.productDetails || ajioState?.product?.details || ajioState?.product;
+      if (pd && typeof pd === 'object') {
+        if (!res.title && pd.name) res.title = decodeHtmlEntities(String(pd.name)).trim();
+        if (!res.brand && pd.brandName) res.brand = decodeHtmlEntities(String(pd.brandName)).trim();
+        if (!res.category && pd.brickName) res.category = decodeHtmlEntities(String(pd.brickName)).trim();
+        if (!res.price && pd.price?.value) res.price = Number(pd.price.value);
+        if (!res.mrp && pd.wasPriceData?.value) res.mrp = Number(pd.wasPriceData.value);
+        if (!res.seller && pd.fnlProductData?.sellerName) res.seller = String(pd.fnlProductData.sellerName).trim();
+        if (!res.rating && pd.averageRating) res.rating = Math.round(Number(pd.averageRating) * 10) / 10;
+        if (!res.written_reviews_count && pd.totalReviews) res.written_reviews_count = Number(pd.totalReviews);
+      }
+    }
+
+    // 5. Next.js Hydration Payload: <script id="__NEXT_DATA__" type="application/json">
     const nextDataMatch = htmlChunk.match(/<script\s+id=["']__NEXT_DATA__["']\s+type=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/i);
     if (nextDataMatch) {
       try {
-        const rawJson = nextDataMatch[1].trim();
-        const parsed = JSON.parse(rawJson);
+        const parsed = JSON.parse(nextDataMatch[1].trim());
         const pageProps = parsed?.props?.pageProps;
-
         if (pageProps) {
-          // Recursive / deep property search in pageProps
           const findInObject = (obj: any, depth = 0) => {
             if (!obj || typeof obj !== 'object' || depth > 4) return;
-
-            // Product name / title
-            if (!res.title && (obj.productName || obj.product_name || obj.productTitle || (obj.title && typeof obj.title === 'string' && obj.title.length > 3) || (obj.name && typeof obj.name === 'string' && obj.name.length > 3))) {
-              res.title = String(obj.productName || obj.product_name || obj.productTitle || obj.title || obj.name).trim();
+            if (!res.title && (obj.productName || obj.product_name || obj.productTitle)) {
+              res.title = decodeHtmlEntities(String(obj.productName || obj.product_name || obj.productTitle)).trim();
             }
-
-            // Brand
-            if (!res.brand && (obj.brandName || obj.brand || obj.brand_name)) {
-              const b = obj.brandName || obj.brand || obj.brand_name;
-              res.brand = typeof b === 'string' ? b.trim() : (b?.name ? String(b.name).trim() : undefined);
+            if (!res.brand && (obj.brandName || obj.brand_name)) {
+              const b = obj.brandName || obj.brand_name;
+              if (typeof b === 'string') res.brand = b.trim();
             }
-
-            // Category
-            if (!res.category && (obj.categoryName || obj.category_name || obj.category)) {
-              const c = obj.categoryName || obj.category_name || obj.category;
-              if (typeof c === 'string') res.category = c.trim();
+            if (!res.category && (obj.categoryName || obj.category_name)) {
+              res.category = String(obj.categoryName || obj.category_name).trim();
             }
-
-            // Price fields
             if (!res.price) {
-              const pVal = obj.sellingPrice ?? obj.finalPrice ?? obj.specialPrice ?? obj.discountedPrice ?? obj.price ?? obj.salePrice ?? obj.priceValue;
-              if (pVal !== undefined && !isNaN(Number(pVal)) && Number(pVal) >= 50) {
-                res.price = Number(pVal);
-              }
+              const pVal = obj.sellingPrice ?? obj.finalPrice ?? obj.specialPrice ?? obj.discountedPrice ?? obj.salePrice;
+              if (pVal !== undefined && !isNaN(Number(pVal)) && Number(pVal) >= 50) res.price = Number(pVal);
             }
-
-            // MRP fields
             if (!res.mrp) {
-              const mrpVal = obj.mrp ?? obj.originalPrice ?? obj.regularPrice ?? obj.listPrice ?? obj.fullPrice ?? obj.strikePrice;
-              if (mrpVal !== undefined && !isNaN(Number(mrpVal)) && Number(mrpVal) >= 50) {
-                res.mrp = Number(mrpVal);
-              }
+              const mrpVal = obj.mrp ?? obj.originalPrice ?? obj.regularPrice ?? obj.listPrice;
+              if (mrpVal !== undefined && !isNaN(Number(mrpVal)) && Number(mrpVal) >= 50) res.mrp = Number(mrpVal);
             }
-
-            // Image
-            if (!res.image && (obj.imageUrl || obj.mainImage || obj.image || obj.primaryImage)) {
-              const img = obj.imageUrl || obj.mainImage || obj.image || obj.primaryImage;
+            if (!res.image && (obj.imageUrl || obj.mainImage || obj.primaryImage)) {
+              const img = obj.imageUrl || obj.mainImage || obj.primaryImage;
               if (typeof img === 'string' && img.startsWith('http')) res.image = img;
-              else if (Array.isArray(img) && img[0] && typeof img[0] === 'string') res.image = img[0];
             }
-
-            // Rating
-            if (!res.rating) {
-              const r = obj.rating ?? obj.ratingValue ?? obj.averageRating ?? obj.avgRating;
-              if (r !== undefined && !isNaN(Number(r)) && Number(r) >= 1 && Number(r) <= 5) {
-                res.rating = Math.round(Number(r) * 10) / 10;
-              }
+            if (!res.rating && (obj.averageRating ?? obj.avgRating)) {
+              const r = Number(obj.averageRating ?? obj.avgRating);
+              if (!isNaN(r) && r >= 1 && r <= 5) res.rating = Math.round(r * 10) / 10;
             }
-
-            // Ratings Count
-            if (!res.ratings_count) {
-              const rc = obj.ratingCount ?? obj.reviewCount ?? obj.totalReviews ?? obj.ratingsCount;
-              if (rc !== undefined && !isNaN(Number(rc)) && Number(rc) > 0) {
-                res.ratings_count = Number(rc);
-              }
+            if (!res.ratings_count && (obj.ratingCount ?? obj.ratingsCount)) {
+              const rc = Number(obj.ratingCount ?? obj.ratingsCount);
+              if (!isNaN(rc) && rc > 0) res.ratings_count = rc;
             }
-
-            // Reviews
+            if (!res.written_reviews_count && obj.reviewCount !== undefined) {
+              const wc = Number(obj.reviewCount);
+              if (!isNaN(wc) && wc >= 0) res.written_reviews_count = wc;
+            }
             if (!res.reviews && (Array.isArray(obj.reviews) || Array.isArray(obj.userReviews))) {
               const rawRevList = Array.isArray(obj.reviews) ? obj.reviews : obj.userReviews;
               const extractedRev: Array<{ review_text: string; rating?: number; reviewer_name?: string; date?: string }> = [];
               for (const item of rawRevList) {
                 if (!item || typeof item !== 'object') continue;
-                const txt = item.reviewText || item.text || item.comment || item.reviewBody || item.description;
+                const txt = item.reviewText || item.text || item.comment || item.reviewBody;
                 if (typeof txt === 'string' && txt.trim().length > 5) {
                   const ratingVal = Number(item.rating || item.stars);
                   extractedRev.push({
@@ -1132,101 +1608,16 @@ export class UrlRetrieverService {
                   });
                 }
               }
-              if (extractedRev.length > 0) {
-                res.reviews = extractedRev;
-              }
+              if (extractedRev.length > 0) res.reviews = extractedRev;
             }
-
             for (const key of Object.keys(obj)) {
-              if (typeof obj[key] === 'object' && obj[key] !== null) {
-                findInObject(obj[key], depth + 1);
-              }
+              if (typeof obj[key] === 'object' && obj[key] !== null) findInObject(obj[key], depth + 1);
             }
           };
-
           findInObject(pageProps);
         }
       } catch {
         // Fall back to DOM parsing
-      }
-    }
-
-    // 2. Generic window.__INITIAL_STATE__ or window.__PRELOADED_STATE__
-    if (!res.price) {
-      const stateMatch = htmlChunk.match(/window\.__INITIAL_STATE__\s*=\s*(\{[\s\S]*?\});/);
-      if (stateMatch) {
-        try {
-          const stateObj = JSON.parse(stateMatch[1]);
-          const p = stateObj?.product || stateObj?.pdp;
-          if (p) {
-            if (p.price && !isNaN(Number(p.price))) res.price = Number(p.price);
-            if (p.mrp && !isNaN(Number(p.mrp))) res.mrp = Number(p.mrp);
-            if (p.title && !res.title) res.title = String(p.title);
-            if (p.brand && !res.brand) res.brand = String(p.brand);
-          }
-        } catch {
-          // Continue
-        }
-      }
-    }
-
-    // 3. Myntra window.__myx SSR payload (pdpData: ratings, topReviews, media, price)
-    const myxMatch = htmlChunk.match(/window\.__myx\s*=\s*(\{[\s\S]*?\})\s*<\/script>/);
-    if (myxMatch) {
-      try {
-        const myx = JSON.parse(myxMatch[1]);
-        const pd = myx?.pdpData;
-        if (pd && typeof pd === 'object') {
-          if (!res.title && pd.name) res.title = String(pd.name).trim();
-          if (!res.brand && pd.brand?.name) res.brand = String(pd.brand.name).trim();
-          if (!res.price && pd.price?.discounted) res.price = Number(pd.price.discounted);
-          if (!res.mrp && (pd.price?.mrp || pd.mrp)) res.mrp = Number(pd.price?.mrp || pd.mrp);
-          const albums = Array.isArray(pd.media?.albums) ? pd.media.albums : [];
-          const imgs: string[] = [];
-          for (const alb of albums) {
-            for (const imgObj of (alb.images || [])) {
-              const rawSrc = imgObj?.secureSrc || imgObj?.imageURL || imgObj?.src;
-              if (typeof rawSrc === 'string' && /^https?:\/\//i.test(rawSrc)) {
-                const resolved = rawSrc
-                  .replace(/\(\$height\)/g, '1080')
-                  .replace(/\(\$qualityPercentage\)/g, '90')
-                  .replace(/\(\$width\)/g, '810');
-                imgs.push(resolved);
-              }
-            }
-          }
-          if (imgs.length > 0) {
-            res.image = res.image || imgs[0];
-            res.images = Array.from(new Set([...(res.images || []), ...imgs])).slice(0, 10);
-          }
-          if (!res.rating && pd.ratings?.averageRating) {
-            const rv = parseFloat(pd.ratings.averageRating);
-            if (!isNaN(rv) && rv >= 1 && rv <= 5) res.rating = Math.round(rv * 10) / 10;
-          }
-          if (!res.ratings_count && pd.ratings?.totalCount) {
-            const tc = parseInt(pd.ratings.totalCount, 10);
-            if (!isNaN(tc) && tc > 0) res.ratings_count = tc;
-          }
-          const topRevs = pd.ratings?.reviewInfo?.topReviews;
-          if (Array.isArray(topRevs) && topRevs.length > 0 && !res.reviews) {
-            const extracted: Array<{ review_text: string; review_title?: string; rating?: number; reviewer_name?: string; date?: string }> = [];
-            for (const r of topRevs) {
-              const txt = r?.review || r?.reviewText || r?.comment;
-              if (typeof txt === 'string' && txt.trim().length > 3) {
-                const rScore = parseFloat(r.userRating ?? r.rating);
-                extracted.push({
-                  review_text: txt.trim(),
-                  rating: !isNaN(rScore) && rScore >= 1 && rScore <= 5 ? rScore : undefined,
-                  reviewer_name: r.userName ? String(r.userName).trim() : undefined,
-                  date: r.updatedAt ? String(r.updatedAt) : undefined,
-                });
-              }
-            }
-            if (extracted.length > 0) res.reviews = extracted;
-          }
-        }
-      } catch {
-        // Ignore malformed __myx JSON
       }
     }
 
@@ -1392,189 +1783,335 @@ export class UrlRetrieverService {
   }
 
   /**
-   * Layer 3: Parses OpenGraph, Twitter, and standard HTML meta tags.
+   * Layer 3: Parses OpenGraph, Twitter, and standard HTML meta tags regardless of attribute ordering.
    */
   public parseMetaTags(htmlChunk: string): Record<string, string> {
     const tags: Record<string, string> = {};
 
-    // Match <meta property="..." content="..."> or <meta name="..." content="...">
-    const metaRegex = /<meta\s+[^>]*?(?:name|property)=["']([^"']+)["'][^>]*?content=["']([^"']*)["'][^>]*?>/gi;
+    const metaRegex = /<meta\b([^>]+)>/gi;
     let match: RegExpExecArray | null;
-
     while ((match = metaRegex.exec(htmlChunk)) !== null) {
-      const key = match[1].toLowerCase();
-      const val = match[2];
-      tags[key] = val;
+      const attrs = match[1];
+      const keyMatch = attrs.match(/(?:name|property|itemprop)\s*=\s*["']([^"']+)["']/i);
+      const valMatch = attrs.match(/content\s*=\s*["']([^"']*)["']/i);
+      if (keyMatch && valMatch) {
+        tags[keyMatch[1].toLowerCase()] = decodeHtmlEntities(valMatch[1]).trim();
+      }
     }
 
-    // Match <title>
-    const titleMatch = htmlChunk.match(/<title[^>]*>([^<]+)<\/title>/i);
+    const titleMatch = htmlChunk.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
     if (titleMatch) {
-      tags['title'] = titleMatch[1].trim();
+      tags['title'] = decodeHtmlEntities(titleMatch[1]).replace(/\s+/g, ' ').trim();
     }
 
     return tags;
   }
 
   /**
-   * Layer 4: Extracts real-world prices directly from semantic DOM selectors and retailer microdata.
-   * Filters out EMI amounts, delivery charges, discounts/savings, and review counts.
+   * Layer 4: Extracts prices strictly from scoped semantic microdata and verified BuyBox/PDP selectors.
+   * Never scans arbitrary page lines, filter dropdowns (e.g. "Under ₹500"), EMI hints, or promotions.
    */
-  public parseDomPrices(htmlChunk: string): {
+  public parseDomPrices(htmlChunk: string, hostname = ''): {
     price?: number;
     mrp?: number;
     effective_offer_price?: number;
+    unavailable?: boolean;
   } {
-    const res: { price?: number; mrp?: number; effective_offer_price?: number } = {};
+    const res: { price?: number; mrp?: number; effective_offer_price?: number; unavailable?: boolean } = {};
+    const hostLower = hostname.toLowerCase();
+
+    const parseAmount = (raw?: string): number | undefined => {
+      if (!raw) return undefined;
+      const val = parseFloat(raw.replace(/,/g, '').trim());
+      return !isNaN(val) && val >= 50 && val <= 10000000 ? Math.round(val * 100) / 100 : undefined;
+    };
 
     // 1. Semantic microdata: itemprop="price"
     const itempropPriceMatch = htmlChunk.match(/itemprop=["']price["'][^>]*?content=["']([\d,]+(?:\.\d+)?)["']/i) ||
                                htmlChunk.match(/itemprop=["']price["'][^>]*>₹?([\d,]+(?:\.\d+)?)/i);
     if (itempropPriceMatch) {
-      const val = parseFloat(itempropPriceMatch[1].replace(/,/g, ''));
-      if (!isNaN(val) && val >= 50 && val <= 1000000) res.price = val;
+      const val = parseAmount(itempropPriceMatch[1]);
+      if (val !== undefined) res.price = val;
     }
 
-    // 2. Flipkart script state: "ppd":{"fsp":828,"finalPrice":928,"mrp":2999...}
-    const ppdMatch = htmlChunk.match(/["']ppd["']\s*:\s*\{([^}]+)\}/);
-    if (ppdMatch) {
-      const block = ppdMatch[1];
-      const fspMatch = block.match(/["']fsp["']\s*:\s*["']?([\d,]+(?:\.\d+)?)/);
-      if (fspMatch) {
-        const val = parseFloat(fspMatch[1].replace(/,/g, ''));
-        if (!isNaN(val) && val > 0) res.price = val;
+    // 2. Amazon scoped BuyBox check (avoids sidebar/ad/filter dropdown ₹500 leakage)
+    if (hostLower.includes('amazon') || (!hostLower && (htmlChunk.includes('id="productTitle"') || htmlChunk.includes('priceToPay') || htmlChunk.includes('a-price-whole')))) {
+      const coreRegion =
+        htmlChunk.match(/id=["']corePriceDisplay_desktop_feature_div["'][\s\S]{0,6000}/i)?.[0] ||
+        htmlChunk.match(/id=["']corePrice_feature_div["'][\s\S]{0,6000}/i)?.[0] ||
+        htmlChunk.match(/id=["']apex_desktop["'][\s\S]{0,6000}/i)?.[0] ||
+        '';
+
+      const amazonPriceContainer = coreRegion || (htmlChunk.includes('priceToPay') ? htmlChunk : '');
+      const amazonScopedMatch =
+        amazonPriceContainer.match(/class=["'][^"']*?priceToPay[^"']*?["'][^>]*>[\s\S]{0,400}?a-price-whole[^>]*>([\d,]+)</i) ||
+        amazonPriceContainer.match(/class=["'][^"']*?priceToPay[^"']*?["'][^>]*>[\s\S]{0,250}?a-offscreen[^>]*>\s*₹?\s*([\d,]+(?:\.\d+)?)/i) ||
+        amazonPriceContainer.match(/class=["'][^"']*?apexPriceToPay[^"']*?["'][^>]*>[\s\S]{0,250}?a-offscreen[^>]*>\s*₹?\s*([\d,]+(?:\.\d+)?)/i) ||
+        amazonPriceContainer.match(/<span\s+class=["'][^"']*?a-price-whole[^"']*?["'][^>]*>([\d,]+)<\/span>/i) ||
+        coreRegion.match(/<span\s+class=["'][^"']*?a-offscreen[^"']*?["'][^>]*>\s*₹?\s*([\d,]+(?:\.\d+)?)/i) ||
+        htmlChunk.match(/id=["'](?:priceblock_ourprice|priceblock_dealprice|priceblock_saleprice)["'][^>]*>\s*₹?\s*([\d,]+(?:\.\d+)?)/i);
+
+      if (amazonScopedMatch && !res.price) {
+        const val = parseAmount(amazonScopedMatch[1]);
+        if (val !== undefined) res.price = val;
       }
-      const mrpMatch = block.match(/["']mrp["']\s*:\s*["']?([\d,]+(?:\.\d+)?)/);
-      if (mrpMatch) {
-        const val = parseFloat(mrpMatch[1].replace(/,/g, ''));
-        if (!isNaN(val) && val > 0) res.mrp = val;
+
+      const mrpScope = coreRegion || htmlChunk.match(/id=["'](?:corePrice|apex_desktop)[\s\S]{0,4000}/i)?.[0] || (htmlChunk.includes('basisPrice') ? htmlChunk : '');
+      const amazonMrpMatch =
+        mrpScope.match(/class=["'][^"']*?basisPrice[^"']*?["'][\s\S]{0,400}?a-offscreen[^>]*>\s*₹?\s*([\d,]+(?:\.\d+)?)/i) ||
+        mrpScope.match(/class=["'][^"']*?a-text-price[^"']*?["'][\s\S]{0,250}?a-offscreen[^>]*>\s*₹?\s*([\d,]+(?:\.\d+)?)/i);
+      if (amazonMrpMatch && !res.mrp) {
+        const val = parseAmount(amazonMrpMatch[1]);
+        if (val !== undefined) res.mrp = val;
       }
-      const nepMatch = block.match(/["']nepPrice["']\s*:\s*["']?([\d,]+(?:\.\d+)?)/);
-      if (nepMatch) {
-        const val = parseFloat(nepMatch[1].replace(/,/g, ''));
-        if (!isNaN(val) && val > 0) res.effective_offer_price = val;
+
+      // Detect Amazon Out of Stock / Unavailable when no BuyBox price exists
+      const buyboxAvail = htmlChunk.match(/id=["'](?:availability|outOfStock|outOfStockBuyBox_feature_div)["'][\s\S]{0,1200}/i)?.[0] || '';
+      if (
+        !res.price &&
+        (/id=["']outOfStock(?:BuyBox_feature_div)?["']/i.test(htmlChunk) ||
+          /Currently unavailable|Out of Stock|We don't know when or if this item will be back/i.test(buyboxAvail))
+      ) {
+        res.unavailable = true;
       }
-    }
-
-    // Flipkart DOM patterns: Modern Nx9bqj and legacy _30jeq3
-    const flipkartPriceMatch = htmlChunk.match(/class=["'][^"']*?(?:Nx9bqj|_30jeq3)[^"']*?["'][^>]*>₹?([\d,]+)/i);
-    if (flipkartPriceMatch && !res.price) {
-      const val = parseFloat(flipkartPriceMatch[1].replace(/,/g, ''));
-      if (!isNaN(val) && val > 0) res.price = val;
-    }
-    const flipkartMrpMatch = htmlChunk.match(/class=["'][^"']*?(?:yRaY8j|_3I9_wc)[^"']*?["'][^>]*>₹?([\d,]+)/i);
-    if (flipkartMrpMatch && !res.mrp) {
-      const val = parseFloat(flipkartMrpMatch[1].replace(/,/g, ''));
-      if (!isNaN(val) && val > 0) res.mrp = val;
-    }
-
-    // 3. Amazon India patterns:
-    const amazonPriceMatch = htmlChunk.match(/<span\s+class=["'][^"']*?a-price-whole[^"']*?["'][^>]*>([\d,]+)<\/span>/i) ||
-                             htmlChunk.match(/<span\s+class=["'][^"']*?a-offscreen[^"']*?["'][^>]*>₹?([\d,]+(?:\.\d+)?)/i) ||
-                             htmlChunk.match(/class=["'][^"']*?apexPriceToPay[^"']*?["'][^>]*>[\s\S]*?₹?([\d,]+(?:\.\d+)?)/i);
-    if (amazonPriceMatch && !res.price) {
-      const val = parseFloat(amazonPriceMatch[1].replace(/,/g, ''));
-      if (!isNaN(val) && val > 0) res.price = val;
-    }
-    const amazonMrpMatch = htmlChunk.match(/class=["'][^"']*?a-text-price[^"']*?["'][^>]*>[\s\S]*?<span\s+class=["'][^"']*?a-offscreen[^"']*?["'][^>]*>₹?([\d,]+(?:\.\d+)?)/i) ||
-                           htmlChunk.match(/class=["'][^"']*?basisPrice[^"']*?["'][^>]*>[\s\S]*?<span\s+class=["'][^"']*?a-offscreen[^"']*?["'][^>]*>₹?([\d,]+(?:\.\d+)?)/i);
-    if (amazonMrpMatch && !res.mrp) {
-      const val = parseFloat(amazonMrpMatch[1].replace(/,/g, ''));
-      if (!isNaN(val) && val > 0) res.mrp = val;
-    }
-
-    // Myntra Price & MRP
-    const myntraPriceMatch = htmlChunk.match(/class=["'][^"']*?pdp-price[^"']*?["'][^>]*>(?:<strong[^>]*>)?\s*₹?\s*([\d,]+)/i);
-    if (myntraPriceMatch && !res.price) {
-      const val = parseFloat(myntraPriceMatch[1].replace(/,/g, ''));
-      if (!isNaN(val) && val > 0) res.price = val;
-    }
-    const myntraMrpMatch = htmlChunk.match(/class=["'][^"']*?pdp-mrp[^"']*?["'][^>]*>(?:<s[^>]*>)?\s*₹?\s*([\d,]+)/i);
-    if (myntraMrpMatch && !res.mrp) {
-      const val = parseFloat(myntraMrpMatch[1].replace(/,/g, ''));
-      if (!isNaN(val) && val > 0) res.mrp = val;
-    }
-
-    // AJIO Price & MRP
-    const ajioPriceMatch = htmlChunk.match(/class=["'][^"']*?prod-sp[^"']*?["'][^>]*>\s*₹?\s*([\d,]+)/i);
-    if (ajioPriceMatch && !res.price) {
-      const val = parseFloat(ajioPriceMatch[1].replace(/,/g, ''));
-      if (!isNaN(val) && val > 0) res.price = val;
-    }
-    const ajioMrpMatch = htmlChunk.match(/class=["'][^"']*?prod-cp[^"']*?["'][^>]*>\s*₹?\s*([\d,]+)/i);
-    if (ajioMrpMatch && !res.mrp) {
-      const val = parseFloat(ajioMrpMatch[1].replace(/,/g, ''));
-      if (!isNaN(val) && val > 0) res.mrp = val;
-    }
-
-    // 4. Decathlon Price Patterns:
-    // Decathlon displays: ₹2,499 MRP ₹3,399, or .selling-price and .cross-price
-    const decathlonPriceMatch = htmlChunk.match(/class=["'][^"']*?(?:selling-price|pdp-price)[^"']*?["'][^>]*>₹?\s*([\d,]+)/i) ||
-                                htmlChunk.match(/₹\s*([\d,]+)\s*(?:<[^>]+>\s*)*MRP\s*₹\s*([\d,]+)/i) ||
-                                htmlChunk.match(/class=["'][^"']*?price[^"']*?["'][^>]*>₹\s*([\d,]+)/i);
-    if (decathlonPriceMatch && !res.price) {
-      const val = parseFloat(decathlonPriceMatch[1].replace(/,/g, ''));
-      if (!isNaN(val) && val >= 50) res.price = val;
-      if (decathlonPriceMatch[2] && !res.mrp) {
-        const mrpVal = parseFloat(decathlonPriceMatch[2].replace(/,/g, ''));
-        if (!isNaN(mrpVal) && mrpVal >= val) res.mrp = mrpVal;
-      }
-    }
-    const decathlonMrpMatch = htmlChunk.match(/class=["'][^"']*?(?:cross-price|strike-price)[^"']*?["'][^>]*>₹?\s*([\d,]+)/i) ||
-                              htmlChunk.match(/data-testid=["']mrp["'][^>]*>₹?\s*([\d,]+)/i);
-    if (decathlonMrpMatch && !res.mrp) {
-      const mrpVal = parseFloat(decathlonMrpMatch[1].replace(/,/g, ''));
-      if (!isNaN(mrpVal) && mrpVal >= 50) res.mrp = mrpVal;
-    }
-
-    // 5. Croma Price Patterns (cp-price, new-price, final-price)
-    const cromaPriceMatch = htmlChunk.match(/class=["'][^"']*?(?:cp-price|new-price|final-price)[^"']*?["'][^>]*>₹?([\d,]+(?:\.\d+)?)/i);
-    if (cromaPriceMatch && !res.price) {
-      const val = parseFloat(cromaPriceMatch[1].replace(/,/g, ''));
-      if (!isNaN(val) && val >= 50) res.price = val;
-    }
-    const cromaMrpMatch = htmlChunk.match(/class=["'][^"']*?(?:old-price|strike|mrp)[^"']*?["'][^>]*>₹?([\d,]+(?:\.\d+)?)/i);
-    if (cromaMrpMatch && !res.mrp) {
-      const val = parseFloat(cromaMrpMatch[1].replace(/,/g, ''));
-      if (!isNaN(val) && val >= 50) res.mrp = val;
-    }
-
-    // 6. Adidas Price Patterns (gl-price-item)
-    const adidasPriceMatch = htmlChunk.match(/class=["'][^"']*?gl-price-item--sale[^"']*?["'][^>]*>₹?([\d,]+(?:\.\d+)?)/i) ||
-                             htmlChunk.match(/class=["'][^"']*?gl-price-item[^"']*?["'][^>]*>₹?([\d,]+(?:\.\d+)?)/i);
-    if (adidasPriceMatch && !res.price) {
-      const val = parseFloat(adidasPriceMatch[1].replace(/,/g, ''));
-      if (!isNaN(val) && val >= 50) res.price = val;
-    }
-
-    // 7. Generic Semantic MRP / Strike Price Fallback across all retailers
-    if (!res.mrp) {
-      const genericMrpMatch = htmlChunk.match(/(?:MRP|Original\s*Price|Regular\s*Price|strike)[\s\S]{0,30}?₹\s*([\d,]+(?:\.\d+)?)/i) ||
-                              htmlChunk.match(/MRP\s*[:\-]?\s*₹?\s*([\d,]+(?:\.\d+)?)/i);
-      if (genericMrpMatch) {
-        const val = parseFloat(genericMrpMatch[1].replace(/,/g, ''));
-        if (!isNaN(val) && val >= (res.price || 50) && val <= 1000000) res.mrp = val;
+      if (hostLower.includes('amazon') || res.price !== undefined || res.mrp !== undefined || res.unavailable) {
+        return res;
       }
     }
 
-    // 7. Generic Visible Price with Rupee Symbol
-    // Exclude EMI: (EMI, /month, /mo, per month) and delivery
-    if (!res.price) {
-      const lines = htmlChunk.split(/[\r\n]+/);
-      for (const line of lines) {
-        if (/emi|month|\/mo|delivery|shipping|save\s*₹|discount/i.test(line)) continue;
-        const rupeeMatch = line.match(/(?:₹|Rs\.?|INR)\s*([\d,]+(?:\.\d+)?)/i);
-        if (rupeeMatch) {
-          const val = parseFloat(rupeeMatch[1].replace(/,/g, ''));
-          if (!isNaN(val) && val >= 99 && val <= 500000) {
-            res.price = val;
-            break;
-          }
+    // 3. Flipkart scoped DOM selectors
+    if (hostLower.includes('flipkart') || htmlChunk.includes('__INITIAL_STATE__') || !hostLower) {
+      const ppdMatch = htmlChunk.match(/["']ppd["']\s*:\s*\{([^}]+)\}/);
+      if (ppdMatch) {
+        const block = ppdMatch[1];
+        const fspMatch = block.match(/["']fsp["']\s*:\s*["']?([\d,]+(?:\.\d+)?)/);
+        const mrpMatch = block.match(/["']mrp["']\s*:\s*["']?([\d,]+(?:\.\d+)?)/);
+        const nepMatch = block.match(/["']nepPrice["']\s*:\s*["']?([\d,]+(?:\.\d+)?)/);
+        if (fspMatch && !res.price) res.price = parseAmount(fspMatch[1]);
+        if (mrpMatch && !res.mrp) res.mrp = parseAmount(mrpMatch[1]);
+        if (nepMatch) res.effective_offer_price = parseAmount(nepMatch[1]);
+      }
+
+      const flipkartPriceMatch = htmlChunk.match(/class=["'][^"']*?(?:Nx9bqj\s+CxhGGd|Nx9bqj|_30jeq3\s+_16Jk6d|_30jeq3)[^"']*?["'][^>]*>\s*₹?\s*([\d,]+)/i);
+      if (flipkartPriceMatch && !res.price) res.price = parseAmount(flipkartPriceMatch[1]);
+      const flipkartMrpMatch = htmlChunk.match(/class=["'][^"']*?(?:yRaY8j\s+A6\+E6v|yRaY8j|_3I9_wc)[^"']*?["'][^>]*>\s*₹?\s*([\d,]+)/i);
+      if (flipkartMrpMatch && !res.mrp) res.mrp = parseAmount(flipkartMrpMatch[1]);
+      if (hostLower.includes('flipkart') || res.price !== undefined || res.mrp !== undefined) {
+        return res;
+      }
+    }
+
+    // 4. Myntra DOM fallback
+    if (hostLower.includes('myntra') || htmlChunk.includes('pdp-price')) {
+      const myntraPriceMatch = htmlChunk.match(/class=["'][^"']*?pdp-price[^"']*?["'][^>]*>\s*(?:<strong[^>]*>)?\s*₹?\s*([\d,]+)/i);
+      if (myntraPriceMatch && !res.price) res.price = parseAmount(myntraPriceMatch[1]);
+      const myntraMrpMatch = htmlChunk.match(/class=["'][^"']*?pdp-mrp[^"']*?["'][^>]*>\s*(?:<s[^>]*>)?\s*₹?\s*([\d,]+)/i);
+      if (myntraMrpMatch && !res.mrp) res.mrp = parseAmount(myntraMrpMatch[1]);
+    }
+
+    // 5. AJIO DOM fallback
+    if (hostLower.includes('ajio') || !hostLower) {
+      const ajioPriceMatch = htmlChunk.match(/class=["'][^"']*?prod-sp[^"']*?["'][^>]*>\s*₹?\s*([\d,]+)/i);
+      if (ajioPriceMatch && !res.price) res.price = parseAmount(ajioPriceMatch[1]);
+      const ajioMrpMatch = htmlChunk.match(/class=["'][^"']*?prod-cp[^"']*?["'][^>]*>\s*₹?\s*([\d,]+)/i);
+      if (ajioMrpMatch && !res.mrp) res.mrp = parseAmount(ajioMrpMatch[1]);
+    }
+
+    // 6. Decathlon DOM fallback
+    if (hostLower.includes('decathlon') || !hostLower) {
+      const decathlonPriceMatch = htmlChunk.match(/class=["'][^"']*?(?:selling-price|pdp-price)[^"']*?["'][^>]*>₹?\s*([\d,]+)/i) ||
+                                  htmlChunk.match(/₹\s*([\d,]+)\s*(?:<[^>]+>\s*)*MRP\s*₹\s*([\d,]+)/i);
+      if (decathlonPriceMatch && !res.price) {
+        const val = parseAmount(decathlonPriceMatch[1]);
+        if (val !== undefined) res.price = val;
+        if (decathlonPriceMatch[2] && !res.mrp) {
+          const mrpVal = parseAmount(decathlonPriceMatch[2]);
+          if (mrpVal !== undefined && (!val || mrpVal >= val)) res.mrp = mrpVal;
         }
       }
+      const decathlonMrpMatch = htmlChunk.match(/class=["'][^"']*?(?:cross-price|strike-price)[^"']*?["'][^>]*>₹?\s*([\d,]+)/i) ||
+                                htmlChunk.match(/data-testid=["']mrp["'][^>]*>₹?\s*([\d,]+)/i);
+      if (decathlonMrpMatch && !res.mrp) res.mrp = parseAmount(decathlonMrpMatch[1]);
+    }
+
+    // 7. Croma / Adidas scoped DOM fallback
+    if (hostLower.includes('croma') || !hostLower) {
+      const cromaPriceMatch = htmlChunk.match(/class=["'][^"']*?(?:cp-price|new-price|final-price)[^"']*?["'][^>]*>₹?([\d,]+(?:\.\d+)?)/i);
+      if (cromaPriceMatch && !res.price) res.price = parseAmount(cromaPriceMatch[1]);
+      const cromaMrpMatch = htmlChunk.match(/class=["'][^"']*?(?:old-price|strike-price)[^"']*?["'][^>]*>₹?([\d,]+(?:\.\d+)?)/i);
+      if (cromaMrpMatch && !res.mrp) res.mrp = parseAmount(cromaMrpMatch[1]);
+    }
+    if (hostLower.includes('adidas') || !hostLower) {
+      const adidasPriceMatch = htmlChunk.match(/class=["'][^"']*?gl-price-item--sale[^"']*?["'][^>]*>₹?([\d,]+(?:\.\d+)?)/i) ||
+                               htmlChunk.match(/class=["'][^"']*?gl-price-item[^"']*?["'][^>]*>₹?([\d,]+(?:\.\d+)?)/i);
+      if (adidasPriceMatch && !res.price) res.price = parseAmount(adidasPriceMatch[1]);
     }
 
     return res;
+  }
+
+  /**
+   * Extracts real marketplace DOM details: breadcrumbs/category, seller/fulfillment,
+   * feature bullets/description, specification tables, and separate ratings vs written review counts.
+   */
+  public parseDomProductDetails(htmlChunk: string, hostname = ''): {
+    brand?: string;
+    category?: string;
+    description?: string;
+    seller?: string;
+    fulfillment?: string;
+    specs?: Record<string, string>;
+    rating?: number;
+    ratings_count?: number;
+    written_reviews_count?: number;
+    availability?: string;
+  } {
+    const out: {
+      brand?: string;
+      category?: string;
+      description?: string;
+      seller?: string;
+      fulfillment?: string;
+      specs?: Record<string, string>;
+      rating?: number;
+      ratings_count?: number;
+      written_reviews_count?: number;
+      availability?: string;
+    } = {};
+    const specs: Record<string, string> = {};
+    const hostLower = hostname.toLowerCase();
+
+    // Breadcrumbs / Category
+    if (hostLower.includes('amazon') || htmlChunk.includes('wayfinding-breadcrumbs')) {
+      const crumbDiv = htmlChunk.match(/id=["']wayfinding-breadcrumbs_feature_div["'][\s\S]*?<\/div>/i)?.[0];
+      if (crumbDiv) {
+        const crumbs = Array.from(crumbDiv.matchAll(/<a[^>]*>([\s\S]*?)<\/a>/gi))
+          .map((m) => decodeHtmlEntities(m[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim())
+          .filter(Boolean);
+        if (crumbs.length > 0) {
+          out.category = crumbs[crumbs.length - 1];
+        }
+      }
+
+      // Seller & Fulfillment on Amazon
+      const merchantDiv =
+        htmlChunk.match(/id=["']merchant-info["'][\s\S]*?<\/div>/i)?.[0] ||
+        htmlChunk.match(/id=["']offer-display-features["'][\s\S]{0,4000}/i)?.[0] ||
+        '';
+
+      const sellerMatch =
+        htmlChunk.match(/id=["']sellerProfileTriggerId["'][^>]*>([^<]+)<\/a>/i) ||
+        merchantDiv.match(/Sold by[\s\S]{0,180}?<a[^>]*>([^<]+)<\/a>/i) ||
+        merchantDiv.match(/Sold by\s*:?\s*<span[^>]*>([^<]+)<\/span>/i);
+      if (sellerMatch && sellerMatch[1]) {
+        const s = decodeHtmlEntities(sellerMatch[1]).replace(/\s+/g, ' ').trim();
+        if (s && !/^(amazon|returns|policy|details)$/i.test(s)) out.seller = s;
+      }
+
+      if (
+        /Fulfilled by Amazon/i.test(htmlChunk) ||
+        /Ships from[\s\S]{0,120}?Amazon/i.test(merchantDiv) ||
+        htmlChunk.includes('amazon.in/gp/help/customer/display.html?nodeId=200904360')
+      ) {
+        out.fulfillment = 'Fulfilled by Amazon (FBA Warehouse)';
+      }
+
+      // Feature bullets -> description
+      const bulletBlock = htmlChunk.match(/id=["']feature-bullets["'][\s\S]*?<\/ul>/i)?.[0];
+      if (bulletBlock) {
+        const bullets = Array.from(bulletBlock.matchAll(/<span\s+class=["']a-list-item["'][^>]*>([\s\S]*?)<\/span>/gi))
+          .map((m) => decodeHtmlEntities(m[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim())
+          .filter((b) => b.length > 8 && !/^Make sure this fits/i.test(b));
+        if (bullets.length > 0) {
+          out.description = bullets.slice(0, 4).join(' • ').slice(0, 700);
+        }
+      }
+
+      // Amazon technical spec tables
+      const techSection =
+        htmlChunk.match(/id=["']productDetails_techSpec_section_1["'][\s\S]*?<\/table>/i)?.[0] ||
+        htmlChunk.match(/class=["'][^"']*?prodDetTable[^"']*?["'][\s\S]*?<\/table>/i)?.[0] ||
+        '';
+      for (const row of techSection.matchAll(/<th[^>]*>([\s\S]*?)<\/th>\s*<td[^>]*>([\s\S]*?)<\/td>/gi)) {
+        const k = decodeHtmlEntities(row[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+        const v = decodeHtmlEntities(row[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+        if (k && v && k.length < 60 && v.length < 180 && Object.keys(specs).length < 12) {
+          specs[k] = v;
+        }
+      }
+
+      // Written reviews count (strictly distinct from ratings count)
+      const writtenMatch =
+        htmlChunk.match(/data-hook=["']cr-filter-info-review-rating-count["'][^>]*>([\s\S]*?)<\/div>/i)?.[1]?.match(/([0-9,]+)\s*with\s*reviews/i) ||
+        htmlChunk.match(/([0-9,]+)\s*with\s*reviews/i);
+      if (writtenMatch) {
+        const wc = parseInt(writtenMatch[1].replace(/,/g, ''), 10);
+        if (!isNaN(wc) && wc >= 0) out.written_reviews_count = wc;
+      }
+
+      // Brand byline on Amazon ("Visit the Casio Store" / "Brand: Sony")
+      const bylineMatch = htmlChunk.match(/<a[^>]+id=["']bylineInfo["'][^>]*>([\s\S]*?)<\/a>/i);
+      if (bylineMatch?.[1]) {
+        const rawByline = decodeHtmlEntities(bylineMatch[1].replace(/<[^>]+>/g, ' '))
+          .replace(/^Visit the\s+/i, '')
+          .replace(/\s+Store$/i, '')
+          .replace(/^Brand:\s*/i, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (rawByline && rawByline.length < 50) {
+          out.brand = rawByline;
+        }
+      }
+
+      const availDiv = htmlChunk.match(/id=["']availability["'][\s\S]{0,600}/i)?.[0] || '';
+      if (/id=["']outOfStock(?:BuyBox_feature_div)?["']/i.test(htmlChunk) || /Currently unavailable|Out of Stock|We don't know when/i.test(availDiv)) {
+        out.availability = 'OUT_OF_STOCK';
+      } else if (/\bIn stock\b/i.test(availDiv)) {
+        out.availability = 'IN_STOCK';
+      }
+    }
+
+    // Flipkart DOM Seller, Ratings vs Written Counts
+    if (hostLower.includes('flipkart')) {
+      const fkSellerMatch =
+        htmlChunk.match(/id=["']sellerName["'][\s\S]{0,200}?<span>([^<]+)<\/span>/i) ||
+        htmlChunk.match(/class=["'][^"']*?(?:_3enT-a|yeLeUj)[^"']*?["'][^>]*>([^<]+)</i);
+      if (fkSellerMatch && fkSellerMatch[1]) {
+        out.seller = decodeHtmlEntities(fkSellerMatch[1]).trim();
+      }
+      if (htmlChunk.includes('F-Assured') || htmlChunk.includes('plus-badge')) {
+        out.fulfillment = 'Flipkart Assured (F-Assured Warehouse)';
+      }
+
+      const fkCountBlock = htmlChunk.match(/class=["'][^"']*?(?:_2_R_DZ|Wphh3N)[^"']*?["'][^>]*>([\s\S]{0,300}?)<\/span>\s*<\/span>/i)?.[0] || '';
+      const fkRatings = fkCountBlock.match(/([0-9,]+)\s*Ratings/i);
+      const fkReviews = fkCountBlock.match(/([0-9,]+)\s*Reviews/i);
+      if (fkRatings) out.ratings_count = parseInt(fkRatings[1].replace(/,/g, ''), 10);
+      if (fkReviews) out.written_reviews_count = parseInt(fkReviews[1].replace(/,/g, ''), 10);
+    }
+
+    // Ratings fallback across Amazon / Flipkart DOM
+    const ratingMatch =
+      htmlChunk.match(/id=["']acrPopover["'][^>]*?title=["']([0-9.]+)\s*out of/i) ||
+      htmlChunk.match(/class=["'][^"']*?a-icon-star[^"']*?["'][^>]*><span[^>]*>([0-9.]+)\s*out of/i) ||
+      htmlChunk.match(/class=["'][^"']*?(?:_3LWZlK|XQDdHH)[^"']*?["'][^>]*>([0-9.]+)/i);
+    if (ratingMatch) {
+      const rv = parseFloat(ratingMatch[1]);
+      if (!isNaN(rv) && rv >= 1 && rv <= 5) out.rating = Math.round(rv * 10) / 10;
+    }
+
+    if (!out.ratings_count) {
+      const countMatch =
+        htmlChunk.match(/id=["']acrCustomerReviewText["'][^>]*>([0-9,]+)/i) ||
+        htmlChunk.match(/data-hook=["']total-review-count["'][^>]*>([0-9,]+)/i);
+      if (countMatch) {
+        const rc = parseInt(countMatch[1].replace(/,/g, ''), 10);
+        if (!isNaN(rc) && rc > 0) out.ratings_count = rc;
+      }
+    }
+
+    if (Object.keys(specs).length > 0) out.specs = specs;
+    return out;
   }
 
   /**

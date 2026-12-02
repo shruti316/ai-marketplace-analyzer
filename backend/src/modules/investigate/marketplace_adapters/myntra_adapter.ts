@@ -7,7 +7,7 @@ export class MyntraAdapter implements MarketplaceAdapter {
 
   canHandle(url: URL): boolean {
     const host = url.hostname.toLowerCase();
-    return host === 'myntra.com' || host.endsWith('.myntra.com');
+    return host === 'myntra.com' || host.endsWith('.myntra.com') || host === 'myntr.in';
   }
 
   extractIdentifier(url: URL): string | null {
@@ -102,10 +102,7 @@ export class MyntraAdapter implements MarketplaceAdapter {
       fulfillment_type: null,
       main_image_url: undefined,
       gallery_images: [],
-      specs: {
-        'Material': 'Cotton / Synthetic Blend',
-        'Wash Care': 'Hand Wash Separately',
-      },
+      specs: {},
       marketplace: this.platformName,
       raw_url: url.toString(),
       extraction_provenance: 'MARKETPLACE_SLUG_DERIVED',

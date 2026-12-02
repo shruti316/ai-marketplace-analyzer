@@ -632,18 +632,24 @@ export const investigateService = {
   },
 
   /**
-   * Queries the grounded conversational AI assistant with product context.
+   * Queries the grounded conversational AI assistant with full investigation & product context.
    */
   async chatAssistant(
     query: string,
     canonicalProductId?: string,
-    conversationHistory?: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>
+    conversationHistory?: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>,
+    options?: {
+      investigationId?: string;
+      reportContext?: Record<string, any>;
+    }
   ): Promise<AssistantChatResult> {
     const response = await apiClient.post<ApiResponse<AssistantChatResult>>(
       '/api/v1/assistant/chat',
       {
         query,
         canonical_product_id: canonicalProductId,
+        investigation_id: options?.investigationId,
+        report_context: options?.reportContext,
         conversation_history: conversationHistory,
       }
     );

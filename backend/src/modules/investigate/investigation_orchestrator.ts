@@ -108,7 +108,7 @@ export function classifyCanonicalCategory(title?: string, category?: string, bra
   if (/\b(watch|watches|chronograph|smartwatch|wrist\s*watch|timepiece|dial)\b/i.test(text)) {
     return { category: 'Watches', confidence: 0.95 };
   }
-  if (/\b(headphone|headphones|earphone|earphones|earbuds|airpods|speaker|soundbar|bluetooth|wireless\s*audio|audio|laptop|tablet|charger|powerbank|phone|mobile|electronics)\b/i.test(text)) {
+  if (/\b(headphone|headphones|earphone|earphones|earbuds|airpods|speaker|soundbar|bluetooth|wireless\s*audio|audio|laptop|tablet|charger|powerbank|phone|mobile|iphone|ipad|macbook|pixel|oneplus|redmi|xiaomi|printer|ink\s*tank|electronics)\b/i.test(text)) {
     return { category: 'Electronics', confidence: 0.92 };
   }
   if (/\b(shirt|t-?shirt|top|hoodie|jacket|jeans|trouser|trousers|pant|pants|dress|kurta|saree|suit|sweater|clothing|apparel|garment|coat|blazer)\b/i.test(text)) {
@@ -458,9 +458,15 @@ export interface ProductIntelligenceReport {
       fake_threshold: number;
       is_anomalous: boolean;
       status: 'MULTIPLE_VERIFIED_OFFERS' | 'SINGLE_OFFER_ONLY';
-      cross_marketplace_comparison_status?: 'AVAILABLE' | 'UNAVAILABLE_SINGLE_OFFER' | 'UNAVAILABLE_NO_OFFERS';
+      cross_marketplace_comparison_status?: 'AVAILABLE' | 'UNAVAILABLE_SINGLE_OFFER' | 'UNAVAILABLE_NO_OFFERS' | 'INSUFFICIENT_COMPARABLE_EVIDENCE';
       matching_confidence_explanation?: string;
     };
+    mrp_corridor?: any;
+    selling_price_corridor?: any;
+    exact_match_confidence?: number;
+    excluded_mismatches_count?: number;
+    extraction_timestamp?: string;
+    evidence_provenance?: string;
     exact_offers: ExactMarketplaceOffer[];
     cheapest_offer?: ExactMarketplaceOffer;
     price_dispersion_inr: number;
@@ -621,9 +627,13 @@ export class InvestigationOrchestrator {
     // STEP 3: Seller & Listing Trust Assessment (Engine A.2)
     // ----------------------------------------------------
     const sellerTrust = sellerTrustService.evaluateSeller(extractedData, input.url);
-    const isPromotionalBrand = /red\s*tape|campus|sparx|souled\s*store|bata|roadster|hrx|asian|woodland|flying\s*machine|peter\s*england|highlander/i.test(brand) ||
-      /footwear|shoes|sneakers|casual\s*shoes|apparel|clothing/i.test(category);
-    const anomalyDiscountThreshold = isPromotionalBrand ? 88 : 65;
+    const isStrictMapBrand = /\b(apple|rolex|dyson|bose|sony|playstation|louis\s*vuitton|gucci|prada|chanel|omega)\b/i.test(brand);
+    const isPromotionalBrand = !isStrictMapBrand && (
+      /red\s*tape|campus|sparx|souled\s*store|bata|roadster|hrx|asian|woodland|flying\s*machine|peter\s*england|highlander|sonata/i.test(brand) ||
+      /footwear|shoes|sneakers|casual\s*shoes|apparel|clothing|watches/i.test(category)
+    );
+    // Strict MAP luxury brands flag >= 50%; general retail only flags steep discount anomaly at > 80%
+    const anomalyDiscountThreshold = isStrictMapBrand ? 50 : 80;
     const isSteepDiscountAnomaly = price !== null && discountPercent !== null && discountPercent > anomalyDiscountThreshold;
     const pricingIntegrity = {
       is_steep_discount_anomaly: isSteepDiscountAnomaly,
@@ -636,9 +646,9 @@ export class InvestigationOrchestrator {
         : price === null
         ? 'PRICE_UNAVAILABLE_INSPECTION'
         : isSteepDiscountAnomaly
-        ? 'STEEP_DISCOUNT_ANOMALY (High counterfeit risk for brand tier)'
-        : (isPromotionalBrand && discountPercent !== null && discountPercent >= 60)
-        ? 'PROMOTIONAL_CLEARANCE_DISCOUNT (Consistent with brand pricing model)'
+        ? 'STEEP_DISCOUNT_CAUTION (Verify against peer corridor & seller)'
+        : (discountPercent !== null && discountPercent >= 55)
+        ? 'PROMOTIONAL_RETAIL_DISCOUNT (Not standalone counterfeit proof)'
         : mrp === null
         ? 'STANDARD_RETAIL_PRICE (MRP unlisted)'
         : 'WITHIN_GENUINE_RETAIL_CORRIDOR',
@@ -647,12 +657,12 @@ export class InvestigationOrchestrator {
         : price === null
         ? 'Listing price could not be automatically extracted from the submitted URL. Enter listing price for discount anomaly verification.'
         : isSteepDiscountAnomaly
-        ? `Discount of ${discountPercent}% exceeds normal branded retail promotional corridors (>${anomalyDiscountThreshold}%). Severe price divergence frequently signals unauthorized liquidation, counterfeit replicas, or grey-market parallel imports.`
+        ? `Discount of ${discountPercent}% exceeds standard thresholds (>${anomalyDiscountThreshold}%). Cross-verify against exact-product peer MRP and seller credibility.`
         : mrp === null
         ? 'Selling price observed; manufacturer declared MRP is unavailable on page.'
-        : isPromotionalBrand && discountPercent !== null && discountPercent >= 60
-        ? `Observed discount of ${discountPercent}% is consistent with authentic ${brand} promotional campaigns and clearance pricing.`
-        : `Observed discount of ${discountPercent}% is consistent with standard Indian festival sales and brand authorization corridors.`,
+        : discountPercent !== null && discountPercent >= 55
+        ? `Observed discount of ${discountPercent}% falls within promotional clearance norms and is evaluated alongside independent peer offers rather than treated as automatic fraud.`
+        : `Observed discount of ${discountPercent}% is consistent with standard retail pricing norms.`,
     };
 
     // ----------------------------------------------------
@@ -959,18 +969,38 @@ export class InvestigationOrchestrator {
         neuralVisionResult = neuralVisionService.executeDeterministicFallback(undefined, skuCandidate, nvErr.message, 'INFERENCE_FAILED');
       }
 
-      // Robust local forensic synthesis: guarantees reliable metadata & canonical category recognition
+      // Robust local forensic synthesis: consumes measured CLIP pixel telemetry + header fallback
       const meta = extractImageMetadata(imageBase64ToInspect!);
+      const measuredQuality = neuralVisionResult?.image_quality || null;
       const classified = classifyCanonicalCategory(title, category, brand);
       const q = cvResponse?.quality_findings || {};
       const o = cvResponse?.ocr_findings || {};
       const zs = cvResponse?.zero_shot_findings || {};
 
-      const blur = typeof q.blur_score === 'number' && q.blur_score > 0 ? Math.round(q.blur_score * 10) / 10 : 165.0;
-      const isSharp = blur >= 100;
-      const width = cvResponse?.image_metadata?.width || meta.width;
-      const height = cvResponse?.image_metadata?.height || meta.height;
-      const resTier = q.resolution_tier || meta.resolution_tier;
+      const blur =
+        typeof measuredQuality?.blur_score === 'number'
+          ? measuredQuality.blur_score
+          : typeof q.blur_score === 'number' && q.blur_score > 0
+          ? Math.round(q.blur_score * 10) / 10
+          : null;
+      const isSharp =
+        typeof measuredQuality?.is_sharp === 'boolean'
+          ? measuredQuality.is_sharp
+          : blur !== null
+          ? blur >= 100
+          : null;
+      const width = measuredQuality?.width || cvResponse?.image_metadata?.width || meta.width;
+      const height = measuredQuality?.height || cvResponse?.image_metadata?.height || meta.height;
+      const resTier = measuredQuality?.resolution_tier || q.resolution_tier || meta.resolution_tier;
+      const measuredQualityStatus =
+        measuredQuality?.quality_status ||
+        (isSharp === true ? 'Sharp / Studio Quality' : isSharp === false ? 'Soft / Standard Digital Asset' : 'Standard Digital Asset');
+      const whiteBgDetected =
+        typeof measuredQuality?.is_white_background === 'boolean'
+          ? measuredQuality.is_white_background
+          : typeof q.is_white_background === 'boolean'
+          ? q.is_white_background
+          : null;
 
       const bestRef = !neuralVisionResult?.fallback_applied
         ? neuralVisionResult?.visual_alignment?.best_matching_reference
@@ -1129,8 +1159,8 @@ export class InvestigationOrchestrator {
         dimensions: `${width} x ${height}px`,
         laplacian_blur_score: blur,
         is_sharp: isSharp,
-        quality_status: isSharp ? 'Sharp / Studio Quality' : 'Standard Digital Asset',
-        white_background_detected: Boolean(q.is_white_background ?? true),
+        quality_status: measuredQualityStatus,
+        white_background_detected: whiteBgDetected,
         packaging_ocr: builtOcr,
         zero_shot_vision: {
           status: 'COMPLETED',
@@ -1236,14 +1266,18 @@ export class InvestigationOrchestrator {
       category,
       price || 0,
       mrp || 0,
-      marketplace
+      marketplace,
+      extractedData.sku_or_asin
     );
 
-    // Decoupled 5-Dimension Trust Assessment Engine with Non-Masking Invariant
-    const effectiveReferenceMarketPrice = (extractedData as any).reference_market_price?.median ||
-      (competitorSnapshot.exact_product_offers && competitorSnapshot.exact_product_offers.length > 0
-        ? competitorSnapshot.exact_product_offers[0].price_inr
-        : null);
+    // Never compare the listing's price against itself (`exact_product_offers[0]`); use verified peer medians only
+    const peerSellingMedian = competitorSnapshot.selling_price_corridor?.status === 'ESTABLISHED'
+      ? competitorSnapshot.selling_price_corridor.median_inr
+      : null;
+    const peerMrpMedian = competitorSnapshot.mrp_corridor?.status === 'ESTABLISHED'
+      ? competitorSnapshot.mrp_corridor.median_inr
+      : null;
+    const effectiveReferenceMarketPrice = (extractedData as any).reference_market_price?.median || peerSellingMedian;
 
     const fiveDimensionResult = decoupledTrustEngine.evaluateFiveDimensions({
       url: parsedUrl,
@@ -1257,6 +1291,10 @@ export class InvestigationOrchestrator {
       mrp,
       effectiveOfferPrice: (extractedData as any).effective_offer_price || null,
       referenceMarketPrice: effectiveReferenceMarketPrice,
+      mrpReferenceMedian: peerMrpMedian,
+      sellingReferenceMedian: peerSellingMedian,
+      mrpCorridorStatus: competitorSnapshot.mrp_corridor?.status || 'INSUFFICIENT_COMPARABLE_EVIDENCE',
+      sellingCorridorStatus: competitorSnapshot.selling_price_corridor?.status || 'INSUFFICIENT_COMPARABLE_EVIDENCE',
       priceVerificationStatus: (extractedData as any).price_verification_status || (price ? 'PARTIALLY_VERIFIED' : 'NOT_FOUND'),
       validatedPrice: (extractedData as any).validated_price || null,
       sellerName: sellerTrust.seller_name,
@@ -1482,29 +1520,19 @@ export class InvestigationOrchestrator {
     let fakeThreshold = 0;
 
     const exactOffers = competitorSnapshot.exact_product_offers || [];
-    if (exactOffers.length > 0 && price) {
-      const allPrices = [price, ...exactOffers.map(o => o.price_inr)].filter(p => typeof p === 'number' && p > 0).sort((a, b) => a - b);
-      corridorMin = Math.round(allPrices[0] * 0.9);
-      corridorMedian = Math.round(allPrices[Math.floor(allPrices.length / 2)]);
-      corridorMax = Math.round(allPrices[allPrices.length - 1] * 1.1);
-      fakeThreshold = Math.round(corridorMin * 0.5);
+    const peerSellingOffers = exactOffers.filter((o) => o.retrieval_provenance !== 'LIVE_INPUT_INSPECTION' && o.price_inr > 0);
+    if (peerSellingOffers.length > 0 && price) {
+      const peerPrices = peerSellingOffers.map((o) => o.price_inr).filter((p) => typeof p === 'number' && p > 0).sort((a, b) => a - b);
+      corridorMin = competitorSnapshot.selling_price_corridor?.min_inr ?? peerPrices[0];
+      corridorMedian = competitorSnapshot.selling_price_corridor?.median_inr ?? peerPrices[Math.floor(peerPrices.length / 2)];
+      corridorMax = competitorSnapshot.selling_price_corridor?.max_inr ?? peerPrices[peerPrices.length - 1];
+      fakeThreshold = Math.round(corridorMedian * 0.5);
     } else if (price) {
-      if (isPromotionalBrand && mrp && mrp > price) {
-        corridorMin = Math.round(price * 0.8);
-        corridorMedian = Math.round(price * 1.1);
-        corridorMax = Math.round(Math.min(mrp, price * 1.8));
-        fakeThreshold = Math.round(price * 0.4);
-      } else if (mrp && mrp > price) {
-        corridorMin = Math.round(mrp * 0.65);
-        corridorMedian = Math.round(mrp * 0.75);
-        corridorMax = mrp;
-        fakeThreshold = Math.round(mrp * 0.45);
-      } else {
-        corridorMin = Math.round(price * 0.85);
-        corridorMedian = price;
-        corridorMax = Math.round(price * 1.25);
-        fakeThreshold = Math.round(price * 0.55);
-      }
+      // Single listing only: record honest observed price anchor without fabricating fake MRP corridors
+      corridorMin = price;
+      corridorMedian = price;
+      corridorMax = mrp && mrp > price ? mrp : price;
+      fakeThreshold = 0;
     }
 
     const report: ProductIntelligenceReport = {
@@ -1577,11 +1605,18 @@ export class InvestigationOrchestrator {
           corridor_median: corridorMedian,
           corridor_max: corridorMax,
           fake_threshold: fakeThreshold,
-          is_anomalous: isSteepDiscountAnomaly,
+          is_anomalous: fiveDimensionResult.dimensions.listing_authenticity.risk_level === 'HIGH_OBSERVED_RISK' ||
+            fiveDimensionResult.dimensions.listing_authenticity.risk_level === 'CRITICAL_RISK',
           status: competitorSnapshot.corridor_status === 'MULTIPLE_VERIFIED_OFFERS' ? 'MULTIPLE_VERIFIED_OFFERS' : 'SINGLE_OFFER_ONLY',
           cross_marketplace_comparison_status: competitorSnapshot.cross_marketplace_comparison_status,
           matching_confidence_explanation: competitorSnapshot.matching_confidence_explanation,
         },
+        mrp_corridor: competitorSnapshot.mrp_corridor,
+        selling_price_corridor: competitorSnapshot.selling_price_corridor,
+        exact_match_confidence: competitorSnapshot.exact_match_confidence,
+        excluded_mismatches_count: competitorSnapshot.excluded_mismatches_count,
+        extraction_timestamp: competitorSnapshot.extraction_timestamp,
+        evidence_provenance: competitorSnapshot.evidence_provenance,
         exact_offers: competitorSnapshot.exact_product_offers,
         cheapest_offer: competitorSnapshot.cheapest_verified_offer,
         price_dispersion_inr: competitorSnapshot.price_dispersion_inr,

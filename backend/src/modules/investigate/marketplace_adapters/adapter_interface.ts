@@ -82,6 +82,7 @@ export interface ExtractedProductData {
   category: string;
   model?: string;
   sku_or_asin?: string;
+  description?: string;
   observed_price: number | null;
   mrp: number | null;
   currency: string;
@@ -129,6 +130,7 @@ export interface ExtractedProductData {
   main_image_url?: string;
   gallery_images: string[];
   specs: Record<string, string>;
+  variants?: Array<{ name: string; value: string; sku?: string }>;
   provenance_map?: Record<string, FieldProvenance<any>>;
   marketplace: string;
   raw_url: string;

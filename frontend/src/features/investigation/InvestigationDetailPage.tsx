@@ -58,6 +58,7 @@ import {
 } from '../../services/investigateService';
 import { catalogService } from '../../services/catalogService';
 import { trustService } from '../../services/trustService';
+import { buildCompactReportContext, FormattedMarkdownText } from '../../utils/assistantFormat';
 
 export const InvestigationDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -68,12 +69,14 @@ export const InvestigationDetailPage: React.FC = () => {
   const initialView = searchParams.get('view') === 'technical' ? 'technical' : 'user';
   const [viewMode, setViewMode] = useState<'user' | 'technical'>(initialView);
   const [highlightedModality, setHighlightedModality] = useState<string | null>(null);
+  const [activeTechSection, setActiveTechSection] = useState<string>('tech-overview');
 
   // In-Page AI Assistant state (Grounded in current scan result)
   const [inPageQuestion, setInPageQuestion] = useState<string>('');
   const [inPageAnswer, setInPageAnswer] = useState<string | null>(null);
   const [isInPageLoading, setIsInPageLoading] = useState<boolean>(false);
   const [inPageError, setInPageError] = useState<string | null>(null);
+  const [inPageCitations, setInPageCitations] = useState<string[]>([]);
   const [lastInPageQuery, setLastInPageQuery] = useState<string | null>(null);
   const [inPageCustomInput, setInPageCustomInput] = useState<string>('');
 
@@ -100,10 +103,46 @@ export const InvestigationDetailPage: React.FC = () => {
     setReviewImportError(null);
     setInPageAnswer(null);
     setInPageError(null);
+    setInPageCitations([]);
     setShowReviewImport(false);
     setRefImgLoadError(false);
     setListingImgLoadError(false);
+    setActiveTechSection('tech-overview');
   }, [investigationId]);
+
+  useEffect(() => {
+    if (viewMode !== 'technical' || typeof IntersectionObserver === 'undefined') return;
+    const sectionIds = [
+      'tech-overview',
+      'tech-seller',
+      'tech-pricing',
+      'tech-visual',
+      'tech-reviews',
+      'tech-ocr',
+      'tech-evidence',
+    ];
+    const scrollRoot = document.querySelector('main');
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible.length > 0 && visible[0].target.id) {
+          setActiveTechSection(visible[0].target.id);
+        }
+      },
+      {
+        root: scrollRoot,
+        rootMargin: '-84px 0px -65% 0px',
+        threshold: 0.05,
+      }
+    );
+    sectionIds.forEach((secId) => {
+      const el = document.getElementById(secId);
+      if (el) observer.observe(el);
+    });
+    return () => observer.disconnect();
+  }, [viewMode, investigationId]);
 
   // 1. Check if report was passed via router navigation state
   const stateReport = location.state?.report as ProductIntelligenceReport | undefined;
@@ -485,9 +524,10 @@ export const InvestigationDetailPage: React.FC = () => {
 
   const handleAskInPageAssistant = async (q: string) => {
     const query = q.trim();
-    if (!query || !report) return;
+    if (!query || !report || isInPageLoading) return;
     setIsInPageLoading(true);
     setInPageError(null);
+    setInPageCitations([]);
     setInPageQuestion(query);
     setLastInPageQuery(query);
 
@@ -519,48 +559,42 @@ export const InvestigationDetailPage: React.FC = () => {
       `marketplace: ${s1.marketplace}`,
       `observed price: ₹${s1.observed_price_inr ? s1.observed_price_inr.toLocaleString('en-IN') : 'unlisted'}`,
       `claimed mrp: ₹${s1.claimed_mrp_inr ? s1.claimed_mrp_inr.toLocaleString('en-IN') : 'unlisted'}`,
-      `trust score: ${report.summary?.overall_trust_score || 88}/100`,
+      `trust score: ${report.summary?.overall_trust_score ?? 50}/100`,
       `risk label: ${verdictRecommendation} (${riskTier})`,
       `flagged modalities: ${flagged}`,
       `top findings: ${findings}`,
     ].join('\n');
 
     try {
-      const canonicalId = (report as any)?.canonical_product_id || (report.summary as any)?.canonical_product_id || (investigationId.startsWith('inv_') ? undefined : investigationId);
+      const canonicalId =
+        (report as any)?.canonical_product_id ||
+        (report.summary as any)?.canonical_product_id ||
+        (investigationId.startsWith('inv_') ? undefined : investigationId);
+
       const res = await investigateService.chatAssistant(
         query,
         canonicalId,
-        [{ role: 'system', content: scanContext }]
+        [{ role: 'system', content: scanContext }],
+        {
+          investigationId: report.investigation_id || (investigationId.startsWith('inv_') ? investigationId : undefined),
+          reportContext: buildCompactReportContext(report),
+        }
       );
+
       if (res?.message?.content) {
         setInPageAnswer(res.message.content);
+        setInPageCitations(Array.isArray(res.evidence_citations) ? res.evidence_citations : []);
       } else {
-        throw new Error('No response content');
+        throw new Error('Assistant returned an empty response payload.');
       }
     } catch (err: any) {
-      const lower = query.toLowerCase();
-      let fallback = '';
-      if (lower.includes('why') && lower.includes('verdict')) {
-        fallback = isSafe
-          ? `This verdict was given because ${cleanTitle} on ${s1.marketplace} scored ${report.summary?.overall_trust_score || 88}/100 with zero critical anomaly blockers. Its price matches standard retail corridors and customer review sentiment is authentic. Recommendation: Buy. This listing looks safe.`
-          : isModerate
-          ? `This verdict was given because our scan detected a single anomaly in pricing or merchant credibility for ${cleanTitle}. While not confirmed counterfeit, the listing requires a quick seller check. Recommendation: Double-check seller rating and return policy before buying.`
-          : `This verdict was given due to severe anomalies detected across listing modalities (${flagged}). Pricing and seller ratings show significant red flags. Recommendation: Don't buy this.`;
-      } else if (lower.includes('price') || lower.includes('normal')) {
-        fallback = isSafe
-          ? `Yes, the listed price of ₹${s1.observed_price_inr ? s1.observed_price_inr.toLocaleString('en-IN') : 'fair value'} (MRP ₹${s1.claimed_mrp_inr ? s1.claimed_mrp_inr.toLocaleString('en-IN') : 'standard'}) falls within normal retail discount corridors for ${cleanTitle} on ${s1.marketplace}. There are no predatory pricing spikes or suspicious deep-discount anomalies. Recommendation: Buy. The price is normal and fair.`
-          : `The listed price of ₹${s1.observed_price_inr ? s1.observed_price_inr.toLocaleString('en-IN') : 'this item'} deviates from historical category corridors on ${s1.marketplace}. Unusual pricing spreads often signal unauthorized third-party sourcing. Recommendation: Double-check the seller or look for an authorized merchant.`;
-      } else if (lower.includes('buy') || lower.includes('should i')) {
-        fallback = isSafe
-          ? `Based on a verified ${report.summary?.overall_trust_score || 88}/100 trust score, corroborated review sentiment, and authentic platform fulfillment on ${s1.marketplace}, this listing shows no evidence of counterfeit tampering. Recommendation: Buy. Looks safe.`
-          : isModerate
-          ? `Our scan observed moderate variance in merchant or price signals (${flagged}). Recommendation: Double-check the seller's return window and customer photos before purchasing.`
-          : `With elevated risk flags (${flagged}) and a low trust score (${report.summary?.overall_trust_score || 45}/100), this product poses high purchasing risk. Recommendation: Don't buy this.`;
-      } else {
-        const rec = isSafe ? 'Buy' : isModerate ? 'Double-check before buying' : "Don't buy";
-        fallback = `${cleanTitle} on ${s1.marketplace} is listed at ₹${s1.observed_price_inr ? s1.observed_price_inr.toLocaleString('en-IN') : 'fair value'} with a trust score of ${report.summary?.overall_trust_score || 88}/100. Modality checks: ${flagged}. Recommendation: ${rec}.`;
-      }
-      setInPageAnswer(fallback);
+      const errMessage =
+        err?.response?.data?.error?.message ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Unable to reach the TrustSphere Assistant service.';
+      setInPageError(`Failed to answer "${query}": ${errMessage}`);
+      setInPageAnswer(null);
     } finally {
       setIsInPageLoading(false);
     }
@@ -848,6 +882,8 @@ export const InvestigationDetailPage: React.FC = () => {
               ? 'Page you were viewing (Browser Extension)'
               : sourceTag === 'server_fetch' || sourceTag === 'LIVE_STRUCTURED_PAGE' || sourceTag === 'LIVE_PAGE_EXTRACTION'
               ? 'Automatic Server Retrieval'
+              : sourceTag === 'MARKETPLACE_SLUG_DERIVED'
+              ? 'URL Metadata Fallback'
               : sourceTag === 'user_input' || sourceTag === 'USER_PROVIDED'
               ? 'Manual User Input'
               : 'Indexed Catalogue Record';
@@ -1358,19 +1394,32 @@ export const InvestigationDetailPage: React.FC = () => {
 
             {/* Inline Answer Display */}
             {!isInPageLoading && inPageAnswer && (
-              <div className="p-4 rounded-xl bg-[var(--canvas)]/60 border border-[var(--accent)]/20 space-y-2 animate-fadeIn">
-                <div className="flex items-center justify-between text-xs font-bold text-[var(--accent)] font-heading">
-                  <div className="flex items-center gap-1.5">
-                    <Bot className="w-3.5 h-3.5 text-[var(--accent)]" />
-                    <span>{inPageQuestion}</span>
+              <div
+                data-testid="in-page-assistant-answer"
+                className="p-4 rounded-xl bg-[var(--canvas)]/60 border border-[var(--accent)]/20 space-y-2.5 animate-fadeIn"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs font-bold text-[var(--accent)] font-heading">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Bot className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                    <span className="truncate">{inPageQuestion}</span>
                   </div>
-                  <span className="text-[10px] font-mono font-normal text-[var(--text-3)]">
-                    ≤120 words · Plain Language
+                  <span className="text-[10px] font-mono font-normal text-[var(--text-3)] shrink-0">
+                    Evidence-Grounded
                   </span>
                 </div>
-                <p className="text-xs sm:text-sm text-[#39322D] leading-relaxed font-sans font-medium">
-                  {inPageAnswer}
-                </p>
+                <FormattedMarkdownText content={inPageAnswer} />
+                {inPageCitations.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1 border-t border-[var(--line)]/60">
+                    {inPageCitations.map((cite) => (
+                      <span
+                        key={cite}
+                        className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#FFFCF8] border border-[var(--line)] text-[var(--text-3)]"
+                      >
+                        {cite}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1517,18 +1566,24 @@ export const InvestigationDetailPage: React.FC = () => {
             </div>
 
             {/* Dedicated Statistical Price Corridor Chart */}
-            <PriceCorridorChart
-              observedPrice={s1.observed_price_inr || 699}
-              claimedMrp={s1.claimed_mrp_inr || (s1.observed_price_inr ? Math.round(s1.observed_price_inr * 1.5) : 1499)}
-              corridorMin={s7?.price_corridor_analysis?.corridor_min || (s1.observed_price_inr ? Math.round(s1.observed_price_inr * 0.85) : 599)}
-              corridorMedian={s7?.price_corridor_analysis?.corridor_median || (s1.observed_price_inr || 699)}
-              corridorMax={s7?.price_corridor_analysis?.corridor_max || (s1.observed_price_inr ? Math.round(s1.observed_price_inr * 1.25) : 899)}
-              fakeThreshold={s7?.price_corridor_analysis?.fake_threshold || (s1.observed_price_inr ? Math.round(s1.observed_price_inr * 0.55) : 450)}
-              categoryName={s1.category || 'Category Corridor'}
-              hasPeerData={s7?.price_corridor_analysis?.status !== 'SINGLE_OFFER_ONLY' && (s7?.price_corridor_analysis?.corridor_min || 0) > 0}
-              peerExplanation={s7?.data_provenance_note}
-              isAnomalous={s7?.price_corridor_analysis?.is_anomalous}
-            />
+            {s1.observed_price_inr ? (
+              <PriceCorridorChart
+                observedPrice={s1.observed_price_inr}
+                claimedMrp={s1.claimed_mrp_inr || s1.observed_price_inr}
+                corridorMin={s7?.price_corridor_analysis?.corridor_min || Math.round(s1.observed_price_inr * 0.85)}
+                corridorMedian={s7?.price_corridor_analysis?.corridor_median || s1.observed_price_inr}
+                corridorMax={s7?.price_corridor_analysis?.corridor_max || Math.round(s1.observed_price_inr * 1.25)}
+                fakeThreshold={s7?.price_corridor_analysis?.fake_threshold || Math.round(s1.observed_price_inr * 0.55)}
+                categoryName={s1.category || 'Category Corridor'}
+                hasPeerData={s7?.price_corridor_analysis?.status !== 'SINGLE_OFFER_ONLY' && (s7?.price_corridor_analysis?.corridor_min || 0) > 0}
+                peerExplanation={s7?.data_provenance_note}
+                isAnomalous={s7?.price_corridor_analysis?.is_anomalous}
+              />
+            ) : (
+              <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] text-xs text-[var(--text-3)]">
+                Price Corridor Chart unavailable because the marketplace listing price could not be verified (unlisted, out of stock, or access gated).
+              </div>
+            )}
 
             {/* Cross-Marketplace Exact Offers */}
             {s7?.exact_offers && s7.exact_offers.length > 0 && (
@@ -1603,8 +1658,9 @@ export const InvestigationDetailPage: React.FC = () => {
               </div>
               <div className="flex items-center gap-2">
                 {(() => {
-                  const isFlagship = s3.seller_tier === 'AUTHORIZED_PLATFORM_FLAGSHIP' || s3.seller_tier === 'AUTHORIZED_BRAND_FLAGSHIP';
-                  const isEnterprise = s3.seller_tier === 'VERIFIED_ENTERPRISE_MERCHANT';
+                  const isDirectBrand = s3.seller_tier === 'DIRECT_BRAND_FLAGSHIP';
+                  const isFlagship = isDirectBrand || s3.seller_tier === 'AUTHORIZED_PLATFORM_FLAGSHIP' || s3.seller_tier === 'AUTHORIZED_BRAND_FLAGSHIP';
+                  const isEnterprise = s3.seller_tier === 'VERIFIED_ENTERPRISE_MERCHANT' || s3.seller_tier === 'VERIFIED_MARKETPLACE_MERCHANT';
                   return (
                     <span className={`text-xs font-bold px-3 py-1 rounded-full border ${
                       isFlagship
@@ -1613,10 +1669,12 @@ export const InvestigationDetailPage: React.FC = () => {
                         ? 'bg-blue-50 text-blue-800 border-blue-300'
                         : 'bg-slate-100 text-slate-800 border-slate-300'
                     }`}>
-                      {isFlagship
+                      {isDirectBrand
                         ? 'Official Brand Flagship (+12 Trust Delta)'
+                        : isFlagship
+                        ? 'Verified Enterprise Merchant (+12 Trust Delta)'
                         : isEnterprise
-                        ? 'Verified Enterprise Merchant (+6 Trust Delta)'
+                        ? 'Verified Marketplace Merchant (+6 Trust Delta)'
                         : 'Unverified Third-Party Seller (0 Neutral Delta)'}
                     </span>
                   );
@@ -1624,18 +1682,32 @@ export const InvestigationDetailPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Platform Fulfillment vs Seller Authenticity Notice */}
-            <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 text-amber-950 flex items-start gap-3 shadow-xs">
-              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-              <div className="space-y-1 text-xs">
-                <p className="font-bold text-amber-950 text-sm">
-                  Platform Fulfillment Does Not Equal Merchant Authenticity
-                </p>
-                <p className="leading-relaxed text-amber-900">
-                  Platform-managed fulfillment (such as Amazon FBA or Flipkart Assured) certifies warehouse storage, dispatch speed, and return dispute handling. However, <strong>it does not independently verify third-party merchant authenticity</strong>. TrustSphere decouples platform reputation from seller reliability to ensure unverified third-party merchants cannot inherit unearned trust.
-                </p>
+            {/* Platform Fulfillment vs Seller Authenticity Notice (shown cleanly based on merchant tier) */}
+            {(s3.seller_tier === 'DIRECT_BRAND_FLAGSHIP' || s3.seller_tier === 'AUTHORIZED_PLATFORM_FLAGSHIP' || s3.seller_tier === 'AUTHORIZED_BRAND_FLAGSHIP') ? (
+              <div className="p-4 rounded-2xl bg-[var(--ok-bg)]/45 border border-[var(--ok)]/30 text-[var(--ok-ink)] flex items-start gap-3 shadow-xs">
+                <ShieldCheck className="w-5 h-5 text-[var(--ok)] shrink-0 mt-0.5" />
+                <div className="space-y-1 text-xs">
+                  <p className="font-bold text-[var(--ok-ink)] text-sm">
+                    Verified Authorized Distribution Channel
+                  </p>
+                  <p className="leading-relaxed">
+                    <strong>{s3.seller_name || s1.brand}</strong> matches an audited official manufacturer or corporate enterprise merchant in TrustSphere&apos;s registry rather than an unverified third-party marketplace seller.
+                  </p>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 text-amber-950 flex items-start gap-3 shadow-xs">
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div className="space-y-1 text-xs">
+                  <p className="font-bold text-amber-950 text-sm">
+                    Platform Fulfillment Does Not Equal Merchant Authenticity
+                  </p>
+                  <p className="leading-relaxed text-amber-900">
+                    Platform-managed fulfillment (such as Amazon FBA or Flipkart Assured) certifies warehouse storage, dispatch speed, and return dispute handling. However, <strong>it does not independently verify third-party merchant authenticity</strong>. TrustSphere decouples platform reputation from seller reliability to ensure unverified third-party merchants cannot inherit unearned trust.
+                  </p>
+                </div>
+              </div>
+            )}
 
             {/* Seller Details Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -2101,15 +2173,19 @@ export const InvestigationDetailPage: React.FC = () => {
                 <div className="space-y-1 text-xs text-[#39322D]">
                   <div className="flex justify-between">
                     <span className="text-[var(--text-3)]">Resolution Tier:</span>
-                    <span className="font-bold">{s6?.resolution_tier || 'STANDARD'}</span>
+                    <span className="font-bold">{s6?.resolution_tier || 'UNAVAILABLE'}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[var(--text-3)]">Dimensions:</span>
-                    <span className="font-mono font-bold">{s6?.dimensions || '1200 x 1200 px'}</span>
+                    <span className="font-mono font-bold">{s6?.dimensions || 'Unavailable'}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[var(--text-3)]">Sharpness / Blur:</span>
-                    <span className="font-mono">{s6?.laplacian_blur_score !== null && s6?.laplacian_blur_score !== undefined ? `${s6.laplacian_blur_score} (Sharp)` : 'Adequate'}</span>
+                    <span className="font-mono">
+                      {s6?.laplacian_blur_score !== null && s6?.laplacian_blur_score !== undefined
+                        ? `${s6.laplacian_blur_score} (${s6?.is_sharp === false ? 'Soft Focus' : 'Sharp'})`
+                        : 'Unavailable'}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -2755,30 +2831,43 @@ export const InvestigationDetailPage: React.FC = () => {
          ========================================================================= */}
       {viewMode === 'technical' && (
         <div className="space-y-8 animate-fadeIn text-[#51463E]">
-          {/* Compact Sticky Technical Section Jump Navigation */}
-          <nav
-            aria-label="Technical Report Sections"
-            className="sticky top-20 z-10 flex items-center gap-1.5 overflow-x-auto p-1.5 rounded-2xl bg-[#FFFCF8]/95 backdrop-blur-md border border-[#E8DED3] shadow-xs no-print"
-          >
-            {[
-              { id: 'tech-overview', label: 'Overview' },
-              { id: 'tech-seller', label: 'Seller' },
-              { id: 'tech-pricing', label: 'Pricing' },
-              { id: 'tech-visual', label: 'Visual Analysis' },
-              { id: 'tech-reviews', label: 'Reviews' },
-              { id: 'tech-ocr', label: 'OCR & Ref CV' },
-              { id: 'tech-evidence', label: 'Technical Evidence' },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap bg-[#F7F0E9] hover:bg-[#EADDE0] text-[#39322D] border border-[#E8DCD0] transition-colors cursor-pointer shrink-0"
-              >
-                {item.label}
-              </button>
-            ))}
-          </nav>
+          {/* Sticky Technical Section Navigation pinned flush beneath the app header */}
+          <div className="sticky -top-4 z-30 -mx-4 sm:-mx-6 px-4 sm:px-6 pt-2 pb-2 bg-[#F8F4EE]/98 backdrop-blur-md border-b border-[#E8DED3] shadow-[0_6px_18px_rgba(57,50,45,0.06)] no-print">
+            <nav
+              aria-label="Technical Report Sections"
+              className="flex items-center gap-1.5 overflow-x-auto p-1 rounded-2xl bg-[#FFFCF8] border border-[#E8DED3] shadow-xs"
+            >
+              {[
+                { id: 'tech-overview', label: 'Overview' },
+                { id: 'tech-seller', label: 'Seller' },
+                { id: 'tech-pricing', label: 'Pricing' },
+                { id: 'tech-visual', label: 'Visual Analysis' },
+                { id: 'tech-reviews', label: 'Reviews' },
+                { id: 'tech-ocr', label: 'OCR & Ref CV' },
+                { id: 'tech-evidence', label: 'Technical Evidence' },
+              ].map((item) => {
+                const isActive = activeTechSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={isActive ? 'location' : undefined}
+                    onClick={() => {
+                      setActiveTechSection(item.id);
+                      document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition-colors cursor-pointer shrink-0 ${
+                      isActive
+                        ? 'bg-[#39322D] text-white border-[#39322D] shadow-xs'
+                        : 'bg-[#F7F0E9] hover:bg-[#EADDE0] text-[#39322D] border-[#E8DCD0]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
 
           {/* Forensic Header matching Editorial Paper Theme */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-[24px] bg-[#FFFCF8] border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)]">
@@ -2959,6 +3048,21 @@ export const InvestigationDetailPage: React.FC = () => {
                       )}
                     </td>
                   </tr>
+                  {s1.specifications && Object.keys(s1.specifications).length > 0 && (
+                    <tr className="border-t border-[var(--line)]">
+                      <td className="p-3.5 font-semibold text-[var(--text-3)] bg-[var(--canvas)] align-top">Extracted Specifications</td>
+                      <td className="p-3.5">
+                        <div className="flex flex-wrap gap-1.5">
+                          {Object.entries(s1.specifications).slice(0, 10).map(([k, v]) => (
+                            <span key={k} className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-[var(--canvas)] border border-[var(--line)] text-[#39322D]">
+                              <span className="text-[var(--text-3)] font-medium">{k}:</span>
+                              <span className="font-mono font-semibold truncate max-w-[220px]" title={String(v)}>{String(v)}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -4159,15 +4263,21 @@ export const InvestigationDetailPage: React.FC = () => {
                   <div className="space-y-2 text-xs">
                     <div className="flex items-center justify-between py-1 border-b border-[var(--line)]">
                       <span className="text-[var(--text-3)]">1. Price Corridor Modality:</span>
-                      <span className="text-emerald-700 font-mono font-semibold">{s1.observed_price_inr ? 'Evaluated (Concordant)' : 'Unavailable'}</span>
+                      <span className={`font-mono font-semibold ${s1.observed_price_inr ? 'text-emerald-700' : 'text-[var(--text-3)]'}`}>
+                        {s1.observed_price_inr ? 'Evaluated (Concordant)' : 'Unavailable'}
+                      </span>
                     </div>
                     <div className="flex items-center justify-between py-1 border-b border-[var(--line)]">
                       <span className="text-[var(--text-3)]">2. Review NLP ABSA Modality:</span>
-                      <span className="text-emerald-700 font-mono font-semibold">{hasReviews ? `Evaluated (${s5.reviews_analyzed_count} reviews)` : 'Unavailable (0 reviews)'}</span>
+                      <span className={`font-mono font-semibold ${hasReviews ? 'text-emerald-700' : 'text-[var(--text-3)]'}`}>
+                        {hasReviews ? `Evaluated (${s5.reviews_analyzed_count} reviews)` : 'Unavailable (0 reviews)'}
+                      </span>
                     </div>
                     <div className="flex items-center justify-between py-1 border-b border-[var(--line)]">
                       <span className="text-[var(--text-3)]">3. Computer Vision Modality:</span>
-                      <span className="text-emerald-700 font-mono font-semibold">{isVisionCompleted ? 'Evaluated (Sharp)' : 'Unavailable'}</span>
+                      <span className={`font-mono font-semibold ${isVisionCompleted ? 'text-emerald-700' : 'text-[var(--text-3)]'}`}>
+                        {isVisionCompleted ? `Evaluated (${s6?.is_sharp === false ? 'Soft Focus' : 'Sharp'})` : 'Unavailable'}
+                      </span>
                     </div>
                     <div className="flex items-center justify-between py-1">
                       <span className="text-[var(--text-3)]">4. Zero-Penalty Invariant:</span>

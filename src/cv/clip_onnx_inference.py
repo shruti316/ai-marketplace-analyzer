@@ -102,32 +102,83 @@ class ClipVisionInferenceEngine:
             self.verified_catalog = []
             self.catalog_vectors = np.zeros((0, 512), dtype=np.float32)
 
+    @staticmethod
+    def _decode_pil_image(img_input: Any) -> Image.Image:
+        if isinstance(img_input, str):
+            if img_input.startswith("data:image") or (len(img_input) > 200 and not os.path.exists(img_input)):
+                if "," in img_input:
+                    img_input = img_input.split(",", 1)[1]
+                data = base64.b64decode(img_input)
+                return Image.open(io.BytesIO(data)).convert("RGB")
+            return Image.open(img_input).convert("RGB")
+        if isinstance(img_input, Image.Image):
+            return img_input.convert("RGB")
+        if isinstance(img_input, np.ndarray):
+            return Image.fromarray(img_input).convert("RGB")
+        ref_path = PROJECT_ROOT / "data" / "reference_catalog_images" / "sonata_77083pp01.jpg"
+        if ref_path.exists():
+            return Image.open(ref_path).convert("RGB")
+        return Image.new("RGB", (224, 224), color=(128, 128, 128))
+
+    @staticmethod
+    def compute_image_quality(img: Image.Image) -> Dict[str, Any]:
+        """Computes real pixel dimensions, 3x3 Laplacian variance blur score, contrast, and studio white-border detection."""
+        w, h = img.size
+        gray = np.array(img.convert("L"), dtype=np.float32)
+        if gray.shape[0] >= 3 and gray.shape[1] >= 3:
+            inner = gray[1:-1, 1:-1]
+            lap = (
+                gray[0:-2, 1:-1]
+                + gray[2:, 1:-1]
+                + gray[1:-1, 0:-2]
+                + gray[1:-1, 2:]
+                - 4.0 * inner
+            )
+            blur_score = float(np.var(lap))
+        else:
+            blur_score = 0.0
+
+        bh = max(1, int(h * 0.05))
+        bw = max(1, int(w * 0.05))
+        border_pixels = np.concatenate([
+            gray[:bh, :].ravel(),
+            gray[-bh:, :].ravel(),
+            gray[:, :bw].ravel(),
+            gray[:, -bw:].ravel(),
+        ])
+        bg_lum = float(np.mean(border_pixels)) if border_pixels.size > 0 else 0.0
+        mean_bright = float(np.mean(gray))
+        contrast_std = float(np.std(gray))
+        is_white_bg = bg_lum >= 238.0
+        res_tier = "HIGH_RES" if (w >= 1000 and h >= 1000) else ("STANDARD" if (w >= 500 and h >= 500) else "LOW_RES")
+        is_sharp = blur_score >= 100.0
+        if blur_score < 60.0:
+            quality_status = "Soft / Low-Detail Surface"
+        elif is_sharp and min(w, h) >= 400:
+            quality_status = "Sharp / Studio Quality"
+        else:
+            quality_status = "Standard Digital Asset"
+
+        return {
+            "width": int(w),
+            "height": int(h),
+            "resolution_tier": res_tier,
+            "blur_score": round(blur_score, 2),
+            "is_sharp": is_sharp,
+            "mean_brightness": round(mean_bright, 2),
+            "contrast_std": round(contrast_std, 2),
+            "background_luminance": round(bg_lum, 2),
+            "is_white_background": is_white_bg,
+            "quality_status": quality_status,
+        }
+
     def preprocess_image(self, img_input: Any) -> np.ndarray:
         """
         Resizes and normalizes an image to [1, 3, 224, 224] float32 array.
         """
-        if isinstance(img_input, str):
-            if img_input.startswith("data:image") or (len(img_input) > 200 and not os.path.exists(img_input)):
-                # Base64 string
-                if "," in img_input:
-                    img_input = img_input.split(",", 1)[1]
-                data = base64.b64decode(img_input)
-                img = Image.open(io.BytesIO(data)).convert("RGB")
-            else:
-                img = Image.open(img_input).convert("RGB")
-        elif isinstance(img_input, Image.Image):
-            img = img_input.convert("RGB")
-        elif isinstance(img_input, np.ndarray):
-            if img_input.shape == (1, 3, 224, 224):
-                return img_input.astype(np.float32)
-            img = Image.fromarray(img_input).convert("RGB")
-        else:
-            # Deterministic default image for self-test (using Sonata watch reference if available)
-            ref_path = PROJECT_ROOT / "data" / "reference_catalog_images" / "sonata_77083pp01.jpg"
-            if ref_path.exists():
-                img = Image.open(ref_path).convert("RGB")
-            else:
-                img = Image.new("RGB", (224, 224), color=(128, 128, 128))
+        if isinstance(img_input, np.ndarray) and img_input.shape == (1, 3, 224, 224):
+            return img_input.astype(np.float32)
+        img = self._decode_pil_image(img_input)
 
         # Center crop and resize
         w, h = img.size
@@ -207,7 +258,14 @@ class ClipVisionInferenceEngine:
                 },
             }
 
-        embedding, latency_ms = self.extract_embedding(img_input)
+        decoded_pil: Optional[Image.Image] = None
+        if not (isinstance(img_input, np.ndarray) and img_input.shape == (1, 3, 224, 224)):
+            decoded_pil = self._decode_pil_image(img_input)
+            image_quality = self.compute_image_quality(decoded_pil)
+            embedding, latency_ms = self.extract_embedding(decoded_pil)
+        else:
+            image_quality = None
+            embedding, latency_ms = self.extract_embedding(img_input)
 
         # 1. Check if expected SKU is explicitly unavailable in catalog
         if expected_sku:
@@ -225,6 +283,7 @@ class ClipVisionInferenceEngine:
                     "heuristic_decision_confidence": 0.85,
                     "calibration_status": "HEURISTIC_UNWEIGHTED_PENDING_EMPIRICAL_DATASET",
                     "counterfeit_probability": None,
+                    "image_quality": image_quality,
                     "embedding_dimension": 512,
                     "embedding_sample": [round(float(v), 4) for v in embedding[:5]],
                     "visual_alignment": {
@@ -382,6 +441,7 @@ class ClipVisionInferenceEngine:
             "heuristic_decision_confidence": round(heuristic_conf, 4),
             "calibration_status": "HEURISTIC_UNWEIGHTED_PENDING_EMPIRICAL_DATASET",
             "counterfeit_probability": None,  # Separate concept: visual disparity is NOT counterfeit proof
+            "image_quality": image_quality,
             "embedding_dimension": 512,
             "embedding_sample": [round(float(v), 4) for v in embedding[:5]],
             "visual_alignment": {
