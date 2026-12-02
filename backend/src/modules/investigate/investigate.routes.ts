@@ -59,6 +59,15 @@ router.post(
   }
 );
 
+// 4. Verified Reference Catalog Image Asset (Strict SKU Lookup)
+// GET /api/v1/investigate/reference-asset/:sku
+router.get(
+  '/reference-asset/:sku',
+  (req, res, next) => {
+    investigateController.getReferenceAsset(req, res, next);
+  }
+);
+
 export const investigateRoutes = router;
 
 // Assistant Router mounted at /api/v1/assistant

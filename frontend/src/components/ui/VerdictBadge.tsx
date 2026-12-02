@@ -61,6 +61,9 @@ export const VerdictBadge: React.FC<VerdictBadgeProps> = ({
     norm.includes('ELEVATED') ||
     norm.includes('FLAGGED') ||
     norm.includes('HIGH ANOMAL') ||
+    norm.includes('HIGH_OBSERVED') ||
+    norm.includes('CRITICAL') ||
+    norm.includes('DO_NOT_RECOMMEND') ||
     norm.includes('COUNTERFEIT')
   ) {
     category = 'bad';

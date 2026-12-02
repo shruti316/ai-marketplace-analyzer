@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
@@ -85,10 +85,25 @@ export const InvestigationDetailPage: React.FC = () => {
   const [reviewImportSuccess, setReviewImportSuccess] = useState<string | null>(null);
   const [reviewImportError, setReviewImportError] = useState<string | null>(null);
   const [showTechnicalEvidence, setShowTechnicalEvidence] = useState<boolean>(false);
+  const [showUserDetailedBreakdown, setShowUserDetailedBreakdown] = useState<boolean>(false);
+  const [refImgLoadError, setRefImgLoadError] = useState<boolean>(false);
+  const [listingImgLoadError, setListingImgLoadError] = useState<boolean>(false);
 
   const investigationId = (id === 'result' && searchParams.get('id'))
     ? searchParams.get('id')!
     : (id || searchParams.get('id') || '');
+
+  // Prevent stale investigation state across route transitions
+  useEffect(() => {
+    setOverrideReport(null);
+    setReviewImportSuccess(null);
+    setReviewImportError(null);
+    setInPageAnswer(null);
+    setInPageError(null);
+    setShowReviewImport(false);
+    setRefImgLoadError(false);
+    setListingImgLoadError(false);
+  }, [investigationId]);
 
   // 1. Check if report was passed via router navigation state
   const stateReport = location.state?.report as ProductIntelligenceReport | undefined;
@@ -416,10 +431,10 @@ export const InvestigationDetailPage: React.FC = () => {
     return (
       <div className="p-8 max-w-6xl mx-auto space-y-6 animate-pulse">
         <div className="h-6 bg-[var(--line)] rounded w-1/4" />
-        <div className="h-44 bg-white border border-[var(--line)] rounded-[24px]" />
+        <div className="h-44 bg-[#FFFCF8] border border-[var(--line)] rounded-[24px]" />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div className="h-36 bg-white border border-[var(--line)] rounded-2xl" />
-          <div className="h-36 bg-white border border-[var(--line)] rounded-2xl" />
+          <div className="h-36 bg-[#FFFCF8] border border-[var(--line)] rounded-2xl" />
+          <div className="h-36 bg-[#FFFCF8] border border-[var(--line)] rounded-2xl" />
         </div>
       </div>
     );
@@ -431,7 +446,7 @@ export const InvestigationDetailPage: React.FC = () => {
         <div className="h-12 w-12 rounded-2xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center mx-auto">
           <AlertTriangle className="w-6 h-6" />
         </div>
-        <h2 className="text-xl font-bold text-[#16131F] font-heading">Investigation Not Found</h2>
+        <h2 className="text-xl font-bold text-[#39322D] font-heading">Investigation Not Found</h2>
         <p className="text-xs text-[var(--text-3)]">
           The requested investigation ID could not be loaded from database history.
         </p>
@@ -596,7 +611,7 @@ export const InvestigationDetailPage: React.FC = () => {
 
       if (updated) {
         setOverrideReport(updated);
-        setReviewImportSuccess(`Successfully analyzed ${rawLines.length} review(s) via RoBERTa ABSA! Updated trust assessment below.`);
+        setReviewImportSuccess(`Successfully analyzed ${rawLines.length} review(s) via Deterministic Multilingual ABSA! Updated trust assessment below.`);
         setManualReviewText('');
       }
     } catch (err: any) {
@@ -667,13 +682,13 @@ export const InvestigationDetailPage: React.FC = () => {
   return (
     <div className="space-y-8 animate-fadeIn pb-24 max-w-6xl mx-auto">
       {/* Official Print-Only Trust Receipt Header */}
-      <div className="print-only border-b-2 border-[#16131F] pb-4 mb-6">
+      <div className="print-only border-b-2 border-[#39322D] pb-4 mb-6">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-black font-heading text-[#16131F]">
+            <h1 className="text-2xl font-black font-heading text-[#39322D]">
               TrustSphere Shopping Intelligence
             </h1>
-            <p className="text-xs text-[#4A3F4B] mt-0.5">
+            <p className="text-xs text-[#51463E] mt-0.5">
               Official Consumer Product Authenticity & Verification Receipt
             </p>
           </div>
@@ -692,7 +707,7 @@ export const InvestigationDetailPage: React.FC = () => {
         <div className="flex items-center gap-3">
           <Link
             to="/"
-            className="p-2 rounded-xl bg-white border border-[var(--line)] hover:bg-[var(--canvas)] text-[var(--text-3)] hover:text-[#16131F] transition-colors shadow-xs"
+            className="p-2 rounded-xl bg-[#FFFCF8] border border-[var(--line)] hover:bg-[var(--canvas)] text-[var(--text-3)] hover:text-[#39322D] transition-colors shadow-xs"
             title="Return to Scanner"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -706,7 +721,7 @@ export const InvestigationDetailPage: React.FC = () => {
                 {s1.provenance}
               </span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#16131F] font-heading line-clamp-1">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#39322D] font-heading line-clamp-1">
               {cleanTitle}
             </h1>
           </div>
@@ -714,7 +729,7 @@ export const InvestigationDetailPage: React.FC = () => {
 
         <div className="flex items-center gap-2 flex-wrap no-print">
           {/* View Mode Toggle: User View (Default) vs Technical View with framer-motion layoutId */}
-          <div className="flex items-center p-1 bg-white rounded-2xl border border-[var(--line)] shadow-xs relative">
+          <div className="flex items-center p-1 bg-[#FFFCF8] rounded-2xl border border-[var(--line)] shadow-xs relative">
             <button
               type="button"
               onClick={() => {
@@ -723,13 +738,13 @@ export const InvestigationDetailPage: React.FC = () => {
                 requestAnimationFrame(() => window.scrollTo(0, scrollY));
               }}
               className={`relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer z-10 ${
-                viewMode === 'user' ? 'text-white' : 'text-[var(--text-3)] hover:text-[#16131F]'
+                viewMode === 'user' ? 'text-white' : 'text-[var(--text-3)] hover:text-[#39322D]'
               }`}
             >
               {viewMode === 'user' && (
                 <motion.div
                   layoutId="activeViewTab"
-                  className="absolute inset-0 bg-[#16131F] rounded-xl -z-10 shadow-xs"
+                  className="absolute inset-0 bg-[#39322D] rounded-xl -z-10 shadow-xs"
                   transition={{ type: 'spring', stiffness: 450, damping: 32 }}
                 />
               )}
@@ -744,13 +759,13 @@ export const InvestigationDetailPage: React.FC = () => {
                 requestAnimationFrame(() => window.scrollTo(0, scrollY));
               }}
               className={`relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer z-10 ${
-                viewMode === 'technical' ? 'text-white' : 'text-[var(--text-3)] hover:text-[#16131F]'
+                viewMode === 'technical' ? 'text-white' : 'text-[var(--text-3)] hover:text-[#39322D]'
               }`}
             >
               {viewMode === 'technical' && (
                 <motion.div
                   layoutId="activeViewTab"
-                  className="absolute inset-0 bg-[#16131F] rounded-xl -z-10 shadow-xs"
+                  className="absolute inset-0 bg-[#39322D] rounded-xl -z-10 shadow-xs"
                   transition={{ type: 'spring', stiffness: 450, damping: 32 }}
                 />
               )}
@@ -764,7 +779,7 @@ export const InvestigationDetailPage: React.FC = () => {
             size="sm"
             onClick={handleDownloadHtml}
             leftIcon={<Download className="w-3.5 h-3.5" />}
-            className="bg-white border-[var(--line)] text-[#16131F] hover:bg-[var(--canvas)]"
+            className="bg-[#FFFCF8] border-[var(--line)] text-[#39322D] hover:bg-[var(--canvas)]"
           >
             Download HTML
           </Button>
@@ -774,7 +789,7 @@ export const InvestigationDetailPage: React.FC = () => {
             size="sm"
             onClick={() => window.print()}
             leftIcon={<Printer className="w-3.5 h-3.5 text-[var(--accent)]" />}
-            className="bg-white border-[var(--line)] text-[#16131F] hover:bg-[var(--canvas)] font-semibold"
+            className="bg-[#FFFCF8] border-[var(--line)] text-[#39322D] hover:bg-[var(--canvas)] font-semibold"
           >
             Download Trust Receipt
           </Button>
@@ -783,8 +798,8 @@ export const InvestigationDetailPage: React.FC = () => {
             variant="primary"
             size="sm"
             onClick={() => setIsAssistantOpen(true)}
-            leftIcon={<Sparkles className="w-3.5 h-3.5 text-[#F0D9E4]" />}
-            className="bg-[#16131F] hover:bg-[var(--accent)] text-white font-semibold"
+            leftIcon={<Sparkles className="w-3.5 h-3.5 text-[#EADDE0]" />}
+            className="bg-[#39322D] hover:bg-[var(--accent)] text-white font-semibold"
           >
             Ask AI Assistant
           </Button>
@@ -821,23 +836,24 @@ export const InvestigationDetailPage: React.FC = () => {
               : 85;
 
             const hasReviews = (s5.reviews_analyzed_count || 0) > 0 && s5.status !== 'NO_REVIEWS';
-            const avgRating = s3.rating_summary?.average_rating ?? 4.2;
-            const isPoorRating = hasReviews && avgRating < 3.5;
-            const totalRatings = hasReviews
-              ? (s3.rating_summary?.total_ratings_estimate || `${s5.reviews_analyzed_count}+ reviews`)
-              : '0 reviews';
+            const avgRating = s5.claimed_star_rating ?? s3.rating_summary?.average_rating ?? null;
+            const isPoorRating = Boolean(avgRating !== null && avgRating < 3.5);
+            const displayedRatingsCount = s5.published_ratings_count ?? s5.published_review_count ?? null;
+            const totalRatings = displayedRatingsCount
+              ? `${displayedRatingsCount.toLocaleString()} ratings`
+              : (s3.rating_summary?.total_ratings_estimate || 'Ratings unavailable');
 
             const sourceTag = (report.summary as any)?.provenance || (report.section_1_overview as any)?.provenance || 'catalogue';
             const sourceDisplay = sourceTag === 'browser_extension'
               ? 'Page you were viewing (Browser Extension)'
-              : sourceTag === 'server_fetch'
+              : sourceTag === 'server_fetch' || sourceTag === 'LIVE_STRUCTURED_PAGE' || sourceTag === 'LIVE_PAGE_EXTRACTION'
               ? 'Automatic Server Retrieval'
-              : sourceTag === 'user_input'
+              : sourceTag === 'user_input' || sourceTag === 'USER_PROVIDED'
               ? 'Manual User Input'
               : 'Indexed Catalogue Record';
 
             const reviewCount = s5.reviews_analyzed_count || 0;
-            const isBlocked = (s1 as any).price_verification_status === 'BLOCKED' || (report as any).retrieval_blocked || s5.status === 'BLOCKED';
+            const isBlocked = (s1 as any).price_verification_status === 'BLOCKED' || (report as any).retrieval_blocked || s5.status === 'BLOCKED' || s5.lifecycle_status === 'BLOCKED';
 
             return (
               <div className="space-y-4">
@@ -861,8 +877,11 @@ export const InvestigationDetailPage: React.FC = () => {
                         Install Extension
                       </button>
                       <button
-                        onClick={() => navigate('/investigate')}
-                        className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-900 text-xs font-semibold hover:bg-amber-100 transition-colors"
+                        onClick={() => {
+                          setShowUserDetailedBreakdown(true);
+                          setShowReviewImport(true);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#FFFCF8] border border-amber-300 text-amber-900 text-xs font-semibold hover:bg-amber-100 transition-colors cursor-pointer"
                       >
                         Paste Reviews
                       </button>
@@ -870,29 +889,38 @@ export const InvestigationDetailPage: React.FC = () => {
                   </div>
                 )}
 
-                <div className={`p-6 sm:p-8 rounded-[24px] bg-gradient-to-br border space-y-5 ${bannerBg}`}>
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-6">
-                    <div className="flex items-start gap-4 flex-1">
+                <div className={`p-4 sm:p-6 lg:p-8 rounded-[24px] bg-gradient-to-br border space-y-5 overflow-hidden ${bannerBg}`}>
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-5 min-w-0">
+                    <div className="flex flex-col xs:flex-row sm:flex-row items-start gap-4 flex-1 min-w-0 w-full">
                       {/* Product Thumbnail */}
-                      <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-white border border-[var(--line)] shrink-0 flex items-center justify-center p-2 overflow-hidden shadow-xs">
-                        {s6?.image_uploaded && (s6 as any)?.image_url ? (
-                          <img src={(s6 as any).image_url} alt={cleanTitle} className="w-full h-full object-contain" />
+                      <div className="w-16 h-16 sm:w-24 sm:h-24 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shrink-0 flex items-center justify-center p-2 overflow-hidden shadow-xs">
+                        {(s1.primary_image_url || s6?.image_comparison?.listing_image_url || (s6 as any)?.image_url) ? (
+                          <img
+                            src={s1.primary_image_url || s6?.image_comparison?.listing_image_url || (s6 as any)?.image_url}
+                            alt={cleanTitle}
+                            className="w-full h-full object-contain"
+                          />
                         ) : (
-                          <ShoppingBag className="w-8 h-8 text-[var(--accent)]" />
+                          <ShoppingBag className="w-7 h-7 text-[var(--accent)]" />
                         )}
                       </div>
 
-                      <div className="space-y-2 flex-1">
+                      <div className="space-y-2 flex-1 min-w-0 w-full">
                         {/* Source Chips & Modality Counts */}
-                        <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0">
                           <VerdictBadge
                             verdict={isDangerous ? 'ELEVATED_MULTIMODAL_ANOMALY' : riskTier}
                             label={verdictRecommendation}
                             size="md"
                           />
-                          <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-slate-900 text-white font-semibold">
+                          <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-[#39322D] text-[#FFFCF8] font-semibold">
                             {s1.marketplace}
                           </span>
+                          {s1.brand && (
+                            <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-[#F1E8DD] text-[#39322D] border border-[#E8DED3] font-semibold">
+                              {s1.brand}
+                            </span>
+                          )}
                           {s1.observed_price_inr && s1.claimed_mrp_inr && s1.observed_price_inr > s1.claimed_mrp_inr ? (
                             <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300">
                               Invalid Pricing
@@ -906,8 +934,8 @@ export const InvestigationDetailPage: React.FC = () => {
                               MRP Unlisted
                             </span>
                           )}
-                          <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-white text-[#16131F] border border-[var(--line)] font-semibold">
-                            {reviewCount} reviews
+                          <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-[#FFFCF8] text-[#39322D] border border-[var(--line)] font-semibold">
+                            {reviewCount} analyzed reviews
                           </span>
                           <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200" title="Provenance">
                             {sourceDisplay}
@@ -917,20 +945,26 @@ export const InvestigationDetailPage: React.FC = () => {
                           </span>
                         </div>
 
-                        <h2 className="text-xl sm:text-2xl font-extrabold text-[#16131F] font-heading flex items-center gap-2">
-                          {isSafe && <Check className="w-6 h-6 text-[var(--ok)] shrink-0" />}
-                          {isModerate && <AlertTriangle className="w-6 h-6 text-[var(--warn)] shrink-0" />}
-                          {isDangerous && <AlertTriangle className="w-6 h-6 text-[var(--bad)] shrink-0" />}
-                          <span>{cleanTitle}</span>
+                        <h2 className="text-lg sm:text-2xl font-extrabold text-[#39322D] font-heading flex items-start gap-2 break-words">
+                          {isSafe && <Check className="w-5 h-5 sm:w-6 sm:h-6 text-[var(--ok)] shrink-0 mt-0.5" />}
+                          {isModerate && <AlertTriangle className="w-5 h-5 sm:w-6 sm:h-6 text-[var(--warn)] shrink-0 mt-0.5" />}
+                          {isDangerous && <AlertTriangle className="w-5 h-5 sm:w-6 sm:h-6 text-[var(--bad)] shrink-0 mt-0.5" />}
+                          <span className="break-words min-w-0">{cleanTitle}</span>
                         </h2>
 
-                        <p className="text-xs sm:text-sm text-[#4A3F4B] max-w-2xl leading-relaxed">
+                        <p className="text-xs sm:text-sm text-[#51463E] max-w-2xl leading-relaxed break-words">
                           {report.summary?.verdict_headline || `We analyzed the pricing corridor, merchant credibility, review sentiments, and domain governance for ${cleanTitle} on ${s1.marketplace}.`}
                         </p>
+                        {(s1 as any).slug_identity_conflict && (
+                          <div className="p-2.5 rounded-xl bg-amber-50/90 border border-amber-200 text-[11px] text-amber-900 flex items-start gap-2 min-w-0">
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                            <span className="break-all sm:break-words min-w-0">{(s1 as any).slug_identity_conflict}</span>
+                          </div>
+                        )}
 
-                        <div className="flex items-baseline gap-3 pt-1">
+                        <div className="flex items-baseline flex-wrap gap-x-3 gap-y-1 pt-1">
                           <span className="text-xs font-mono text-[var(--text-3)]">Observed Price:</span>
-                          <span className="text-xl font-black text-[#16131F] font-heading tabular-nums">
+                          <span className="text-xl font-black text-[#39322D] font-heading tabular-nums">
                             {s1.observed_price_inr ? `₹${s1.observed_price_inr.toLocaleString('en-IN')}` : 'Price unlisted'}
                           </span>
                           {s1.claimed_mrp_inr && (
@@ -959,12 +993,12 @@ export const InvestigationDetailPage: React.FC = () => {
                     onMouseLeave={() => setHighlightedModality(null)}
                     className={`p-3.5 rounded-xl border transition-all cursor-pointer shadow-xs ${
                       highlightedModality === 'ocr'
-                        ? 'ring-2 ring-[var(--accent)] bg-white shadow-md scale-[1.02]'
-                        : 'bg-white/80 border-[var(--line)] hover:bg-white'
+                        ? 'ring-2 ring-[var(--accent)] bg-[#FFFCF8] shadow-md scale-[1.02]'
+                        : 'bg-[#FFFCF8]/80 border-[var(--line)] hover:bg-white'
                     }`}
                   >
                     <span className="text-[10px] font-mono uppercase text-[var(--text-3)] font-bold">1. Merchant & Fulfillment</span>
-                    <p className="text-xs font-bold text-[#16131F] truncate">{s3.seller_name}</p>
+                    <p className="text-xs font-bold text-[#39322D] truncate">{s3.seller_name}</p>
                     <p className="text-[11px] text-[var(--ok-ink)] font-medium flex items-center gap-1">
                       <span>✓</span>
                       <span>{s3.fulfillment_channel || 'Platform-Managed Fulfillment'}</span>
@@ -976,12 +1010,12 @@ export const InvestigationDetailPage: React.FC = () => {
                     onMouseLeave={() => setHighlightedModality(null)}
                     className={`p-3.5 rounded-xl border transition-all cursor-pointer shadow-xs ${
                       highlightedModality === 'pricing'
-                        ? 'ring-2 ring-[var(--accent)] bg-white shadow-md scale-[1.02]'
-                        : 'bg-white/80 border-[var(--line)] hover:bg-white'
+                        ? 'ring-2 ring-[var(--accent)] bg-[#FFFCF8] shadow-md scale-[1.02]'
+                        : 'bg-[#FFFCF8]/80 border-[var(--line)] hover:bg-white'
                     }`}
                   >
                     <span className="text-[10px] font-mono uppercase text-[var(--text-3)] font-bold">2. Price Deal</span>
-                    <p className="text-xs font-bold text-[#16131F] tabular-nums">
+                    <p className="text-xs font-bold text-[#39322D] tabular-nums">
                       {s1.observed_price_inr ? `₹${s1.observed_price_inr.toLocaleString('en-IN')}` : 'Price unlisted'}{' '}
                       {s1.claimed_mrp_inr && (
                         <span className="line-through text-[var(--text-3)] font-normal ml-1">₹{s1.claimed_mrp_inr.toLocaleString('en-IN')}</span>
@@ -998,8 +1032,8 @@ export const InvestigationDetailPage: React.FC = () => {
                     onMouseLeave={() => setHighlightedModality(null)}
                     className={`p-3.5 rounded-xl border transition-all cursor-pointer shadow-xs ${
                       highlightedModality === 'reviews'
-                        ? 'ring-2 ring-[var(--accent)] bg-white shadow-md scale-[1.02]'
-                        : 'bg-white/80 border-[var(--line)] hover:bg-white'
+                        ? 'ring-2 ring-[var(--accent)] bg-[#FFFCF8] shadow-md scale-[1.02]'
+                        : 'bg-[#FFFCF8]/80 border-[var(--line)] hover:bg-white'
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -1010,14 +1044,20 @@ export const InvestigationDetailPage: React.FC = () => {
                         </span>
                       ) : null}
                     </div>
-                    <p className="text-xs font-bold text-[#16131F] flex items-center gap-1">
-                      {hasReviews ? (
+                    <p className="text-xs font-bold text-[#39322D] flex items-center gap-1 flex-wrap">
+                      {avgRating !== null ? (
                         <>
                           <span>★ {avgRating}</span>
-                          <span className="text-[var(--text-3)] font-normal text-[11px]">({totalRatings})</span>
+                          <span className="text-[var(--text-3)] font-normal text-[11px]">
+                            ({totalRatings} · {reviewCount} analyzed)
+                          </span>
                         </>
+                      ) : hasReviews ? (
+                        <span className="text-[#39322D] font-medium">{reviewCount} analyzed reviews</span>
                       ) : (
-                        <span className="text-[var(--text-3)] font-medium">No reviews indexed</span>
+                        <span className="text-[var(--text-3)] font-medium">
+                          {isBlocked ? 'Blocked by marketplace' : 'No written reviews'}
+                        </span>
                       )}
                     </p>
                     {hasReviews ? (
@@ -1044,8 +1084,199 @@ export const InvestigationDetailPage: React.FC = () => {
           );
         })()}
 
+          {/* 1.25 COMPACT 6-CARD INTELLIGENCE SUMMARY + FINAL RECOMMENDATION */}
+          {(() => {
+            const dims = (report as any).five_dimension_trust?.dimensions || {};
+            const pq = dims.product_quality;
+            const sr = dims.seller_reliability;
+            const la = dims.listing_authenticity;
+            const visionStatus = s6?.zero_shot_vision?.identity_verification_status;
+            const cvVerdict = s6?.image_comparison?.visual_match_verdict;
+            const isSimOnly = visionStatus === 'UNVERIFIED_VISUAL_SIMILARITY_ONLY' || cvVerdict === 'VISUAL_SIMILARITY_ONLY';
+            const rawRefUrl = (s6?.image_comparison as any)?.reference_image_url;
+            const hasSafeRefUrl = typeof rawRefUrl === 'string' && (rawRefUrl.startsWith('http://') || rawRefUrl.startsWith('https://') || rawRefUrl.startsWith('/api/'));
+            const simScore = s6?.image_comparison?.visual_similarity_score ?? s6?.image_comparison?.cosine_similarity;
+            const ocrPkg = s6?.packaging_ocr;
+            const overallScore = report.summary?.overall_trust_score ?? 0;
+            const recCode = ((report as any).five_dimension_trust?.recommendation || '').toUpperCase();
+            const finalTier = recCode.includes('DO_NOT_RECOMMEND') || overallScore < 40
+              ? { label: 'High risk', pill: 'bg-[#F4DFDB] text-[#8E3D31] border-[#E0BFB8]', note: 'Significant defects or price anomalies detected. Avoid ordering without verified manufacturer confirmation.' }
+              : recCode.includes('INSUFFICIENT')
+              ? { label: 'Insufficient evidence', pill: 'bg-[#EFE7DF] text-[#51463E] border-[#E8DCD0]', note: 'Automated checks were partially blocked or missing key evidence. Import page details or inspect manually before paying.' }
+              : recCode.includes('PROCEED_CONFIDENTLY') || overallScore >= 80
+              ? { label: 'Recommended', pill: 'bg-[#DCE3D8] text-[#35543E] border-[#C1D0BC]', note: 'Strong alignment across seller provenance, pricing corridor, and genuine buyer feedback.' }
+              : { label: 'Use caution', pill: 'bg-[#F5E9D3] text-[#7F531D] border-[#E5CFA8]', note: 'Moderate signal gaps or minor feedback friction observed. Check seller policy and unboxing proofs.' };
+
+            return (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {/* Card 1: Product Quality */}
+                  <div className="p-4 rounded-[18px] bg-[#FFFCF8] border border-[#E8DED3] shadow-2xs space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#82776E] font-semibold">1. Product Quality</span>
+                      <span className="text-xs font-mono font-bold text-[#39322D]">
+                        {pq?.score !== null && pq?.score !== undefined ? `${pq.score}/100` : 'Unassessed'}
+                      </span>
+                    </div>
+                    <p className="text-sm font-semibold text-[#39322D] font-editorial">
+                      {pq?.status === 'UNASSESSED' ? 'Zero-Penalty Standby' : `${s5?.satisfaction_index ?? pq?.score ?? 0}% Buyer Satisfaction`}
+                    </p>
+                    <p className="text-xs text-[#51463E] leading-snug line-clamp-2">
+                      {pq?.explanation || (s5?.aspects?.[0] ? `${s5.aspects[0].display_name}: ${s5.aspects[0].sentiment_label}` : 'Evaluated from verified aspect sentiment and defect prevalence.')}
+                    </p>
+                  </div>
+
+                  {/* Card 2: Seller Reliability */}
+                  <div className="p-4 rounded-[18px] bg-[#FFFCF8] border border-[#E8DED3] shadow-2xs space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#82776E] font-semibold">2. Seller Reliability</span>
+                      <span className="text-xs font-mono font-bold text-[#39322D]">
+                        {sr?.score !== null && sr?.score !== undefined ? `${sr.score}/100` : 'Unassessed'}
+                      </span>
+                    </div>
+                    <p className="text-sm font-semibold text-[#39322D] font-editorial truncate">
+                      {s3?.seller_name || 'Merchant Unlisted'}
+                    </p>
+                    <p className="text-xs text-[#51463E] leading-snug line-clamp-2">
+                      {s3?.fulfillment_channel || sr?.explanation || 'Domain & fulfillment governance checked.'}
+                    </p>
+                  </div>
+
+                  {/* Card 3: Pricing Credibility */}
+                  <div className="p-4 rounded-[18px] bg-[#FFFCF8] border border-[#E8DED3] shadow-2xs space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#82776E] font-semibold">3. Pricing Credibility</span>
+                      <span className="text-xs font-mono font-bold text-[#39322D]">
+                        {la?.score !== null && la?.score !== undefined ? `${la.score}/100` : 'Unassessed'}
+                      </span>
+                    </div>
+                    <p className="text-sm font-semibold text-[#39322D] font-editorial">
+                      {s1.observed_price_inr ? `₹${s1.observed_price_inr.toLocaleString('en-IN')}` : 'Price Blocked'}
+                      {s1.claimed_mrp_inr ? ` vs MRP ₹${s1.claimed_mrp_inr.toLocaleString('en-IN')}` : ''}
+                    </p>
+                    <p className="text-xs text-[#51463E] leading-snug line-clamp-2">
+                      {s3?.pricing_integrity?.anomaly_explanation || la?.explanation || 'Discount corridor & price provenance verified.'}
+                    </p>
+                  </div>
+
+                  {/* Card 4: Review Intelligence */}
+                  <div className="p-4 rounded-[18px] bg-[#FFFCF8] border border-[#E8DED3] shadow-2xs space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#82776E] font-semibold">4. Review Intelligence</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowUserDetailedBreakdown(true);
+                          setShowReviewImport(true);
+                        }}
+                        className="text-[10px] font-semibold text-[#7A5448] hover:underline cursor-pointer"
+                      >
+                        + Paste Reviews
+                      </button>
+                    </div>
+                    <p className="text-sm font-semibold text-[#39322D] font-editorial">
+                      {(s5?.reviews_analyzed_count ?? 0) > 0
+                        ? `${s5.reviews_analyzed_count} Analyzed (${s5.reviews_retrieved ?? s5.reviews_analyzed_count} fetched)`
+                        : '0 Written Reviews'}
+                    </p>
+                    <p className="text-xs text-[#51463E] leading-snug line-clamp-2">
+                      {(() => {
+                        const catalogRatings = s5?.published_ratings_count ?? s5?.published_review_count;
+                        return catalogRatings
+                          ? `Catalog shows ${catalogRatings.toLocaleString()} total ratings • Deterministic Lexicon ABSA.`
+                          : 'No marketplace reviews fetched (Zero-Penalty Guarantee active).';
+                      })()}
+                    </p>
+                  </div>
+
+                  {/* Card 5: Computer Vision */}
+                  <div className="p-4 rounded-[18px] bg-[#FFFCF8] border border-[#E8DED3] shadow-2xs space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#82776E] font-semibold">5. Computer Vision</span>
+                      <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-semibold ${
+                        isSimOnly
+                          ? 'bg-[#F5E9D3] text-[#7F531D]'
+                          : visionStatus === 'VERIFIED_EXACT_MATCH'
+                          ? 'bg-[#DCE3D8] text-[#35543E]'
+                          : 'bg-[#EFE7DF] text-[#51463E]'
+                      }`}>
+                        {isSimOnly ? 'Unverified (Visual Similarity Only)' : (s6?.image_comparison?.visual_match_verdict || 'Standby')}
+                      </span>
+                    </div>
+                    <p className="text-sm font-semibold text-[#39322D] font-editorial">
+                      Category: {s6?.zero_shot_vision?.predicted_category || 'Not assessed'}
+                      {typeof simScore === 'number'
+                        ? ` · ${simScore > 1 ? Math.round(simScore) : Math.round(simScore * 100)}% sim`
+                        : ''}
+                    </p>
+                    <p className="text-xs text-[#51463E] leading-snug line-clamp-2">
+                      Predicted Brand: {s6?.zero_shot_vision?.predicted_brand || 'None verified'}
+                      {s6?.zero_shot_vision?.matched_reference_brand ? ` · Nearest Neighbor: ${s6.zero_shot_vision.matched_reference_brand}` : ''}
+                      {hasSafeRefUrl ? ' · Catalog ref loaded' : ''}
+                    </p>
+                  </div>
+
+                  {/* Card 6: Packaging / OCR Evidence */}
+                  <div className="p-4 rounded-[18px] bg-[#FFFCF8] border border-[#E8DED3] shadow-2xs space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#82776E] font-semibold">6. Packaging / OCR</span>
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#EFE7DF] text-[#51463E] font-semibold">
+                        RapidOCR
+                      </span>
+                    </div>
+                    <p className="text-sm font-semibold text-[#39322D] font-editorial">
+                      {ocrPkg?.packaging_identification_status === 'PACKAGING_IMAGE_FOUND'
+                        ? `${ocrPkg?.statutory_fields_extracted_count ?? 0} Statutory Fields Found`
+                        : 'No Packaging Photo'}
+                    </p>
+                    <p className="text-xs text-[#51463E] leading-snug line-clamp-2">
+                      {ocrPkg?.compliance_status === 'TEXT_EXTRACTED_SUCCESSFULLY'
+                        ? 'Legal Metrology label declarations inspected via RapidOCR.'
+                        : 'Product listing image only — zero penalty applied to trust score.'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Final Buyer Recommendation Card */}
+                <div className="p-4 sm:p-5 rounded-[18px] bg-[#F7F0E9] border border-[#E8DED3] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#82776E] font-semibold">
+                        Final Recommendation
+                      </span>
+                      <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${finalTier.pill}`}>
+                        {finalTier.label}
+                      </span>
+                    </div>
+                    <p className="text-xs sm:text-sm text-[#39322D] font-medium">{finalTier.note}</p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowUserDetailedBreakdown((v) => !v)}
+                      className="px-3.5 py-2 rounded-xl bg-[#FFFCF8] hover:bg-[#F1E8DD] border border-[#E8DED3] text-xs font-semibold text-[#39322D] transition-colors cursor-pointer"
+                    >
+                      {showUserDetailedBreakdown ? 'Hide Signal Cards' : 'Inspect All Signal Cards'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setViewMode('technical');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-[#39322D] hover:bg-[#51463E] text-[#FFFCF8] text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      Inspect Forensic Report →
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* 1.5 COMPACT IN-PAGE AI ASSISTANT (Under Hero Verdict Banner) */}
-          <div className="p-5 sm:p-6 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_4px_20px_rgba(22,19,31,0.04)] space-y-4">
+          <div className="p-5 sm:p-6 rounded-[24px] bg-[#FFFCF8] border border-[var(--line)] shadow-[0_4px_20px_rgba(57,50,45,0.04)] space-y-4">
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
               <div className="flex items-center gap-3">
@@ -1054,7 +1285,7 @@ export const InvestigationDetailPage: React.FC = () => {
                 </div>
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-sm sm:text-base font-bold text-[#16131F] font-heading">
+                    <h3 className="text-sm sm:text-base font-bold text-[#39322D] font-heading">
                       Ask AI about this result
                     </h3>
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[var(--heather)]/60 text-[var(--accent)] border border-[var(--line)] font-semibold">
@@ -1117,7 +1348,7 @@ export const InvestigationDetailPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleAskInPageAssistant(lastInPageQuery)}
-                    className="px-2.5 py-1 rounded-lg bg-white border border-[var(--bad)]/40 text-xs font-semibold text-[var(--bad-ink)] hover:bg-[var(--bad-bg)] cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg bg-[#FFFCF8] border border-[var(--bad)]/40 text-xs font-semibold text-[var(--bad-ink)] hover:bg-[var(--bad-bg)] cursor-pointer"
                   >
                     Retry
                   </button>
@@ -1137,7 +1368,7 @@ export const InvestigationDetailPage: React.FC = () => {
                     ≤120 words · Plain Language
                   </span>
                 </div>
-                <p className="text-xs sm:text-sm text-[#16131F] leading-relaxed font-sans font-medium">
+                <p className="text-xs sm:text-sm text-[#39322D] leading-relaxed font-sans font-medium">
                   {inPageAnswer}
                 </p>
               </div>
@@ -1160,7 +1391,7 @@ export const InvestigationDetailPage: React.FC = () => {
                 onChange={(e) => setInPageCustomInput(e.target.value)}
                 placeholder={`Ask anything about this ${s1.marketplace} listing...`}
                 disabled={isInPageLoading}
-                className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--canvas)]/50 border border-[var(--line)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--ring)] text-xs text-[#16131F] placeholder:text-[var(--text-3)] outline-none transition-all"
+                className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--canvas)]/50 border border-[var(--line)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--ring)] text-xs text-[#39322D] placeholder:text-[var(--text-3)] outline-none transition-all"
               />
               <button
                 type="submit"
@@ -1173,8 +1404,10 @@ export const InvestigationDetailPage: React.FC = () => {
             </form>
           </div>
 
+          {showUserDetailedBreakdown && (
+            <>
           {/* SECTION 2: PRICE AND DEAL ANALYSIS */}
-          <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-6">
+          <div className="p-6 sm:p-8 rounded-[24px] bg-[#FFFCF8] border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)] space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
               <div>
                 <div className="flex items-center gap-2">
@@ -1185,13 +1418,13 @@ export const InvestigationDetailPage: React.FC = () => {
                     Status: {(s1 as any).price_verification_status || (s1.observed_price_inr ? 'AUTHENTICATED_EXTRACTION' : 'UNASSESSED')}
                   </span>
                 </div>
-                <h3 className="text-lg font-bold text-[#16131F] font-heading mt-1 flex items-center gap-2">
+                <h3 className="text-lg font-bold text-[#39322D] font-heading mt-1 flex items-center gap-2">
                   <TrendingUp className="w-5 h-5 text-[var(--accent)]" />
                   <span>2. Price and Deal Analysis</span>
                 </h3>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-mono font-semibold px-2.5 py-1 rounded-full bg-[var(--canvas)] text-[#16131F] border border-[var(--line)]">
+                <span className="text-xs font-mono font-semibold px-2.5 py-1 rounded-full bg-[var(--canvas)] text-[#39322D] border border-[var(--line)]">
                   Formula: ((MRP - Price) / MRP) * 100
                 </span>
               </div>
@@ -1242,7 +1475,7 @@ export const InvestigationDetailPage: React.FC = () => {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
                 <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Observed Price</span>
-                <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
+                <div className="text-2xl font-black text-[#39322D] font-heading tabular-nums">
                   {s1.observed_price_inr ? `₹${s1.observed_price_inr.toLocaleString('en-IN')}` : '—'}
                 </div>
                 <p className="text-[11px] text-[var(--text-3)]">Selling price on {s1.marketplace}</p>
@@ -1250,7 +1483,7 @@ export const InvestigationDetailPage: React.FC = () => {
 
               <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
                 <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Claimed MRP</span>
-                <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
+                <div className="text-2xl font-black text-[#39322D] font-heading tabular-nums">
                   {s1.claimed_mrp_inr ? `₹${s1.claimed_mrp_inr.toLocaleString('en-IN')}` : 'Unlisted'}
                 </div>
                 <p className="text-[11px] text-[var(--text-3)]">Declared Maximum Retail Price</p>
@@ -1276,7 +1509,7 @@ export const InvestigationDetailPage: React.FC = () => {
 
               <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
                 <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Corridor Status</span>
-                <div className="text-sm font-bold text-[#16131F] font-heading pt-1 truncate">
+                <div className="text-sm font-bold text-[#39322D] font-heading pt-1 truncate">
                   {s3.pricing_integrity?.category_corridor_status?.replace(/_/g, ' ') || 'CORRIDOR VERIFIED'}
                 </div>
                 <p className="text-[11px] text-[var(--text-3)] truncate">{s1.category || 'Category baseline'}</p>
@@ -1301,7 +1534,7 @@ export const InvestigationDetailPage: React.FC = () => {
             {s7?.exact_offers && s7.exact_offers.length > 0 && (
               <div className="space-y-3 pt-2">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-[#16131F] uppercase tracking-wider font-heading">
+                  <h4 className="text-xs font-bold text-[#39322D] uppercase tracking-wider font-heading">
                     Cross-Marketplace Verified Offers
                   </h4>
                   <span className="text-[11px] font-mono text-[var(--text-3)]">
@@ -1324,9 +1557,9 @@ export const InvestigationDetailPage: React.FC = () => {
                         const diff = s1.observed_price_inr ? offer.price_inr - s1.observed_price_inr : 0;
                         return (
                           <tr key={idx} className="hover:bg-[var(--canvas)]/40 transition-colors">
-                            <td className="py-2.5 px-4 font-bold text-[#16131F]">{offer.marketplace}</td>
-                            <td className="py-2.5 px-4 text-[#4A3F4B]">{offer.seller_name || 'Marketplace Merchant'}</td>
-                            <td className="py-2.5 px-4 font-mono font-bold text-[#16131F]">₹{offer.price_inr.toLocaleString('en-IN')}</td>
+                            <td className="py-2.5 px-4 font-bold text-[#39322D]">{offer.marketplace}</td>
+                            <td className="py-2.5 px-4 text-[#51463E]">{offer.seller_name || 'Marketplace Merchant'}</td>
+                            <td className="py-2.5 px-4 font-mono font-bold text-[#39322D]">₹{offer.price_inr.toLocaleString('en-IN')}</td>
                             <td className="py-2.5 px-4 font-mono">
                               {diff === 0 ? (
                                 <span className="text-[var(--text-3)]">Same price</span>
@@ -1352,7 +1585,7 @@ export const InvestigationDetailPage: React.FC = () => {
           </div>
 
           {/* SECTION 3: SELLER TRUST & MERCHANT GOVERNANCE */}
-          <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-6">
+          <div className="p-6 sm:p-8 rounded-[24px] bg-[#FFFCF8] border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)] space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
               <div>
                 <div className="flex items-center gap-2">
@@ -1363,7 +1596,7 @@ export const InvestigationDetailPage: React.FC = () => {
                     Score: {s3.seller_trust_score}/100
                   </span>
                 </div>
-                <h3 className="text-lg font-bold text-[#16131F] font-heading mt-1 flex items-center gap-2">
+                <h3 className="text-lg font-bold text-[#39322D] font-heading mt-1 flex items-center gap-2">
                   <Store className="w-5 h-5 text-[var(--accent)]" />
                   <span>3. Seller Trust & Merchant Governance</span>
                 </h3>
@@ -1408,7 +1641,7 @@ export const InvestigationDetailPage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
                 <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Seller Name</span>
-                <div className="text-base font-bold text-[#16131F] font-heading truncate">
+                <div className="text-base font-bold text-[#39322D] font-heading truncate">
                   {s3.seller_name || 'Unspecified / Unextracted Merchant'}
                 </div>
                 <p className="text-[11px] text-[var(--text-3)]">{s1.marketplace} marketplace listing</p>
@@ -1416,7 +1649,7 @@ export const InvestigationDetailPage: React.FC = () => {
 
               <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
                 <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Customer Rating</span>
-                <div className="text-base font-bold text-[#16131F] font-heading flex items-center gap-1.5">
+                <div className="text-base font-bold text-[#39322D] font-heading flex items-center gap-1.5">
                   <span className="text-amber-500 font-black">★</span>
                   <span>{s3.rating_summary?.average_rating ?? '—'}</span>
                   <span className="text-xs text-[var(--text-3)] font-normal">
@@ -1430,7 +1663,7 @@ export const InvestigationDetailPage: React.FC = () => {
 
               <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
                 <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Fulfillment Channel</span>
-                <div className="text-base font-bold text-[#16131F] font-heading truncate">
+                <div className="text-base font-bold text-[#39322D] font-heading truncate">
                   {s3.fulfillment_channel || 'Standard Marketplace Logistics'}
                 </div>
                 <p className="text-[11px] text-[var(--text-3)]">
@@ -1445,7 +1678,7 @@ export const InvestigationDetailPage: React.FC = () => {
                 <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider">
                   Supporting Merchant Evidence:
                 </span>
-                <ul className="space-y-1.5 text-xs text-[#4A3F4B]">
+                <ul className="space-y-1.5 text-xs text-[#51463E]">
                   {(s3.supporting_evidence || ['Verified marketplace logistics dispatch.']).map((ev, idx) => (
                     <li key={idx} className="flex items-start gap-2">
                       <span className="text-emerald-700 font-bold">✓</span>
@@ -1460,7 +1693,7 @@ export const InvestigationDetailPage: React.FC = () => {
                   Concerning Merchant Signals:
                 </span>
                 {(s3.concerning_signals && s3.concerning_signals.length > 0) ? (
-                  <ul className="space-y-1.5 text-xs text-[#4A3F4B]">
+                  <ul className="space-y-1.5 text-xs text-[#51463E]">
                     {s3.concerning_signals.map((sig, idx) => (
                       <li key={idx} className="flex items-start gap-2">
                         <span className="text-amber-700 font-bold">⚠</span>
@@ -1478,23 +1711,26 @@ export const InvestigationDetailPage: React.FC = () => {
           </div>
 
           {/* SECTION 4: CUSTOMER REVIEW INTELLIGENCE */}
-          <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-6">
+          <div className="p-6 sm:p-8 rounded-[24px] bg-[#FFFCF8] border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)] space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--accent)] bg-[var(--heather)]/60 px-2.5 py-0.5 rounded-full border border-[var(--line)]">
-                    Modality 3: Review Aspect NLP (RoBERTa)
+                    Modality 3: {s5?.analysis_method || 'Deterministic Multilingual ABSA'}
                   </span>
                   <span className="text-xs text-[var(--text-3)] font-mono">
                     Status: {s5?.lifecycle_status || (hasReviews ? 'COMPLETED' : 'NO_REVIEWS_FOUND')}
                   </span>
                 </div>
-                <h3 className="text-lg font-bold text-[#16131F] font-heading mt-1 flex items-center gap-2">
+                <h3 className="text-lg font-bold text-[#39322D] font-heading mt-1 flex items-center gap-2">
                   <MessageSquare className="w-5 h-5 text-[var(--accent)]" />
                   <span>4. Customer Review Intelligence</span>
                 </h3>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-mono px-2.5 py-1 rounded-full bg-[var(--canvas)] text-[#39322D] border border-[var(--line)]">
+                  Retrieved: {s5?.reviews_retrieved ?? s5?.retrieved_review_count ?? 0}
+                </span>
                 <span className={`text-xs font-bold px-3 py-1 rounded-full border ${
                   hasReviews ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-700 border-slate-200'
                 }`}>
@@ -1511,6 +1747,62 @@ export const InvestigationDetailPage: React.FC = () => {
               </div>
             </div>
 
+            {/* Separated Listing Rating vs Written Review Retrieval Accounting */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              <div className="p-3 rounded-xl bg-[var(--canvas)]/60 border border-[var(--line)]">
+                <div className="text-[10px] font-mono uppercase text-[var(--text-3)]">Listing Rating</div>
+                <div className="text-sm font-bold text-[#39322D] mt-0.5 tabular-nums">
+                  {(s5?.claimed_star_rating ?? s3.rating_summary?.average_rating)
+                    ? `★ ${(s5?.claimed_star_rating ?? s3.rating_summary?.average_rating)!.toFixed(1)} / 5`
+                    : 'Unavailable'}
+                </div>
+                <div className="text-[10px] text-[var(--text-3)] break-words leading-snug">
+                  {(s5?.published_ratings_count ?? s5?.published_review_count)
+                    ? `${(s5.published_ratings_count ?? s5.published_review_count)!.toLocaleString()} ratings`
+                    : s3.rating_summary?.total_ratings_estimate || 'Count unlisted'}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[var(--canvas)]/60 border border-[var(--line)]">
+                <div className="text-[10px] font-mono uppercase text-[var(--text-3)]">Written Listed</div>
+                <div className="text-sm font-bold text-[#39322D] mt-0.5 tabular-nums">
+                  {s5?.published_written_reviews_count !== undefined && s5?.published_written_reviews_count !== null
+                    ? s5.published_written_reviews_count.toLocaleString()
+                    : 'Not separated'}
+                </div>
+                <div className="text-[10px] text-[var(--text-3)]">Site written count</div>
+              </div>
+              <div className="p-3 rounded-xl bg-[var(--canvas)]/60 border border-[var(--line)]">
+                <div className="text-[10px] font-mono uppercase text-[var(--text-3)]">Retrieved</div>
+                <div className="text-sm font-bold text-cyan-700 mt-0.5 tabular-nums">
+                  {s5?.reviews_retrieved ?? s5?.retrieved_review_count ?? 0}
+                </div>
+                <div className="text-[10px] text-[var(--text-3)]">Discovered: {s5?.reviews_discovered ?? 0}</div>
+              </div>
+              <div className="p-3 rounded-xl bg-[var(--canvas)]/60 border border-[var(--line)]">
+                <div className="text-[10px] font-mono uppercase text-[var(--text-3)]">Unique Valid</div>
+                <div className="text-sm font-bold text-emerald-700 mt-0.5 tabular-nums">
+                  {s5?.unique_validated_reviews ?? s5?.unique_reviews_count ?? s5?.reviews_eligible ?? 0}
+                </div>
+                <div className="text-[10px] text-[var(--text-3)]">Quarantined: {s5?.reviews_quarantined ?? 0}</div>
+              </div>
+              <div className="p-3 rounded-xl bg-[var(--canvas)]/60 border border-[var(--line)]">
+                <div className="text-[10px] font-mono uppercase text-[var(--text-3)]">Analyzed</div>
+                <div className="text-sm font-bold text-[#39322D] mt-0.5 tabular-nums">
+                  {s5?.reviews_analyzed_count ?? 0}
+                </div>
+                <div className="text-[10px] text-[var(--text-3)] break-all leading-snug">{s5?.retrieval_provenance || 'NONE'}</div>
+              </div>
+              <div className="p-3 rounded-xl bg-[var(--canvas)]/60 border border-[var(--line)]">
+                <div className="text-[10px] font-mono uppercase text-[var(--text-3)]">NLP Engine</div>
+                <div className="text-xs font-bold text-[#39322D] mt-0.5 break-words" title={s5?.analysis_method || 'DETERMINISTIC_LEXICON_ABSA_V2_1'}>
+                  {hasReviews ? 'Lexicon ABSA v2.1' : 'Standby'}
+                </div>
+                <div className="text-[10px] text-[var(--text-3)] break-words leading-snug" title={s5?.neural_model_status?.note}>
+                  {s5?.neural_model_status?.active_in_production === false ? 'MuRIL heads inactive' : 'EN / HI / Hinglish'}
+                </div>
+              </div>
+            </div>
+
             {/* DEDICATED MANUAL USER IMPORT EXPANDABLE WORKFLOW */}
             {showReviewImport && (
               <div className="p-5 rounded-2xl bg-[var(--canvas)]/70 border-2 border-dashed border-[var(--accent)]/40 space-y-4 animate-fadeIn">
@@ -1519,7 +1811,7 @@ export const InvestigationDetailPage: React.FC = () => {
                     <span className="text-[10px] font-mono font-bold uppercase tracking-wider bg-[var(--accent)] text-white px-2 py-0.5 rounded">
                       MANUAL USER IMPORT
                     </span>
-                    <h4 className="text-xs font-bold text-[#16131F] font-heading">
+                    <h4 className="text-xs font-bold text-[#39322D] font-heading">
                       Import Reviews Directly on Report Page
                     </h4>
                   </div>
@@ -1528,8 +1820,8 @@ export const InvestigationDetailPage: React.FC = () => {
                   </span>
                 </div>
 
-                <p className="text-xs text-[#4A3F4B] leading-relaxed">
-                  If the marketplace restricted automated scraping, or if you want to test specific customer reviews, paste them below (separated by blank lines or paragraphs). TrustSphere will run RoBERTa Aspect-Based Sentiment Analysis and recalculate the trust assessment in real time.
+                <p className="text-xs text-[#51463E] leading-relaxed">
+                  If the marketplace restricted automated scraping, or if you want to test specific customer reviews, paste them below (one review per line or paragraph). TrustSphere will run Deterministic Multilingual ABSA (English, Hindi &amp; Hinglish) and recalculate the trust assessment in real time.
                 </p>
 
                 {reviewImportSuccess && (
@@ -1551,13 +1843,13 @@ export const InvestigationDetailPage: React.FC = () => {
                   onChange={(e) => setManualReviewText(e.target.value)}
                   rows={4}
                   placeholder={`Paste customer reviews here...\n\nExample:\n"The fabric is genuine and stitching is solid. Perfect fit for daily wear."\n\n"Packaging was torn on arrival and sole wore out within two weeks."`}
-                  className="w-full p-3 rounded-xl bg-white border border-[var(--line)] text-xs text-[#16131F] placeholder:text-[var(--text-3)] focus:outline-none focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)] font-sans"
+                  className="w-full p-3 rounded-xl bg-[#FFFCF8] border border-[var(--line)] text-xs text-[#39322D] placeholder:text-[var(--text-3)] focus:outline-none focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)] font-sans"
                   disabled={isAnalyzingReviews}
                 />
 
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] text-[var(--text-3)] font-mono">
-                    Tagged as MANUAL_USER_IMPORT · Analyzed by RoBERTa
+                    Tagged as MANUAL_USER_IMPORT · Deterministic Multilingual ABSA (v2.1)
                   </span>
                   <Button
                     variant="primary"
@@ -1565,9 +1857,9 @@ export const InvestigationDetailPage: React.FC = () => {
                     onClick={handleAnalyzeImportedReviews}
                     disabled={isAnalyzingReviews || !manualReviewText.trim()}
                     leftIcon={isAnalyzingReviews ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                    className="bg-[#16131F] hover:bg-[var(--accent)] text-white text-xs font-semibold"
+                    className="bg-[#39322D] hover:bg-[var(--accent)] text-white text-xs font-semibold"
                   >
-                    {isAnalyzingReviews ? 'Analyzing with RoBERTa...' : 'Analyze Pasted Reviews'}
+                    {isAnalyzingReviews ? 'Analyzing Reviews...' : 'Analyze Pasted Reviews'}
                   </Button>
                 </div>
               </div>
@@ -1581,7 +1873,28 @@ export const InvestigationDetailPage: React.FC = () => {
                     <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                     <div>
                       <span className="font-bold">Preliminary Customer Review Sample (N={s5.reviews_analyzed_count}):</span>{' '}
-                      {s5.sample_size_warning || `Analysis is based on ${s5.reviews_analyzed_count} auto-harvested review(s). These reflect individual buyer experiences rather than a statistically representative customer consensus.`}
+                      {s5.sample_size_warning || `Analysis is based on ${s5.reviews_analyzed_count} retrieved review(s). These reflect individual buyer experiences rather than a statistically representative customer consensus.`}
+                    </div>
+                  </div>
+                )}
+
+                {/* Sentiment Distribution Breakdown */}
+                {s5.sentiment_distribution && (
+                  <div className="p-3.5 rounded-xl bg-[var(--canvas)]/50 border border-[var(--line)] flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <span className="font-semibold text-[#39322D]">Sentiment Distribution ({s5.reviews_analyzed_count} analyzed):</span>
+                    <div className="flex flex-wrap items-center gap-2 font-mono">
+                      <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                        Positive: {s5.sentiment_distribution.positive_percentage}%
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                        Neutral: {s5.sentiment_distribution.neutral_percentage}%
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200">
+                        Negative: {s5.sentiment_distribution.negative_percentage}%
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                        Mixed: {s5.sentiment_distribution.mixed_percentage}%
+                      </span>
                     </div>
                   </div>
                 )}
@@ -1591,14 +1904,16 @@ export const InvestigationDetailPage: React.FC = () => {
                   <div className="p-4 rounded-2xl bg-[var(--canvas)]/50 border border-[var(--line)] space-y-1">
                     <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Satisfaction Index</span>
                     <div className="text-2xl font-black text-emerald-700 font-heading tabular-nums">
-                      {s5.satisfaction_index ?? 85}%
+                      {s5.satisfaction_index !== null && s5.satisfaction_index !== undefined ? `${s5.satisfaction_index}%` : 'N/A'}
                     </div>
                     <p className="text-[11px] text-[var(--text-3)]">Buyer satisfaction across analyzed comments</p>
                   </div>
                   <div className="p-4 rounded-2xl bg-[var(--canvas)]/50 border border-[var(--line)] space-y-1">
                     <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Overall Sentiment</span>
-                    <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
-                      {s5.overall_sentiment_score !== null ? (s5.overall_sentiment_score > 0 ? `+${s5.overall_sentiment_score.toFixed(2)}` : s5.overall_sentiment_score.toFixed(2)) : '+0.78'}
+                    <div className="text-2xl font-black text-[#39322D] font-heading tabular-nums">
+                      {s5.overall_sentiment_score !== null && s5.overall_sentiment_score !== undefined
+                        ? (s5.overall_sentiment_score > 0 ? `+${s5.overall_sentiment_score.toFixed(2)}` : s5.overall_sentiment_score.toFixed(2))
+                        : 'N/A'}
                     </div>
                     <p className="text-[11px] text-[var(--text-3)]">Polarity scale from -1.0 to +1.0</p>
                   </div>
@@ -1607,14 +1922,14 @@ export const InvestigationDetailPage: React.FC = () => {
                     <div className="text-2xl font-black text-[var(--accent)] font-heading tabular-nums">
                       {absaAspectData.length} Aspects
                     </div>
-                    <p className="text-[11px] text-[var(--text-3)]">Evaluated via RoBERTa ABSA</p>
+                    <p className="text-[11px] text-[var(--text-3)]">Deterministic ABSA (EN / HI / Hinglish)</p>
                   </div>
                 </div>
 
                 {/* Aspect Pills */}
                 {absaAspectData.length > 0 && (
                   <div className="space-y-2">
-                    <span className="text-xs font-semibold text-[#16131F]">Aspect Satisfaction Breakdown:</span>
+                    <span className="text-xs font-semibold text-[#39322D]">Aspect Satisfaction Breakdown:</span>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {absaAspectData.map((asp, idx) => (
                         <div key={idx} className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)]">
@@ -1662,35 +1977,76 @@ export const InvestigationDetailPage: React.FC = () => {
                 {/* Sample Verified Reviews */}
                 {s5.sample_reviews && s5.sample_reviews.length > 0 && (
                   <div className="space-y-2 pt-2 border-t border-[var(--line)]">
-                    <span className="text-xs font-semibold text-[#16131F]">Sample Customer Reviews:</span>
+                    <span className="text-xs font-semibold text-[#39322D]">Retrieved &amp; Verified Customer Reviews:</span>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {s5.sample_reviews.slice(0, 4).map((rev, idx) => (
-                        <div key={idx} className="p-3 rounded-xl bg-[var(--canvas)]/40 border border-[var(--line)] text-xs space-y-1">
-                          <div className="flex items-center justify-between">
-                            <span className="text-amber-500 font-bold">{'★'.repeat(rev.rating || 5)}</span>
-                            <span className="text-[10px] font-mono text-emerald-700 font-semibold">{rev.sentiment}</span>
+                      {s5.sample_reviews.slice(0, 6).map((rev, idx) => (
+                        <div key={idx} className="p-3 rounded-xl bg-[var(--canvas)]/40 border border-[var(--line)] text-xs space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-amber-500 font-bold">{'★'.repeat(Math.max(1, Math.min(5, Math.round(rev.rating || 5))))}</span>
+                            <div className="flex items-center gap-1.5">
+                              {rev.verified_purchase && (
+                                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                  Verified
+                                </span>
+                              )}
+                              <span className={`text-[10px] font-mono font-semibold ${
+                                rev.sentiment === 'CONCERN' || rev.sentiment === 'NEGATIVE'
+                                  ? 'text-rose-700'
+                                  : rev.sentiment === 'NEUTRAL'
+                                  ? 'text-slate-600'
+                                  : 'text-emerald-700'
+                              }`}>
+                                {rev.sentiment || 'EVALUATED'}
+                              </span>
+                            </div>
                           </div>
-                          <p className="text-[#4A3F4B] italic">"{rev.review_text}"</p>
+                          {rev.review_title && (
+                            <p className="font-semibold text-[#39322D]">{rev.review_title}</p>
+                          )}
+                          <p className="text-[#51463E] italic">"{rev.review_text}"</p>
+                          {(rev.reviewer_name || rev.date) && (
+                            <div className="text-[10px] text-[var(--text-3)] font-mono flex items-center justify-between">
+                              <span>{rev.reviewer_name || 'Buyer'}</span>
+                              <span>{rev.date ? String(rev.date).slice(0, 10) : ''}</span>
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
+
+                {s5?.neural_model_status?.note && (
+                  <p className="text-[11px] text-[var(--text-3)] border-t border-[var(--line)] pt-2">
+                    <strong>Processing &amp; Model Status:</strong> {s5.neural_model_status.note}
+                  </p>
+                )}
               </div>
             ) : (
-              <div className="p-6 rounded-2xl bg-[var(--canvas)]/40 border border-dashed border-[var(--line)] text-center space-y-2">
+              <div className="p-6 rounded-2xl bg-[var(--canvas)]/40 border border-dashed border-[var(--line)] text-center space-y-3">
                 <MessageSquare className="w-8 h-8 text-[var(--text-3)] mx-auto stroke-[1.5]" />
-                <h4 className="text-sm font-bold text-[#16131F]">
-                  Customer Reviews Unassessed
+                <h4 className="text-sm font-bold text-[#39322D]">
+                  {s5?.lifecycle_status === 'BLOCKED' || s5?.status === 'BLOCKED'
+                    ? 'Customer Review Retrieval Blocked by Marketplace'
+                    : s5?.lifecycle_status === 'PARTIAL'
+                    ? 'Star Ratings Found, Written Review Text Unavailable'
+                    : 'No Written Customer Reviews Retrieved'}
                 </h4>
-                <p className="text-xs text-[var(--text-3)] max-w-md mx-auto leading-relaxed">
-                  {s5?.lifecycle_status === 'BLOCKED'
-                    ? 'Direct review extraction was restricted by marketplace anti-bot headers. Review aspect sentiment is kept neutral.'
-                    : s5?.lifecycle_status === 'QUARANTINED'
-                    ? 'Retrieved reviews failed model matching or were identified as benchmark test data and quarantined for safety.'
-                    : 'Zero customer text reviews were available for this specific product listing. To prevent unfair penalties, the Zero-Penalty Invariant is active.'}
+                <p className="text-xs text-[var(--text-3)] max-w-lg mx-auto leading-relaxed">
+                  {s5?.provenance_note || (
+                    s5?.lifecycle_status === 'BLOCKED'
+                      ? 'Marketplace anti-bot protection blocked automated review retrieval. Use the TrustSphere browser extension on the product page or paste reviews manually.'
+                      : 'No customer text reviews were available in the server HTML or public API for this product listing. To prevent unfair penalties, the Zero-Penalty Invariant is active.'
+                  )}
                 </p>
-                <div className="pt-2">
+                <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowReviewImport(true)}
+                    className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#39322D] text-white hover:bg-[var(--accent)] transition-colors cursor-pointer"
+                  >
+                    Paste Reviews Manually
+                  </button>
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                     <span>Zero-Penalty Guarantee Active (0 Score Deduction)</span>
@@ -1701,7 +2057,7 @@ export const InvestigationDetailPage: React.FC = () => {
           </div>
 
           {/* SECTION 5: COMPUTER VISION AND PACKAGING INSPECTION */}
-          <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-6">
+          <div className="p-6 sm:p-8 rounded-[24px] bg-[#FFFCF8] border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)] space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
               <div>
                 <div className="flex items-center gap-2">
@@ -1712,7 +2068,7 @@ export const InvestigationDetailPage: React.FC = () => {
                     Mode B Forensics Active
                   </span>
                 </div>
-                <h3 className="text-lg font-bold text-[#16131F] font-heading mt-1 flex items-center gap-2">
+                <h3 className="text-lg font-bold text-[#39322D] font-heading mt-1 flex items-center gap-2">
                   <Eye className="w-5 h-5 text-[var(--accent)]" />
                   <span>5. Computer Vision and Packaging Inspection</span>
                 </h3>
@@ -1732,7 +2088,7 @@ export const InvestigationDetailPage: React.FC = () => {
                   Mode B Forensics: Zero-Penalty Invariant Guaranteed
                 </p>
                 <p className="leading-relaxed text-slate-700">
-                  Clean e-commerce product photos without printed packaging text or statutory labels are standard practice for online catalogs. Mode B Forensics guarantees that clean product photos receive <strong>zero score deductions</strong>. Packaging text absence is marked transparently as <code className="bg-white px-1.5 py-0.5 rounded border border-slate-300 font-mono">NO_PACKAGING_TEXT_DETECTED</code> without failing inspection.
+                  Clean e-commerce product photos without printed packaging text or statutory labels are standard practice for online catalogs. Mode B Forensics guarantees that clean product photos receive <strong>zero score deductions</strong>. Packaging text absence is marked transparently as <code className="bg-[#FFFCF8] px-1.5 py-0.5 rounded border border-slate-300 font-mono">NO_PACKAGING_TEXT_DETECTED</code> without failing inspection.
                 </p>
               </div>
             </div>
@@ -1742,7 +2098,7 @@ export const InvestigationDetailPage: React.FC = () => {
               {/* Binary Image Metadata */}
               <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-2">
                 <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Binary Image Metadata</span>
-                <div className="space-y-1 text-xs text-[#16131F]">
+                <div className="space-y-1 text-xs text-[#39322D]">
                   <div className="flex justify-between">
                     <span className="text-[var(--text-3)]">Resolution Tier:</span>
                     <span className="font-bold">{s6?.resolution_tier || 'STANDARD'}</span>
@@ -1760,23 +2116,36 @@ export const InvestigationDetailPage: React.FC = () => {
 
               {/* Canonical Category Recognition */}
               <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-2">
-                <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Recognized Category</span>
-                <div className="text-base font-bold text-[#16131F] font-heading truncate">
-                  {s6?.zero_shot_vision?.predicted_category || s1.category || 'Consumer Products'}
+                <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Product Category</span>
+                <div className="text-base font-bold text-[#39322D] font-heading break-words">
+                  {s6?.zero_shot_vision?.predicted_category || s1.category || 'General Merchandise'}
                 </div>
                 <p className="text-[11px] text-[var(--text-3)]">
-                  Canonical confidence: {s6?.zero_shot_vision?.category_confidence ? Math.round(s6.zero_shot_vision.category_confidence * 100) : 92}% (8 target categories)
+                  {s6?.zero_shot_vision?.category_confidence
+                    ? `Canonical taxonomy confidence: ${Math.round(s6.zero_shot_vision.category_confidence * 100)}%`
+                    : 'Canonical TrustSphere taxonomy'}
                 </p>
               </div>
 
-              {/* Brand Recognition */}
+              {/* Brand & Identity Verification */}
               <div className="p-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-2">
-                <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">Recognized Brand</span>
-                <div className="text-base font-bold text-[#16131F] font-heading truncate">
-                  {s6?.zero_shot_vision?.predicted_brand || s1.brand || 'Brand Registered'}
+                <span className="text-[11px] font-mono text-[var(--text-3)] uppercase font-semibold">CV Brand &amp; Identity</span>
+                <div className="text-sm font-bold text-[#39322D] font-heading break-words">
+                  {s6?.zero_shot_vision?.predicted_brand
+                    ? s6.zero_shot_vision.predicted_brand
+                    : s6?.zero_shot_vision?.identity_verification_status === 'UNVERIFIED_VISUAL_SIMILARITY_ONLY'
+                    ? 'Unverified (Visual Similarity Only)'
+                    : s6?.zero_shot_vision?.identity_verification_status === 'REFERENCE_UNAVAILABLE'
+                    ? 'Reference Unavailable'
+                    : s6?.image_uploaded
+                    ? 'No Verified Catalog Match'
+                    : 'Not Inspected'}
                 </div>
-                <p className="text-[11px] text-[var(--text-3)]">
-                  Catalog match: {s6?.zero_shot_vision?.title_consistency_match ? 'Consistent' : 'Verified'}
+                <p className="text-[11px] text-[var(--text-3)] break-words">
+                  Declared: {s1.brand || 'Unlisted'}
+                  {s6?.zero_shot_vision?.matched_reference_brand
+                    ? ` · Nearest ref: ${s6.zero_shot_vision.matched_reference_brand}`
+                    : ''}
                 </p>
               </div>
 
@@ -1868,7 +2237,7 @@ export const InvestigationDetailPage: React.FC = () => {
               const dims = fiveTrust.dimensions;
 
               return (
-                <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-6">
+                <div className="p-6 sm:p-8 rounded-[24px] bg-[#FFFCF8] border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)] space-y-6">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--line)]">
                     <div>
                       <div className="flex items-center gap-2">
@@ -1879,10 +2248,10 @@ export const InvestigationDetailPage: React.FC = () => {
                           Coverage: {fiveTrust.evidence?.coverage_percent || 85}% · Confidence: {Math.round((fiveTrust.evidence?.confidence_score || 0.85) * 100)}%
                         </span>
                       </div>
-                      <h3 className="text-xl font-extrabold text-[#16131F] font-heading mt-1">
+                      <h3 className="text-xl font-extrabold text-[#39322D] font-heading mt-1">
                         Five Independent Trust Dimensions
                       </h3>
-                      <p className="text-xs text-[#4A3F4B] mt-0.5">
+                      <p className="text-xs text-[#51463E] mt-0.5">
                         Objective evidence evaluated separately across 5 operational dimensions. High platform reputation never masks product defect or counterfeit risks.
                       </p>
                     </div>
@@ -1927,10 +2296,10 @@ export const InvestigationDetailPage: React.FC = () => {
                             {dims.product_quality.status === 'UNASSESSED' ? 'UNASSESSED' : dims.product_quality.risk_level.replace('_RISK', '')}
                           </span>
                         </div>
-                        <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
+                        <div className="text-2xl font-black text-[#39322D] font-heading tabular-nums">
                           {dims.product_quality.score !== null ? `${dims.product_quality.score}/100` : '—'}
                         </div>
-                        <p className="text-xs text-[#4A3F4B] leading-relaxed">
+                        <p className="text-xs text-[#51463E] leading-relaxed">
                           {dims.product_quality.summary}
                         </p>
                       </div>
@@ -1957,10 +2326,10 @@ export const InvestigationDetailPage: React.FC = () => {
                             {dims.seller_reliability.risk_level.replace('_RISK', '')}
                           </span>
                         </div>
-                        <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
+                        <div className="text-2xl font-black text-[#39322D] font-heading tabular-nums">
                           {dims.seller_reliability.score !== null ? `${dims.seller_reliability.score}/100` : '—'}
                         </div>
-                        <p className="text-xs text-[#4A3F4B] leading-relaxed">
+                        <p className="text-xs text-[#51463E] leading-relaxed">
                           {dims.seller_reliability.summary}
                         </p>
                       </div>
@@ -1987,10 +2356,10 @@ export const InvestigationDetailPage: React.FC = () => {
                             {dims.listing_authenticity.risk_level.replace('_RISK', '')}
                           </span>
                         </div>
-                        <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
+                        <div className="text-2xl font-black text-[#39322D] font-heading tabular-nums">
                           {dims.listing_authenticity.score !== null ? `${dims.listing_authenticity.score}/100` : '—'}
                         </div>
-                        <p className="text-xs text-[#4A3F4B] leading-relaxed">
+                        <p className="text-xs text-[#51463E] leading-relaxed">
                           {dims.listing_authenticity.summary}
                         </p>
                       </div>
@@ -2021,10 +2390,10 @@ export const InvestigationDetailPage: React.FC = () => {
                             {dims.website_legitimacy.risk_level.replace('_RISK', '')}
                           </span>
                         </div>
-                        <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
+                        <div className="text-2xl font-black text-[#39322D] font-heading tabular-nums">
                           {dims.website_legitimacy.score !== null ? `${dims.website_legitimacy.score}/100` : '—'}
                         </div>
-                        <p className="text-xs text-[#4A3F4B] leading-relaxed">
+                        <p className="text-xs text-[#51463E] leading-relaxed">
                           {dims.website_legitimacy.summary}
                         </p>
                       </div>
@@ -2040,7 +2409,7 @@ export const InvestigationDetailPage: React.FC = () => {
                     <div className="space-y-1">
                       <span className="text-[11px] font-mono font-bold text-[var(--text-3)] uppercase">5. Overall Purchase Risk Synthesis</span>
                       <div className="flex items-center gap-3">
-                        <span className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
+                        <span className="text-2xl font-black text-[#39322D] font-heading tabular-nums">
                           {fiveTrust.overall_trust_score}/100 Trust Score
                         </span>
                         <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
@@ -2053,13 +2422,13 @@ export const InvestigationDetailPage: React.FC = () => {
                           {fiveTrust.overall_risk_level.replace(/_/g, ' ')}
                         </span>
                       </div>
-                      <p className="text-xs text-[#4A3F4B]">
+                      <p className="text-xs text-[#51463E]">
                         {fiveTrust.recommendation_rationale}
                       </p>
                     </div>
 
                     <div className="shrink-0 flex items-center gap-2">
-                      <span className="text-xs font-semibold text-[#16131F]">Recommendation:</span>
+                      <span className="text-xs font-semibold text-[#39322D]">Recommendation:</span>
                       <span className={`text-xs font-bold px-3 py-1 rounded-xl border ${
                         fiveTrust.recommendation === 'PROCEED_CONFIDENTLY'
                           ? 'bg-emerald-600 text-white border-emerald-700'
@@ -2086,65 +2455,65 @@ export const InvestigationDetailPage: React.FC = () => {
 
             {/* Positive Authenticity Signs vs Things to Double-Check */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div className="p-6 rounded-[24px] bg-white border border-emerald-200 shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-4">
+              <div className="p-6 rounded-[24px] bg-[#FFFCF8] border border-emerald-200 shadow-[0_8px_24px_rgba(57,50,45,0.05)] space-y-4">
                 <div className="flex items-center gap-2 pb-2 border-b border-[var(--line)]">
                   <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                  <h3 className="text-sm font-bold text-[#16131F] font-heading uppercase tracking-wider">
+                  <h3 className="text-sm font-bold text-[#39322D] font-heading uppercase tracking-wider">
                     Positive Authenticity Signs
                   </h3>
                 </div>
-                <ul className="space-y-2.5 text-xs text-[#4A3F4B]">
+                <ul className="space-y-2.5 text-xs text-[#51463E]">
                   <li className="flex items-start gap-2.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
                     <span>
-                      <strong className="text-[#16131F]">Authorized Marketplace Domain:</strong> Tested on official flagship domain ({s2.domain}) with active HTTPS and TLS 1.3 security.
+                      <strong className="text-[#39322D]">Authorized Marketplace Domain:</strong> Tested on official flagship domain ({s2.domain}) with active HTTPS and TLS 1.3 security.
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
                     <span>
-                      <strong className="text-[#16131F]">Pricing Corridor:</strong> {s1.discount_percentage !== null && s1.discount_percentage !== undefined ? `Discount is ${s1.discount_percentage}%, which aligns with genuine category corridor.` : 'Standard catalog pricing verified.'}
+                      <strong className="text-[#39322D]">Pricing Corridor:</strong> {s1.discount_percentage !== null && s1.discount_percentage !== undefined ? `Discount is ${s1.discount_percentage}%, which aligns with genuine category corridor.` : 'Standard catalog pricing verified.'}
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
                     <span>
-                      <strong className="text-[#16131F]">Merchant Profile:</strong> {s3.seller_name ? `${s3.seller_name} ${s3.rating_summary.average_rating ? `(★ ${s3.rating_summary.average_rating})` : ''} via ${s3.fulfillment_channel || 'Marketplace Logistics'}.` : 'Standard third-party merchant profile.'}
+                      <strong className="text-[#39322D]">Merchant Profile:</strong> {s3.seller_name ? `${s3.seller_name} ${s3.rating_summary.average_rating ? `(★ ${s3.rating_summary.average_rating})` : ''} via ${s3.fulfillment_channel || 'Marketplace Logistics'}.` : 'Standard third-party merchant profile.'}
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <span className={`w-1.5 h-1.5 rounded-full ${hasReviews ? 'bg-emerald-500' : 'bg-slate-400'} mt-1.5 shrink-0`} />
                     <span>
-                      <strong className="text-[#16131F]">Customer Reviews:</strong> {hasReviews ? `Over ${s5.satisfaction_index ?? 75}% positive customer sentiment across ${s5.reviews_analyzed_count} analyzed reviews.` : 'Modality unassessed (0 reviews analyzed; zero score penalty applied).'}
+                      <strong className="text-[#39322D]">Customer Reviews:</strong> {hasReviews ? `Over ${s5.satisfaction_index ?? 75}% positive customer sentiment across ${s5.reviews_analyzed_count} analyzed reviews.` : 'Modality unassessed (0 reviews analyzed; zero score penalty applied).'}
                     </span>
                   </li>
                 </ul>
               </div>
 
-              <div className="p-6 rounded-[24px] bg-white border border-amber-200 shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-4">
+              <div className="p-6 rounded-[24px] bg-[#FFFCF8] border border-amber-200 shadow-[0_8px_24px_rgba(57,50,45,0.05)] space-y-4">
                 <div className="flex items-center gap-2 pb-2 border-b border-[var(--line)]">
                   <AlertTriangle className="w-5 h-5 text-amber-600" />
-                  <h3 className="text-sm font-bold text-[#16131F] font-heading uppercase tracking-wider">
+                  <h3 className="text-sm font-bold text-[#39322D] font-heading uppercase tracking-wider">
                     Things to Double-Check
                   </h3>
                 </div>
-                <ul className="space-y-2.5 text-xs text-[#4A3F4B]">
+                <ul className="space-y-2.5 text-xs text-[#51463E]">
                   <li className="flex items-start gap-2.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0" />
                     <span>
-                      <strong className="text-[#16131F]">Inspect Doorstep Seal:</strong> Ensure the courier's outer tamper-evident tape is intact before signing delivery receipt.
+                      <strong className="text-[#39322D]">Inspect Doorstep Seal:</strong> Ensure the courier's outer tamper-evident tape is intact before signing delivery receipt.
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0" />
                     <span>
-                      <strong className="text-[#16131F]">Check Printed MRP Tag:</strong> Ensure the packaging MRP tag matches the digital declaration of {s1.claimed_mrp_inr ? `₹${s1.claimed_mrp_inr.toLocaleString('en-IN')}` : 'the invoice price'}.
+                      <strong className="text-[#39322D]">Check Printed MRP Tag:</strong> Ensure the packaging MRP tag matches the digital declaration of {s1.claimed_mrp_inr ? `₹${s1.claimed_mrp_inr.toLocaleString('en-IN')}` : 'the invoice price'}.
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0" />
                     <span>
-                      <strong className="text-[#16131F]">Confirm Return Window:</strong> Keep original packaging and tags attached until you confirm the fit and quality match listing claims.
+                      <strong className="text-[#39322D]">Confirm Return Window:</strong> Keep original packaging and tags attached until you confirm the fit and quality match listing claims.
                     </span>
                   </li>
                 </ul>
@@ -2152,8 +2521,8 @@ export const InvestigationDetailPage: React.FC = () => {
             </div>
 
             {/* Doorstep Delivery Verification Protocol */}
-            <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-4">
-              <h3 className="text-sm font-bold text-[#16131F] font-heading uppercase tracking-wider flex items-center gap-2">
+            <div className="p-6 sm:p-8 rounded-[24px] bg-[#FFFCF8] border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)] space-y-4">
+              <h3 className="text-sm font-bold text-[#39322D] font-heading uppercase tracking-wider flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[var(--accent)]" />
                 <span>Doorstep Delivery Verification Protocol</span>
               </h3>
@@ -2163,7 +2532,7 @@ export const InvestigationDetailPage: React.FC = () => {
                   <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-white font-mono">
                     1
                   </span>
-                  <p className="font-bold text-[#16131F]">Inspect Outer Package</p>
+                  <p className="font-bold text-[#39322D]">Inspect Outer Package</p>
                   <p className="text-[var(--text-3)] leading-relaxed">
                     Look for genuine platform security tape. Refuse parcel if outer carton is cut or resealed with clear tape.
                   </p>
@@ -2173,7 +2542,7 @@ export const InvestigationDetailPage: React.FC = () => {
                   <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-white font-mono">
                     2
                   </span>
-                  <p className="font-bold text-[#16131F]">Cross-Check MRP & Barcode</p>
+                  <p className="font-bold text-[#39322D]">Cross-Check MRP & Barcode</p>
                   <p className="text-[var(--text-3)] leading-relaxed">
                     Verify the Legal Metrology sticker on the inner packaging matches the seller invoice price.
                   </p>
@@ -2183,7 +2552,7 @@ export const InvestigationDetailPage: React.FC = () => {
                   <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-white font-mono">
                     3
                   </span>
-                  <p className="font-bold text-[#16131F]">Confirm Brand Manufacturer</p>
+                  <p className="font-bold text-[#39322D]">Confirm Brand Manufacturer</p>
                   <p className="text-[var(--text-3)] leading-relaxed">
                     Confirm statutory manufacturer details, care label, and batch code are printed legibly.
                   </p>
@@ -2193,9 +2562,9 @@ export const InvestigationDetailPage: React.FC = () => {
 
             {/* Direct Category Alternatives */}
             {displayAlternatives && displayAlternatives.length > 0 ? (
-              <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-4">
+              <div className="p-6 sm:p-8 rounded-[24px] bg-[#FFFCF8] border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)] space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[#16131F] font-heading uppercase tracking-wider flex items-center gap-2">
+                  <h3 className="text-sm font-bold text-[#39322D] font-heading uppercase tracking-wider flex items-center gap-2">
                     <GitCompare className="w-4 h-4 text-[var(--accent)]" />
                     <span>Recommended Alternatives — Products You Can Buy Instead</span>
                   </h3>
@@ -2215,8 +2584,8 @@ export const InvestigationDetailPage: React.FC = () => {
                           <span className="text-[var(--accent)] font-semibold">{alt.brand}</span>
                           <span className="text-emerald-700 font-bold">{alt.trust_score_estimate}/100 Trust</span>
                         </div>
-                        <h4 className="font-bold text-xs text-[#16131F] line-clamp-1 mt-1 font-heading">{alt.title}</h4>
-                        <p className="text-sm font-black text-[#16131F] font-heading mt-1">₹{alt.observed_price_inr.toLocaleString('en-IN')}</p>
+                        <h4 className="font-bold text-xs text-[#39322D] line-clamp-1 mt-1 font-heading">{alt.title}</h4>
+                        <p className="text-sm font-black text-[#39322D] font-heading mt-1">₹{alt.observed_price_inr.toLocaleString('en-IN')}</p>
                       </div>
 
                       <button
@@ -2232,8 +2601,8 @@ export const InvestigationDetailPage: React.FC = () => {
                 </div>
               </div>
             ) : (
-              <div className="p-6 rounded-[24px] bg-white border border-[var(--line)] shadow-xs text-center space-y-2">
-                <div className="flex items-center justify-center gap-2 text-xs font-bold text-[#16131F] uppercase tracking-wider">
+              <div className="p-6 rounded-[24px] bg-[#FFFCF8] border border-[var(--line)] shadow-xs text-center space-y-2">
+                <div className="flex items-center justify-center gap-2 text-xs font-bold text-[#39322D] uppercase tracking-wider">
                   <GitCompare className="w-4 h-4 text-[var(--text-3)]" />
                   <span>Recommended Alternatives</span>
                 </div>
@@ -2243,16 +2612,18 @@ export const InvestigationDetailPage: React.FC = () => {
               </div>
             )}
           </div>
+            </>
+          )}
 
           {/* SECTION 7: TECHNICAL EVIDENCE & DIAGNOSTICS */}
-          <div className="p-6 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-4">
+          <div className="p-6 rounded-[24px] bg-[#FFFCF8] border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)] space-y-4">
             <div
               onClick={() => setShowTechnicalEvidence(!showTechnicalEvidence)}
               className="flex items-center justify-between cursor-pointer select-none"
             >
               <div className="flex items-center gap-2">
                 <Terminal className="w-5 h-5 text-[var(--accent)]" />
-                <h3 className="text-base font-bold text-[#16131F] font-heading">
+                <h3 className="text-base font-bold text-[#39322D] font-heading">
                   7. Technical Evidence & Diagnostics
                 </h3>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--canvas)] text-[var(--text-3)] border border-[var(--line)]">
@@ -2271,43 +2642,43 @@ export const InvestigationDetailPage: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                   <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
                     <div className="font-mono text-[10px] text-[var(--text-3)] uppercase font-semibold">Aspect Extractor</div>
-                    <div className="font-bold text-[#16131F]">RoBERTa-base-ABSA</div>
-                    <p className="text-[11px] text-[var(--text-3)]">5 operational aspect dimensions</p>
+                    <div className="font-bold text-[#39322D]">Multilingual Lexicon ABSA v2.1</div>
+                    <p className="text-[11px] text-[var(--text-3)]">EN / Hindi / Hinglish (MuRIL heads inactive)</p>
                   </div>
 
                   <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
                     <div className="font-mono text-[10px] text-[var(--text-3)] uppercase font-semibold">Trust Scoring</div>
-                    <div className="font-bold text-[#16131F]">Decoupled Invariant Engine</div>
+                    <div className="font-bold text-[#39322D]">Decoupled Invariant Engine</div>
                     <p className="text-[11px] text-[var(--text-3)]">Zero-penalty & non-masking rules</p>
                   </div>
 
                   <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
                     <div className="font-mono text-[10px] text-[var(--text-3)] uppercase font-semibold">Vision & OCR</div>
-                    <div className="font-bold text-[#16131F]">Mode B Binary Forensics</div>
+                    <div className="font-bold text-[#39322D]">Mode B Binary Forensics</div>
                     <p className="text-[11px] text-[var(--text-3)]">8 canonical commercial classes</p>
                   </div>
 
                   <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
                     <div className="font-mono text-[10px] text-[var(--text-3)] uppercase font-semibold">Price Corridor</div>
-                    <div className="font-bold text-[#16131F]">IQR Retail Corridor</div>
+                    <div className="font-bold text-[#39322D]">IQR Retail Corridor</div>
                     <p className="text-[11px] text-[var(--text-3)]">Cross-marketplace peer bands</p>
                   </div>
                 </div>
 
                 {/* Investigation Provenance Metadata */}
                 <div className="p-4 rounded-xl bg-[var(--canvas)]/60 border border-[var(--line)] text-xs font-mono space-y-1.5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[#4A3F4B]">
-                    <div><strong className="text-[#16131F]">Investigation ID:</strong> {report.investigation_id}</div>
-                    <div><strong className="text-[#16131F]">Timestamp:</strong> {report.timestamp}</div>
-                    <div><strong className="text-[#16131F]">Provenance:</strong> {s1.provenance}</div>
-                    <div><strong className="text-[#16131F]">SKU Identifier:</strong> {s1.sku_identifier || 'N/A'}</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[#51463E]">
+                    <div><strong className="text-[#39322D]">Investigation ID:</strong> {report.investigation_id}</div>
+                    <div><strong className="text-[#39322D]">Timestamp:</strong> {report.timestamp}</div>
+                    <div><strong className="text-[#39322D]">Provenance:</strong> {s1.provenance}</div>
+                    <div><strong className="text-[#39322D]">SKU Identifier:</strong> {s1.sku_identifier || 'N/A'}</div>
                   </div>
                 </div>
 
                 {/* Defect Matrix if any */}
                 {s4?.defect_matrix && s4.defect_matrix.length > 0 && (
                   <div className="space-y-2">
-                    <h4 className="text-xs font-bold text-[#16131F] uppercase tracking-wider font-heading">
+                    <h4 className="text-xs font-bold text-[#39322D] uppercase tracking-wider font-heading">
                       Detected Anomaly / Defect Matrix ({s4.defect_matrix.length})
                     </h4>
                     <div className="overflow-x-auto rounded-xl border border-[var(--line)]">
@@ -2323,7 +2694,7 @@ export const InvestigationDetailPage: React.FC = () => {
                         <tbody className="divide-y divide-[var(--line)]">
                           {s4.defect_matrix.map((d, idx) => (
                             <tr key={idx} className="hover:bg-[var(--canvas)]/40 transition-colors">
-                              <td className="py-2 px-3 font-bold text-[#16131F]">{d.title}</td>
+                              <td className="py-2 px-3 font-bold text-[#39322D]">{d.title}</td>
                               <td className="py-2 px-3 font-mono text-[var(--text-3)]">{(d as any).modality || 'General'}</td>
                               <td className="py-2 px-3">
                                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
@@ -2334,7 +2705,7 @@ export const InvestigationDetailPage: React.FC = () => {
                                   {d.severity}
                                 </span>
                               </td>
-                              <td className="py-2 px-3 text-[#4A3F4B]">{d.description}</td>
+                              <td className="py-2 px-3 text-[#51463E]">{d.description}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -2350,7 +2721,7 @@ export const InvestigationDetailPage: React.FC = () => {
                     size="sm"
                     onClick={handleDownloadJson}
                     leftIcon={<Download className="w-3.5 h-3.5" />}
-                    className="bg-white border-[var(--line)] text-[#16131F] hover:bg-[var(--canvas)] text-xs font-semibold"
+                    className="bg-[#FFFCF8] border-[var(--line)] text-[#39322D] hover:bg-[var(--canvas)] text-xs font-semibold"
                   >
                     Download JSON Evidence
                   </Button>
@@ -2359,7 +2730,7 @@ export const InvestigationDetailPage: React.FC = () => {
                     size="sm"
                     onClick={handleDownloadHtml}
                     leftIcon={<FileText className="w-3.5 h-3.5" />}
-                    className="bg-white border-[var(--line)] text-[#16131F] hover:bg-[var(--canvas)] text-xs font-semibold"
+                    className="bg-[#FFFCF8] border-[var(--line)] text-[#39322D] hover:bg-[var(--canvas)] text-xs font-semibold"
                   >
                     Download HTML Report
                   </Button>
@@ -2368,7 +2739,7 @@ export const InvestigationDetailPage: React.FC = () => {
                     size="sm"
                     onClick={() => window.print()}
                     leftIcon={<Printer className="w-3.5 h-3.5" />}
-                    className="bg-white border-[var(--line)] text-[#16131F] hover:bg-[var(--canvas)] text-xs font-semibold"
+                    className="bg-[#FFFCF8] border-[var(--line)] text-[#39322D] hover:bg-[var(--canvas)] text-xs font-semibold"
                   >
                     Print Trust Receipt
                   </Button>
@@ -2383,11 +2754,36 @@ export const InvestigationDetailPage: React.FC = () => {
           VIEW B: TECHNICAL VIEW (Forensic Intelligence Report — 9 Sections)
          ========================================================================= */}
       {viewMode === 'technical' && (
-        <div className="space-y-8 animate-fadeIn text-[#4A3F4B]">
-          {/* Forensic Header matching Attached HTML Report */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)]">
+        <div className="space-y-8 animate-fadeIn text-[#51463E]">
+          {/* Compact Sticky Technical Section Jump Navigation */}
+          <nav
+            aria-label="Technical Report Sections"
+            className="sticky top-20 z-10 flex items-center gap-1.5 overflow-x-auto p-1.5 rounded-2xl bg-[#FFFCF8]/95 backdrop-blur-md border border-[#E8DED3] shadow-xs no-print"
+          >
+            {[
+              { id: 'tech-overview', label: 'Overview' },
+              { id: 'tech-seller', label: 'Seller' },
+              { id: 'tech-pricing', label: 'Pricing' },
+              { id: 'tech-visual', label: 'Visual Analysis' },
+              { id: 'tech-reviews', label: 'Reviews' },
+              { id: 'tech-ocr', label: 'OCR & Ref CV' },
+              { id: 'tech-evidence', label: 'Technical Evidence' },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap bg-[#F7F0E9] hover:bg-[#EADDE0] text-[#39322D] border border-[#E8DCD0] transition-colors cursor-pointer shrink-0"
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Forensic Header matching Editorial Paper Theme */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-[24px] bg-[#FFFCF8] border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)]">
             <div>
-              <div className="text-2xl font-black text-[#16131F] font-heading tracking-tight flex items-center gap-1.5">
+              <div className="text-2xl font-black text-[#39322D] font-heading tracking-tight flex items-center gap-1.5">
                 <span>Trust</span>
                 <span className="text-[var(--accent)]">Sphere</span>
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-[var(--heather)]/60 text-[var(--accent)] border border-[var(--line)] font-sans font-semibold ml-2">
@@ -2401,11 +2797,11 @@ export const InvestigationDetailPage: React.FC = () => {
             <div className="text-left sm:text-right space-y-1 text-xs">
               <div>
                 <span className="text-[var(--text-3)] font-mono">Investigation ID: </span>
-                <strong className="text-[#16131F] font-mono">{report.investigation_id}</strong>
+                <strong className="text-[#39322D] font-mono">{report.investigation_id}</strong>
               </div>
               <div>
                 <span className="text-[var(--text-3)] font-mono">Generated: </span>
-                <strong className="text-[#4A3F4B] font-mono">{new Date().toLocaleString()}</strong>
+                <strong className="text-[#51463E] font-mono">{new Date().toLocaleString()}</strong>
               </div>
               <div className="pt-1">
                 <Button
@@ -2413,7 +2809,7 @@ export const InvestigationDetailPage: React.FC = () => {
                   size="sm"
                   onClick={() => window.print()}
                   leftIcon={<Printer className="w-3.5 h-3.5" />}
-                  className="bg-white border-[var(--line)] text-[#16131F] hover:bg-[var(--canvas)]"
+                  className="bg-[#FFFCF8] border-[var(--line)] text-[#39322D] hover:bg-[var(--canvas)]"
                 >
                   Print / Save PDF
                 </Button>
@@ -2422,13 +2818,13 @@ export const InvestigationDetailPage: React.FC = () => {
           </div>
 
           {/* HERO SUMMARY CARD */}
-          <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-6">
+          <div className="p-6 sm:p-8 rounded-[24px] bg-[#FFFCF8] border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)] space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
               <div>
                 <span className="inline-block text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--accent)] bg-[var(--heather)]/60 border border-[var(--line)] px-3 py-1 rounded-full mb-2">
                   PROVENANCE: {s1.provenance || 'LIVE_STRUCTURED_PAGE'}
                 </span>
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#16131F] font-heading tracking-tight">
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#39322D] font-heading tracking-tight">
                   {cleanTitle}
                 </h2>
                 <div className="text-xs sm:text-sm text-[var(--text-3)] mt-1">
@@ -2456,7 +2852,7 @@ export const InvestigationDetailPage: React.FC = () => {
                     </span>
                   )}
                 </div>
-                <div className="text-2xl font-black text-[#16131F] font-heading tabular-nums">
+                <div className="text-2xl font-black text-[#39322D] font-heading tabular-nums">
                   {s1.observed_price_inr ? `₹${s1.observed_price_inr.toLocaleString('en-IN')}` : 'Price unavailable'}
                 </div>
                 <div className="text-xs text-[var(--text-3)] tabular-nums">
@@ -2511,25 +2907,25 @@ export const InvestigationDetailPage: React.FC = () => {
           </div>
 
           {/* SECTION 1: PRODUCT OVERVIEW & LISTING PROVENANCE */}
-          <div className="space-y-3">
-            <h3 className="text-lg font-bold text-[#16131F] font-heading flex items-center gap-2">
+          <div id="tech-overview" className="space-y-3 scroll-mt-24">
+            <h3 className="text-lg font-bold text-[#39322D] font-heading flex items-center gap-2">
               <Package className="w-5 h-5 text-[var(--accent)]" />
               <span>Section 1: Product Overview & Listing Provenance</span>
             </h3>
-            <div className="rounded-2xl bg-white border border-[var(--line)] shadow-xs overflow-hidden">
+            <div className="rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs overflow-hidden">
               <table className="w-full text-left text-xs border-collapse">
                 <tbody>
                   <tr className="border-b border-[var(--line)]">
                     <td className="w-1/4 p-3.5 font-semibold text-[var(--text-3)] bg-[var(--canvas)]">Title</td>
-                    <td className="p-3.5 text-[#16131F] font-medium">{cleanTitle}</td>
+                    <td className="p-3.5 text-[#39322D] font-medium">{cleanTitle}</td>
                   </tr>
                   <tr className="border-b border-[var(--line)]">
                     <td className="p-3.5 font-semibold text-[var(--text-3)] bg-[var(--canvas)]">Brand / Manufacturer</td>
-                    <td className="p-3.5 text-[#16131F]">{s1.brand}</td>
+                    <td className="p-3.5 text-[#39322D]">{s1.brand}</td>
                   </tr>
                   <tr className="border-b border-[var(--line)]">
                     <td className="p-3.5 font-semibold text-[var(--text-3)] bg-[var(--canvas)]">Marketplace / Platform</td>
-                    <td className="p-3.5 text-[#16131F]">{s1.marketplace}</td>
+                    <td className="p-3.5 text-[#39322D]">{s1.marketplace}</td>
                   </tr>
                   <tr className="border-b border-[var(--line)]">
                     <td className="p-3.5 font-semibold text-[var(--text-3)] bg-[var(--canvas)]">Identifier (ASIN / PID / SKU)</td>
@@ -2569,15 +2965,15 @@ export const InvestigationDetailPage: React.FC = () => {
           </div>
 
           {/* SECTION 2: DOMAIN, LEGAL & SELLER AUTHENTICITY */}
-          <div className="space-y-3">
-            <h3 className="text-lg font-bold text-[#16131F] font-heading flex items-center gap-2">
+          <div id="tech-seller" className="space-y-3 scroll-mt-24">
+            <h3 className="text-lg font-bold text-[#39322D] font-heading flex items-center gap-2">
               <Globe className="w-5 h-5 text-[var(--accent)]" />
               <span>Section 2: Domain, Legal & Seller Authenticity</span>
             </h3>
-            <div className="p-6 rounded-2xl bg-white border border-[var(--line)] shadow-xs space-y-5">
+            <div className="p-6 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
                 <div>
-                  <div className="text-base font-bold text-[#16131F] flex items-center gap-2">
+                  <div className="text-base font-bold text-[#39322D] flex items-center gap-2">
                     <span>{s2.domain}</span>
                     {s2.is_https && (
                       <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
@@ -2599,23 +2995,23 @@ export const InvestigationDetailPage: React.FC = () => {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="p-4 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-2">
-                  <div className="text-xs font-bold text-[#16131F] flex items-center gap-2">
+                  <div className="text-xs font-bold text-[#39322D] flex items-center gap-2">
                     <Store className="w-4 h-4 text-[var(--accent)]" />
                     <span>Merchant & Fulfillment Governance</span>
                   </div>
-                  <div className="text-xs text-[#4A3F4B] space-y-1">
-                    <div><span className="text-[var(--text-3)]">Merchant:</span> <strong className="text-[#16131F]">{s3.seller_name}</strong></div>
+                  <div className="text-xs text-[#51463E] space-y-1">
+                    <div><span className="text-[var(--text-3)]">Merchant:</span> <strong className="text-[#39322D]">{s3.seller_name}</strong></div>
                     <div><span className="text-[var(--text-3)]">Tier:</span> <span className="font-mono text-[var(--accent)]">{s3.seller_tier}</span> · <span className="text-[var(--text-3)]">Channel:</span> {s3.fulfillment_channel}</div>
                     <div><span className="text-[var(--text-3)]">Seller Score:</span> <span className="text-emerald-700 font-bold">{s3.seller_trust_score}/100</span> ({s3.risk_tier} RISK)</div>
                   </div>
                 </div>
 
                 <div className="p-4 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-2">
-                  <div className="text-xs font-bold text-[#16131F] flex items-center gap-2">
+                  <div className="text-xs font-bold text-[#39322D] flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 text-emerald-700" />
                     <span>Statutory & Pricing Integrity</span>
                   </div>
-                  <div className="text-xs text-[#4A3F4B] space-y-1">
+                  <div className="text-xs text-[#51463E] space-y-1">
                     <div>
                       <span className="text-[var(--text-3)]">Corridor Status: </span>
                       <span className="text-emerald-700 font-semibold font-mono">
@@ -2628,15 +3024,15 @@ export const InvestigationDetailPage: React.FC = () => {
                 </div>
               </div>
 
-              <p className="text-xs text-[#4A3F4B] leading-relaxed border-t border-[var(--line)] pt-3">
+              <p className="text-xs text-[#51463E] leading-relaxed border-t border-[var(--line)] pt-3">
                 {s2.explanation}
               </p>
             </div>
           </div>
 
           {/* SECTION 3: SCIENTIFIC VISUALIZATIONS & SIGNAL CORROBORATION */}
-          <div className="space-y-4">
-            <h3 className="text-lg font-bold text-[#16131F] font-heading flex items-center gap-2">
+          <div id="tech-pricing" className="space-y-4 scroll-mt-24">
+            <h3 className="text-lg font-bold text-[#39322D] font-heading flex items-center gap-2">
               <Cpu className="w-5 h-5 text-[var(--accent)]" />
               <span>Section 3: Scientific Visualizations & Signal Corroboration</span>
             </h3>
@@ -2658,9 +3054,9 @@ export const InvestigationDetailPage: React.FC = () => {
             {/* Side-by-Side Scientific Graphs */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Left Graph: Price vs Anomaly Risk Scatter Plot */}
-              <div className="p-5 rounded-2xl bg-white border border-[var(--line)] shadow-xs space-y-3">
+              <div className="p-5 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs space-y-3">
                 <div className="flex items-center justify-between pb-2 border-b border-[var(--line)]">
-                  <span className="text-xs font-bold text-[#16131F] uppercase tracking-wider flex items-center gap-1.5">
+                  <span className="text-xs font-bold text-[#39322D] uppercase tracking-wider flex items-center gap-1.5">
                     <TrendingUp className="w-4 h-4 text-emerald-700" />
                     <span>Price vs. Anomaly Risk Corridor</span>
                   </span>
@@ -2669,28 +3065,28 @@ export const InvestigationDetailPage: React.FC = () => {
                 <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <ScatterChart margin={{ top: 10, right: 20, left: -10, bottom: 10 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(193,160,172,0.3)" />
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(184,169,154,0.3)" />
                       <XAxis
                         type="number"
                         dataKey="price"
                         name="Price"
                         unit="₹"
-                        tick={{ fill: '#6F5B68', fontSize: 10 }}
+                        tick={{ fill: '#82776E', fontSize: 10 }}
                         domain={['auto', 'auto']}
                       />
                       <YAxis
                         type="number"
                         dataKey="anomalyScore"
                         name="Anomaly Score"
-                        tick={{ fill: '#6F5B68', fontSize: 10 }}
+                        tick={{ fill: '#82776E', fontSize: 10 }}
                         domain={[0, 1.0]}
                       />
                       <Tooltip
                         cursor={{ strokeDasharray: '3 3' }}
-                        contentStyle={{ backgroundColor: '#FFFFFF', borderColor: 'rgba(193,160,172,0.35)', borderRadius: '12px', fontSize: '11px', color: '#16131F', boxShadow: '0 8px 24px rgba(22, 19, 31, 0.08)' }}
+                        contentStyle={{ backgroundColor: '#FFFFFF', borderColor: 'rgba(184,169,154,0.35)', borderRadius: '12px', fontSize: '11px', color: '#39322D', boxShadow: '0 8px 24px rgba(57, 50, 45, 0.08)' }}
                       />
-                      <Legend wrapperStyle={{ fontSize: '11px', color: '#4A3F4B', paddingTop: '10px' }} />
-                      <Scatter name="Peer Listings in Category" data={scatterPeers} fill="#6F5B68" />
+                      <Legend wrapperStyle={{ fontSize: '11px', color: '#51463E', paddingTop: '10px' }} />
+                      <Scatter name="Peer Listings in Category" data={scatterPeers} fill="#82776E" />
                       <Scatter name="This Investigated Product" data={scatterCurrent} fill="#10B981" shape="circle" />
                     </ScatterChart>
                   </ResponsiveContainer>
@@ -2698,9 +3094,9 @@ export const InvestigationDetailPage: React.FC = () => {
               </div>
 
               {/* Right Graph: Aspect-Based Sentiment Polarity (NLP ABSA) matching Image 2 */}
-              <div className="p-5 rounded-2xl bg-white border border-[var(--line)] shadow-xs space-y-3">
+              <div className="p-5 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs space-y-3">
                 <div className="flex items-center justify-between pb-2 border-b border-[var(--line)]">
-                  <span className="text-xs font-bold text-[#16131F] uppercase tracking-wider flex items-center gap-1.5">
+                  <span className="text-xs font-bold text-[#39322D] uppercase tracking-wider flex items-center gap-1.5">
                     <MessageSquare className="w-4 h-4 text-[var(--accent)]" />
                     <span>Aspect-Based Sentiment (NLP ABSA)</span>
                   </span>
@@ -2716,29 +3112,29 @@ export const InvestigationDetailPage: React.FC = () => {
                         data={absaAspectData}
                         margin={{ top: 10, right: 30, left: 35, bottom: 5 }}
                       >
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(193,160,172,0.3)" horizontal={false} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(184,169,154,0.3)" horizontal={false} />
                         <XAxis
                           type="number"
                           domain={[0, 100]}
                           unit="%"
                           ticks={[0, 25, 50, 75, 100]}
-                          tick={{ fill: '#6F5B68', fontSize: 10 }}
+                          tick={{ fill: '#82776E', fontSize: 10 }}
                         />
                         <YAxis
                           type="category"
                           dataKey="aspect"
                           width={135}
-                          tick={{ fill: '#4A3F4B', fontSize: 10, fontWeight: 500 }}
+                          tick={{ fill: '#51463E', fontSize: 10, fontWeight: 500 }}
                         />
                         <Tooltip
-                          cursor={{ fill: 'rgba(22,19,31,0.03)' }}
+                          cursor={{ fill: 'rgba(57,50,45,0.03)' }}
                           content={({ active, payload }) => {
                             if (active && payload && payload.length) {
                               const data = payload[0].payload;
                               return (
-                                <div className="bg-white border border-[var(--line)] rounded-xl px-3.5 py-2.5 shadow-xl">
-                                  <div className="text-xs font-bold text-[#16131F] leading-tight">{data.aspect}</div>
-                                  <div className="text-xs text-[#4A3F4B] mt-1 font-mono">
+                                <div className="bg-[#FFFCF8] border border-[var(--line)] rounded-xl px-3.5 py-2.5 shadow-xl">
+                                  <div className="text-xs font-bold text-[#39322D] leading-tight">{data.aspect}</div>
+                                  <div className="text-xs text-[#51463E] mt-1 font-mono">
                                     Satisfaction : {data.Satisfaction}%
                                   </div>
                                 </div>
@@ -2761,7 +3157,7 @@ export const InvestigationDetailPage: React.FC = () => {
                 ) : (
                   <div className="h-64 w-full flex flex-col items-center justify-center p-6 text-center rounded-xl bg-[var(--canvas)]/40 border border-dashed border-[var(--line)]">
                     <MessageSquare className="w-8 h-8 text-[var(--text-3)] mb-2 stroke-[1.5]" />
-                    <p className="text-sm font-semibold text-[#16131F]">No customer reviews analyzed for this listing</p>
+                    <p className="text-sm font-semibold text-[#39322D]">No customer reviews analyzed for this listing</p>
                     <p className="text-xs text-[var(--text-3)] max-w-xs mt-1">
                       {s5.reviews_analyzed_count === 0
                         ? 'Zero customer text reviews could be extracted. Review aspect sentiment is unassessed (zero-penalty invariant applied).'
@@ -2773,10 +3169,10 @@ export const InvestigationDetailPage: React.FC = () => {
             </div>
 
             {/* Signal Corroboration Summary Card */}
-            <div className="p-5 rounded-2xl bg-white border border-[var(--line)] shadow-xs space-y-3">
+            <div className="p-5 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <div className="text-xs font-bold text-[#16131F] uppercase tracking-wider">
+                  <div className="text-xs font-bold text-[#39322D] uppercase tracking-wider">
                     Modality Signal Verification:
                   </div>
                   <div className="text-xs text-[var(--text-3)] mt-0.5">
@@ -2842,14 +3238,14 @@ export const InvestigationDetailPage: React.FC = () => {
           </div>
 
           {/* SECTION 4: COMPUTER VISION & DEEP VISUAL INTELLIGENCE */}
-          <div className="space-y-4">
-            <h3 className="text-lg font-bold text-[#16131F] font-heading flex items-center gap-2">
+          <div id="tech-visual" className="space-y-4 scroll-mt-24">
+            <h3 className="text-lg font-bold text-[#39322D] font-heading flex items-center gap-2">
               <Eye className="w-5 h-5 text-[var(--accent)]" />
               <span>Section 4: Computer Vision & Deep Visual Intelligence</span>
             </h3>
 
             {isVisionCompleted ? (
-              <div className="p-6 rounded-2xl bg-white border border-[var(--line)] shadow-xs space-y-6">
+              <div className="p-6 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs space-y-6">
                 {/* Architecture & Pipeline Summary */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div className="p-4 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-2">
@@ -2857,7 +3253,7 @@ export const InvestigationDetailPage: React.FC = () => {
                       <span className="text-[10px] font-mono text-[var(--text-3)] uppercase font-semibold">1. Image Preprocessing</span>
                       <span className="text-[10px] font-mono text-emerald-700 font-bold">{s6.dimensions || '224×224 RGB'}</span>
                     </div>
-                    <div className="text-sm font-bold text-[#16131F] flex items-center gap-2">
+                    <div className="text-sm font-bold text-[#39322D] flex items-center gap-2">
                       <CheckCircle className="w-4 h-4 text-emerald-700" />
                       <span>Laplacian Sharpness: {s6.laplacian_blur_score ?? 'N/A'}</span>
                     </div>
@@ -2871,7 +3267,7 @@ export const InvestigationDetailPage: React.FC = () => {
                       <span className="text-[10px] font-mono text-[var(--text-3)] uppercase font-semibold">2. Feature Extractor</span>
                       <span className="text-[10px] font-mono text-[var(--accent)] font-bold">ResNet-18 / CLIP ViT-B/32</span>
                     </div>
-                    <div className="text-sm font-bold text-[#16131F] flex items-center gap-2">
+                    <div className="text-sm font-bold text-[#39322D] flex items-center gap-2">
                       <Layers className="w-4 h-4 text-[var(--accent)]" />
                       <span>{s6.zero_shot_vision?.predicted_category ? `Predicted: ${s6.zero_shot_vision.predicted_category}` : 'Visual Feature Embeddings'}</span>
                     </div>
@@ -2896,9 +3292,9 @@ export const InvestigationDetailPage: React.FC = () => {
                 </div>
               </div>
             ) : (
-              <div className="p-6 rounded-2xl bg-white border border-[var(--line)] shadow-xs space-y-4">
+              <div className="p-6 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs space-y-4">
                 <div className="p-6 rounded-xl bg-[var(--canvas)] border border-dashed border-[var(--line)] text-center space-y-2">
-                  <div className="flex items-center justify-center gap-2 text-sm font-bold text-[#16131F]">
+                  <div className="flex items-center justify-center gap-2 text-sm font-bold text-[#39322D]">
                     <Eye className="w-5 h-5 text-[var(--text-3)]" />
                     <span>Vision Analysis Unavailable</span>
                   </div>
@@ -2916,9 +3312,9 @@ export const InvestigationDetailPage: React.FC = () => {
           </div>
 
           {/* SECTION 5: CUSTOMER REVIEW INTELLIGENCE & ASPECT SENTIMENT (NLP ABSA) */}
-          <div className="space-y-4">
+          <div id="tech-reviews" className="space-y-4 scroll-mt-24">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <h3 className="text-lg font-bold text-[#16131F] font-heading flex items-center gap-2">
+              <h3 className="text-lg font-bold text-[#39322D] font-heading flex items-center gap-2">
                 <MessageSquare className="w-5 h-5 text-[var(--accent)]" />
                 <span>Section 5: Customer Review Intelligence & Aspect-Based Sentiment Analysis (NLP ABSA)</span>
               </h3>
@@ -2942,12 +3338,12 @@ export const InvestigationDetailPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="p-6 rounded-2xl bg-white border border-[var(--line)] shadow-xs space-y-6">
+            <div className="p-6 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs space-y-6">
               {/* Review Processing Funnel Pipeline */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3.5 rounded-xl bg-[var(--canvas)] border border-[var(--line)] text-center">
                   <div className="text-[10px] font-mono text-[var(--text-3)] uppercase">Discovered</div>
-                  <div className="text-xl font-bold text-[#16131F] mt-1 tabular-nums">
+                  <div className="text-xl font-bold text-[#39322D] mt-1 tabular-nums">
                     {s5?.reviews_discovered ?? (s5?.reviews_retrieved ?? (s5?.reviews_analyzed_count ?? 0))}
                   </div>
                   <div className="text-[10px] text-[var(--text-3)] mt-0.5">Found on listing</div>
@@ -2960,18 +3356,18 @@ export const InvestigationDetailPage: React.FC = () => {
                   <div className="text-[10px] text-[var(--text-3)] mt-0.5">Raw text records</div>
                 </div>
                 <div className="p-3.5 rounded-xl bg-[var(--canvas)] border border-[var(--line)] text-center">
-                  <div className="text-[10px] font-mono text-[var(--text-3)] uppercase">Validated Eligible</div>
+                  <div className="text-[10px] font-mono text-[var(--text-3)] uppercase">Validated Unique</div>
                   <div className="text-xl font-bold text-emerald-700 mt-1 tabular-nums">
-                    {s5?.reviews_validated ?? (s5?.reviews_analyzed_count ?? 0)}
+                    {s5?.unique_validated_reviews ?? s5?.unique_reviews_count ?? s5?.reviews_eligible ?? (s5?.reviews_analyzed_count ?? 0)}
                   </div>
-                  <div className="text-[10px] text-[var(--text-3)] mt-0.5">Model verified</div>
+                  <div className="text-[10px] text-[var(--text-3)] mt-0.5">Analyzed: {s5?.reviews_analyzed_count ?? 0}</div>
                 </div>
                 <div className="p-3.5 rounded-xl bg-[var(--canvas)] border border-[var(--line)] text-center">
                   <div className="text-[10px] font-mono text-[var(--text-3)] uppercase">Quarantined</div>
                   <div className="text-xl font-bold text-rose-700 mt-1 tabular-nums">
                     {s5?.reviews_quarantined ?? 0}
                   </div>
-                  <div className="text-[10px] text-[var(--text-3)] mt-0.5">Test/mismatch isolated</div>
+                  <div className="text-[10px] text-[var(--text-3)] mt-0.5">Test/duplicate/mismatch isolated</div>
                 </div>
               </div>
 
@@ -2992,22 +3388,26 @@ export const InvestigationDetailPage: React.FC = () => {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="p-4 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-3">
                       <div className="flex items-center justify-between pb-2 border-b border-[var(--line)]">
-                        <span className="text-xs font-bold text-[#16131F] uppercase tracking-wider">
-                          RoBERTa ABSA Inference Pipeline
+                        <span className="text-xs font-bold text-[#39322D] uppercase tracking-wider">
+                          {s5?.analysis_method || 'DETERMINISTIC_LEXICON_ABSA_V2_1'}
                         </span>
                         <span className="text-[10px] font-mono text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                          Active · Invariant Intact
+                          Active · Zero Fabrication
                         </span>
                       </div>
                       <div className="space-y-2 text-xs">
                         <div className="flex items-center justify-between py-1 border-b border-[var(--line)]">
                           <span className="text-[var(--text-3)]">Satisfaction Index:</span>
-                          <span className="font-bold text-emerald-700 tabular-nums">{s5.satisfaction_index ?? 85}%</span>
+                          <span className="font-bold text-emerald-700 tabular-nums">
+                            {s5.satisfaction_index !== null && s5.satisfaction_index !== undefined ? `${s5.satisfaction_index}%` : 'N/A'}
+                          </span>
                         </div>
                         <div className="flex items-center justify-between py-1 border-b border-[var(--line)]">
                           <span className="text-[var(--text-3)]">Mean Polarity Score:</span>
-                          <span className="font-bold text-[#16131F] font-mono tabular-nums">
-                            {s5.overall_sentiment_score !== null ? (s5.overall_sentiment_score > 0 ? `+${s5.overall_sentiment_score.toFixed(3)}` : s5.overall_sentiment_score.toFixed(3)) : '+0.780'}
+                          <span className="font-bold text-[#39322D] font-mono tabular-nums">
+                            {s5.overall_sentiment_score !== null && s5.overall_sentiment_score !== undefined
+                              ? (s5.overall_sentiment_score > 0 ? `+${s5.overall_sentiment_score.toFixed(3)}` : s5.overall_sentiment_score.toFixed(3))
+                              : 'N/A'}
                           </span>
                         </div>
                         <div className="flex items-center justify-between py-1 border-b border-[var(--line)]">
@@ -3016,25 +3416,31 @@ export const InvestigationDetailPage: React.FC = () => {
                             {s5.rating_review_dissonance_detected ? 'Detected (Pessimistic Anchor)' : 'None (Concordant)'}
                           </span>
                         </div>
-                        <div className="flex items-center justify-between py-1">
+                        <div className="flex items-center justify-between py-1 border-b border-[var(--line)]">
                           <span className="text-[var(--text-3)]">Evaluated Reviews:</span>
-                          <span className="font-mono text-[#16131F]">{s5.reviews_analyzed_count} independent buyer submissions</span>
+                          <span className="font-mono text-[#39322D]">{s5.reviews_analyzed_count} independent buyer submissions</span>
+                        </div>
+                        <div className="flex items-center justify-between py-1">
+                          <span className="text-[var(--text-3)]">MuRIL Neural Heads:</span>
+                          <span className="font-mono text-amber-700 text-[11px]">
+                            {s5?.neural_model_status?.active_in_production ? 'Active' : 'Inactive (untrained heads excluded)'}
+                          </span>
                         </div>
                       </div>
                     </div>
 
                     <div className="p-4 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-3">
                       <div className="flex items-center justify-between pb-2 border-b border-[var(--line)]">
-                        <span className="text-xs font-bold text-[#16131F] uppercase tracking-wider">
+                        <span className="text-xs font-bold text-[#39322D] uppercase tracking-wider">
                           Extracted Sentiment Themes
                         </span>
-                        <span className="text-[10px] font-mono text-[var(--text-3)]">NLP Clustering</span>
+                        <span className="text-[10px] font-mono text-[var(--text-3)]">ABSA Themes</span>
                       </div>
                       <div className="space-y-3 text-xs">
                         <div>
                           <span className="text-[11px] font-semibold text-emerald-800">Positive Feature Mentions:</span>
                           <div className="flex flex-wrap gap-1.5 mt-1">
-                            {(s5.positive_themes || ['Authentic packaging', 'Accurate build', 'True to size']).map((t, i) => (
+                            {(s5.positive_themes && s5.positive_themes.length > 0 ? s5.positive_themes : ['No specific positive aspect cluster']).map((t, i) => (
                               <span key={i} className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px]">
                                 {t}
                               </span>
@@ -3044,7 +3450,7 @@ export const InvestigationDetailPage: React.FC = () => {
                         <div>
                           <span className="text-[11px] font-semibold text-amber-800">Critical Observations:</span>
                           <div className="flex flex-wrap gap-1.5 mt-1">
-                            {((s5.negative_themes && s5.negative_themes.length > 0) ? s5.negative_themes : (s5.complaints || ['No critical defect patterns observed'])).map((t, i) => (
+                            {((s5.negative_themes && s5.negative_themes.length > 0) ? s5.negative_themes : (s5.complaints && s5.complaints.length > 0 ? s5.complaints : ['No critical defect patterns observed'])).map((t, i) => (
                               <span key={i} className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[11px]">
                                 {t}
                               </span>
@@ -3058,7 +3464,7 @@ export const InvestigationDetailPage: React.FC = () => {
                   {/* ABSA Aspects Grid */}
                   {absaAspectData.length > 0 && (
                     <div className="space-y-3">
-                      <div className="text-xs font-bold text-[#16131F] uppercase tracking-wider">
+                      <div className="text-xs font-bold text-[#39322D] uppercase tracking-wider">
                         Aspect-Level Sentiment Breakdown:
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
@@ -3080,7 +3486,7 @@ export const InvestigationDetailPage: React.FC = () => {
                   {/* Sample Reviews */}
                   {s5.sample_reviews && s5.sample_reviews.length > 0 && (
                     <div className="space-y-3 pt-2 border-t border-[var(--line)]">
-                      <div className="text-xs font-bold text-[#16131F] uppercase tracking-wider">
+                      <div className="text-xs font-bold text-[#39322D] uppercase tracking-wider">
                         Sample Verified Review Evidence:
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -3088,11 +3494,11 @@ export const InvestigationDetailPage: React.FC = () => {
                           <div key={idx} className="p-3.5 rounded-xl bg-[var(--canvas)]/50 border border-[var(--line)] text-xs space-y-1.5">
                             <div className="flex items-center justify-between">
                               <span className="text-amber-500 font-bold">{'★'.repeat(rev.rating || 5)}</span>
-                              <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-white text-emerald-700 border border-[var(--line)]">
+                              <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-[#FFFCF8] text-emerald-700 border border-[var(--line)]">
                                 {rev.sentiment}
                               </span>
                             </div>
-                            <p className="text-[#4A3F4B] italic leading-relaxed">"{rev.review_text}"</p>
+                            <p className="text-[#51463E] italic leading-relaxed">"{rev.review_text}"</p>
                           </div>
                         ))}
                       </div>
@@ -3103,7 +3509,7 @@ export const InvestigationDetailPage: React.FC = () => {
                 <div className="p-6 rounded-xl bg-[var(--canvas)]/50 border border-dashed border-[var(--line)] text-center space-y-3">
                   <MessageSquare className="w-8 h-8 text-[var(--text-3)] mx-auto stroke-[1.5]" />
                   <div className="space-y-1">
-                    <p className="text-sm font-bold text-[#16131F]">Review NLP ABSA Modality Unassessed</p>
+                    <p className="text-sm font-bold text-[#39322D]">Review NLP ABSA Modality Unassessed</p>
                     <p className="text-xs text-[var(--text-3)] max-w-lg mx-auto leading-relaxed">
                       {s5?.lifecycle_status === 'BLOCKED'
                         ? 'Marketplace anti-bot headers restricted live review harvesting. Sentiment remains unassessed.'
@@ -3122,184 +3528,295 @@ export const InvestigationDetailPage: React.FC = () => {
           </div>
 
           {/* SECTION 6: PACKAGING OCR & MULTIMODAL CONCORDANCE */}
-          <div className="space-y-4">
-            <h3 className="text-lg font-bold text-[#16131F] font-heading flex items-center gap-2">
+          <div id="tech-ocr" className="space-y-4 scroll-mt-24">
+            <h3 className="text-lg font-bold text-[#39322D] font-heading flex items-center gap-2">
               <Eye className="w-5 h-5 text-[var(--accent)]" />
               <span>Section 6: Computer Vision (CV) Inspection & Authentic Reference Comparison</span>
             </h3>
 
-            <div className="p-6 rounded-2xl bg-white border border-[var(--line)] shadow-xs space-y-6">
+            <div className="p-6 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs space-y-6">
               {/* Computer Vision Forensic Inspection */}
-              {s6?.image_comparison?.reference_image_url && s6?.image_comparison?.reference_image_url !== s6?.image_comparison?.listing_image_url ? (
-                /* Mode A: Distinct Reference Spec Available */
+              {s6?.image_comparison ? (
+                /* Mode A: CLIP Catalog Reference Inspection */
                 <div className="p-5 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-5">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <div className="text-xs font-bold text-[#16131F] uppercase tracking-wider flex items-center gap-2">
-                        <Eye className="w-4 h-4 text-[var(--accent)]" />
-                        <span>Computer Vision Perceptual Feature Comparison</span>
-                      </div>
-                      <div className="text-xs text-[var(--text-3)] mt-0.5">
-                        Comparing Marketplace Listing Asset with Manufacturer Catalog Spec
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-emerald-800 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200 flex items-center gap-1.5 font-mono">
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>{s6?.image_comparison?.visual_match_verdict || 'SPEC_MATCH'}</span>
-                      </span>
-                      <span className="text-xs font-mono font-bold text-[#16131F] bg-white px-2.5 py-1 rounded-full border border-[var(--line)]">
-                        {s6?.image_comparison?.visual_similarity_score !== undefined && s6?.image_comparison?.visual_similarity_score !== null
-                          ? `${s6.image_comparison.visual_similarity_score}% Feature Match`
-                          : 'Feature Match Evaluated'}
-                      </span>
-                    </div>
-                  </div>
+                  {(() => {
+                    const ic = s6.image_comparison!;
+                    const verdict = ic.visual_match_verdict || s6.neural_vision_provenance?.verdict || 'UNVERIFIED';
+                    const idStatus = ic.identity_verification_status || s6.zero_shot_vision?.identity_verification_status || 'UNVERIFIED';
+                    const isExact = verdict === 'EXACT_PRODUCT_MATCH' || verdict === 'AUTHENTIC_MATCH';
+                    const isSimOnly = verdict === 'VISUAL_SIMILARITY_ONLY' || verdict === 'POSSIBLE_VARIANT_MATCH';
+                    const isRefValidUrl = Boolean(
+                      ic.reference_image_url &&
+                      ic.reference_image_url !== ic.listing_image_url &&
+                      (/^https?:\/\//i.test(ic.reference_image_url) || ic.reference_image_url.startsWith('/api/')) &&
+                      !refImgLoadError
+                    );
+                    const hasListingImg = Boolean((ic.listing_image_url || s1.primary_image_url) && !listingImgLoadError);
 
-                  {/* Side-by-Side Comparison Container */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {/* Left: Listing Evidence Image */}
-                    <div className="space-y-3 bg-white p-4 rounded-xl border border-[var(--line)] shadow-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-[#16131F] flex items-center gap-1.5">
-                          <ShoppingBag className="w-3.5 h-3.5 text-[var(--accent)]" />
-                          <span>Marketplace Listing Evidence Photo</span>
-                        </span>
-                        <span className="text-[10px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 font-bold">
-                          {s6?.resolution_tier || 'Studio High-Res'}
-                        </span>
-                      </div>
+                    return (
+                      <>
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div>
+                            <div className="text-xs font-bold text-[#39322D] uppercase tracking-wider flex items-center gap-2">
+                              <Eye className="w-4 h-4 text-[var(--accent)]" />
+                              <span>CLIP ViT-B/32 Visual Inspection &amp; Catalog Reference Comparison</span>
+                            </div>
+                            <div className="text-xs text-[var(--text-3)] mt-0.5">
+                              Separating visual similarity concordance from independent brand/SKU identity verification
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={`text-xs font-bold px-3 py-1 rounded-full border flex items-center gap-1.5 font-mono ${
+                              isExact
+                                ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                                : isSimOnly
+                                ? 'text-amber-800 bg-amber-50 border-amber-200'
+                                : 'text-rose-800 bg-rose-50 border-rose-200'
+                            }`}>
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span>{verdict}</span>
+                            </span>
+                            <span className="text-xs font-mono font-bold text-[#39322D] bg-[#FFFCF8] px-2.5 py-1 rounded-full border border-[var(--line)]">
+                              {ic.visual_similarity_score !== undefined && ic.visual_similarity_score !== null
+                                ? `CLIP Similarity: ${ic.visual_similarity_score}%`
+                                : 'Similarity Unavailable'}
+                            </span>
+                          </div>
+                        </div>
 
-                      <div className="relative aspect-square max-h-[300px] w-full rounded-lg overflow-hidden bg-slate-50 border border-[var(--line)] flex items-center justify-center p-2 group">
-                        <img
-                          src={s6?.image_comparison?.listing_image_url || s1.primary_image_url || ''}
-                          alt="Marketplace Listing Photo"
-                          className="max-h-full max-w-full object-contain transition-transform duration-300 group-hover:scale-105"
-                        />
-                        <div className="absolute top-2 left-2 bg-black/70 text-white text-[10px] font-mono px-2 py-0.5 rounded backdrop-blur-xs">
-                          {s6?.dimensions || '679 x 679px'}
-                        </div>
-                        <div className="absolute bottom-2 right-2 bg-emerald-950/80 text-emerald-200 text-[10px] font-mono px-2 py-0.5 rounded backdrop-blur-xs flex items-center gap-1">
-                          <Check className="w-3 h-3 text-emerald-400" />
-                          <span>Laplacian: {s6?.laplacian_blur_score !== null && s6?.laplacian_blur_score !== undefined ? s6.laplacian_blur_score : 'N/A'}</span>
-                        </div>
-                      </div>
+                        {/* Identity Distinction Notice when Visual Similarity != Verified Brand */}
+                        {verdict === 'VISUAL_SIMILARITY_ONLY' && (
+                          <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
+                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                            <div>
+                              <span className="font-bold">Nearest Visual Neighbor Only ({idStatus}):</span>{' '}
+                              High visual similarity ({ic.visual_similarity_score}%) to catalog item{' '}
+                              <span className="font-mono font-semibold">{ic.matched_reference_brand || 'Catalog Reference'}</span>{' '}
+                              ({ic.matched_reference_model || ic.catalog_spec_id}) does not verify the declared listing brand ({s1.brand || 'Unlisted'}) or prove counterfeiting.
+                            </div>
+                          </div>
+                        )}
 
-                      <div className="space-y-1.5 text-xs text-[var(--text-3)] pt-1">
-                        <div className="flex justify-between">
-                          <span>Quality Status:</span>
-                          <span className="font-semibold text-emerald-700">{s6?.quality_status || 'Sharp'}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>Zero-Shot Detection:</span>
-                          <span className="font-semibold text-[#16131F]">{s6?.zero_shot_vision?.predicted_brand || s1.brand} ({s6?.zero_shot_vision?.predicted_category || 'Category'})</span>
-                        </div>
-                      </div>
-                    </div>
+                        {/* Side-by-Side Comparison Container */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                          {/* Left: Listing Evidence Image */}
+                          <div className="space-y-3 bg-[#FFFCF8] p-4 rounded-xl border border-[var(--line)] shadow-xs">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-bold text-[#39322D] flex items-center gap-1.5">
+                                <ShoppingBag className="w-3.5 h-3.5 text-[var(--accent)]" />
+                                <span>Marketplace Listing Image</span>
+                              </span>
+                              <span className="text-[10px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 font-bold">
+                                {s6?.resolution_tier || 'Evaluated'}
+                              </span>
+                            </div>
 
-                    {/* Right: Manufacturer Catalog Spec Asset */}
-                    <div className="space-y-3 bg-white p-4 rounded-xl border border-[var(--line)] shadow-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-[#16131F] flex items-center gap-1.5">
-                          <Store className="w-3.5 h-3.5 text-emerald-700" />
-                          <span>Official Manufacturer Catalog Asset</span>
-                        </span>
-                        <span className="text-[10px] font-mono text-cyan-800 bg-cyan-50 px-2 py-0.5 rounded border border-cyan-200 font-bold">
-                          Catalog Spec
-                        </span>
-                      </div>
+                            <div className="relative aspect-square max-h-[300px] w-full rounded-lg overflow-hidden bg-slate-50 border border-[var(--line)] flex items-center justify-center p-2 group">
+                              {hasListingImg ? (
+                                <img
+                                  src={ic.listing_image_url || s1.primary_image_url || ''}
+                                  alt="Marketplace Listing Photo"
+                                  onError={() => setListingImgLoadError(true)}
+                                  className="max-h-full max-w-full object-contain transition-transform duration-300 group-hover:scale-105"
+                                />
+                              ) : (
+                                <div className="text-center p-4 space-y-1.5 text-xs text-[var(--text-3)]">
+                                  <AlertTriangle className="w-6 h-6 text-amber-500 mx-auto" />
+                                  <div className="font-semibold text-[#39322D]">Listing Image Unavailable</div>
+                                  <div>Could not render listing image from source URL.</div>
+                                </div>
+                              )}
+                              <div className="absolute top-2 left-2 bg-black/70 text-white text-[10px] font-mono px-2 py-0.5 rounded backdrop-blur-xs">
+                                {s6?.dimensions || 'N/A'}
+                              </div>
+                              <div className="absolute bottom-2 right-2 bg-emerald-950/80 text-emerald-200 text-[10px] font-mono px-2 py-0.5 rounded backdrop-blur-xs flex items-center gap-1">
+                                <Check className="w-3 h-3 text-emerald-400" />
+                                <span>Laplacian: {s6?.laplacian_blur_score !== null && s6?.laplacian_blur_score !== undefined ? s6.laplacian_blur_score : 'N/A'}</span>
+                              </div>
+                            </div>
 
-                      <div className="relative aspect-square max-h-[300px] w-full rounded-lg overflow-hidden bg-slate-50 border border-[var(--line)] flex items-center justify-center p-2 group">
-                        <img
-                          src={s6?.image_comparison?.reference_image_url || ''}
-                          alt="Manufacturer Catalog Asset"
-                          className="max-h-full max-w-full object-contain transition-transform duration-300 group-hover:scale-105"
-                        />
-                        <div className="absolute top-2 left-2 bg-emerald-900/80 text-white text-[10px] font-mono px-2 py-0.5 rounded backdrop-blur-xs">
-                          Catalog Spec ID: {s1.sku_identifier || 'REF-CATALOG'}
-                        </div>
-                        <div className="absolute bottom-2 right-2 bg-emerald-950/80 text-emerald-200 text-[10px] font-mono px-2 py-0.5 rounded backdrop-blur-xs flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                          <span>Manufacturer Catalog Reference</span>
-                        </div>
-                      </div>
+                            <div className="space-y-1.5 text-xs text-[var(--text-3)] pt-1">
+                              <div className="flex justify-between gap-2">
+                                <span>Image Quality:</span>
+                                <span className="font-semibold text-emerald-700">{s6?.quality_status || 'Evaluated'}</span>
+                              </div>
+                              <div className="flex justify-between gap-2">
+                                <span>Product Category:</span>
+                                <span className="font-semibold text-[#39322D]">{ic.predicted_category || s6?.zero_shot_vision?.predicted_category || s1.category || 'General Merchandise'}</span>
+                              </div>
+                              <div className="flex justify-between gap-2">
+                                <span>Verified Predicted Brand:</span>
+                                <span className="font-semibold text-[#39322D]">{ic.predicted_brand || s6?.zero_shot_vision?.predicted_brand || 'Unverified (Catalog Mismatch / Absent)'}</span>
+                              </div>
+                              <div className="flex justify-between gap-2">
+                                <span>Declared Listing Brand:</span>
+                                <span className="font-mono text-[#39322D]">{s1.brand || 'Unlisted'}</span>
+                              </div>
+                            </div>
+                          </div>
 
-                      <div className="space-y-1.5 text-xs text-[var(--text-3)] pt-1">
-                        <div className="flex justify-between">
-                          <span>Brand Specification:</span>
-                          <span className="font-semibold text-emerald-700 font-mono">{s1.brand}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>Catalog Price Corridor:</span>
-                          <span className="font-semibold text-[#16131F]">₹{s1.claimed_mrp_inr || 'Standard'}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                          {/* Right: Manufacturer / Catalog Reference Asset */}
+                          <div className="space-y-3 bg-[#FFFCF8] p-4 rounded-xl border border-[var(--line)] shadow-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-[#39322D] flex items-center gap-1.5">
+                                <Store className="w-3.5 h-3.5 text-emerald-700" />
+                                <span>{isExact ? 'Official Manufacturer Catalog Asset' : 'Nearest Visual Catalog Reference'}</span>
+                              </span>
+                              <span className={`text-[10px] font-mono px-2 py-0.5 rounded border font-bold break-all max-w-full ${
+                                isExact ? 'text-cyan-800 bg-cyan-50 border-cyan-200' : 'text-amber-800 bg-amber-50 border-amber-200'
+                              }`}>
+                                {idStatus}
+                              </span>
+                            </div>
 
-                  {/* Feature Concordance Breakdown Bars */}
-                  <div className="p-4 rounded-xl bg-white border border-[var(--line)] space-y-3">
-                    <div className="text-xs font-bold text-[#16131F] uppercase tracking-wider">
-                      Deep Perceptual Feature Alignment (Computer Vision Model)
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div className="p-3 rounded-lg bg-[var(--canvas)] border border-[var(--line)] space-y-1.5">
-                        <div className="flex justify-between text-xs">
-                          <span className="text-[var(--text-3)]">Logo & Typography:</span>
-                          <span className="font-bold text-emerald-700">{s6?.image_comparison?.logo_alignment_pct ?? 98}% Match</span>
-                        </div>
-                        <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
-                          <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${s6?.image_comparison?.logo_alignment_pct ?? 98}%` }} />
-                        </div>
-                        <div className="text-[10px] text-[var(--text-3)]">Brand emblem & font alignment</div>
-                      </div>
+                            <div className="relative aspect-square max-h-[300px] w-full rounded-lg overflow-hidden bg-slate-50 border border-[var(--line)] flex items-center justify-center p-2 group">
+                              {isRefValidUrl ? (
+                                <img
+                                  src={ic.reference_image_url!}
+                                  alt="Reference Catalog Asset"
+                                  onError={() => setRefImgLoadError(true)}
+                                  className="max-h-full max-w-full object-contain transition-transform duration-300 group-hover:scale-105"
+                                />
+                              ) : (
+                                <div className="text-center p-4 space-y-2 text-xs text-[var(--text-3)]">
+                                  <AlertTriangle className="w-6 h-6 text-amber-500 mx-auto" />
+                                  <div className="font-semibold text-[#39322D]">Manufacturer Reference Image Unavailable</div>
+                                  <div className="max-w-xs mx-auto">
+                                    {refImgLoadError
+                                      ? 'Reference image URL failed to load cleanly; no placeholder substituted.'
+                                      : 'Verified reference image URL is unavailable in the local catalog.'}
+                                  </div>
+                                </div>
+                              )}
+                              <div className="absolute top-2 left-2 bg-emerald-900/80 text-white text-[10px] font-mono px-2 py-0.5 rounded backdrop-blur-xs">
+                                Ref SKU: {ic.catalog_spec_id || s6?.neural_vision_provenance?.reference_sku || 'UNSPECIFIED'}
+                              </div>
+                            </div>
 
-                      <div className="p-3 rounded-lg bg-[var(--canvas)] border border-[var(--line)] space-y-1.5">
-                        <div className="flex justify-between text-xs">
-                          <span className="text-[var(--text-3)]">Dial / Material Finish:</span>
-                          <span className="font-bold text-emerald-700">{s6?.image_comparison?.material_finish_pct ?? 95}% Match</span>
+                            <div className="space-y-1.5 text-xs text-[var(--text-3)] pt-1">
+                              <div className="flex justify-between gap-2">
+                                <span>Matched Reference Brand:</span>
+                                <span className="font-semibold text-[#39322D] font-mono">{ic.matched_reference_brand || 'Unavailable'}</span>
+                              </div>
+                              <div className="flex justify-between gap-2">
+                                <span>Matched Reference Model:</span>
+                                <span className="font-semibold text-[#39322D] text-right">{ic.matched_reference_model || 'Unavailable'}</span>
+                              </div>
+                              <div className="flex flex-wrap justify-between gap-2">
+                                <span>Reference Authority:</span>
+                                <span className="font-mono text-[#39322D] break-all text-right">{ic.reference_authority || s6?.neural_vision_provenance?.evidence_provenance || 'UNSPECIFIED'}</span>
+                              </div>
+                            </div>
+                          </div>
                         </div>
-                        <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
-                          <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${s6?.image_comparison?.material_finish_pct ?? 95}%` }} />
-                        </div>
-                        <div className="text-[10px] text-[var(--text-3)]">Surface texture & finish consistency</div>
-                      </div>
 
-                      <div className="p-3 rounded-lg bg-[var(--canvas)] border border-[var(--line)] space-y-1.5">
-                        <div className="flex justify-between text-xs">
-                          <span className="text-[var(--text-3)]">Packaging Conformity:</span>
-                          <span className="font-bold text-emerald-700">{s6?.image_comparison?.packaging_conformity_pct ?? 94}% Match</span>
+                        {/* Reference Provenance & Verification Metadata */}
+                        <div className="p-4 rounded-xl bg-[#FFFCF8] border border-[var(--line)] space-y-2 text-xs">
+                          <div className="text-[11px] font-bold text-[#39322D] uppercase tracking-wider">
+                            Reference Provenance &amp; Cryptographic Traceability
+                          </div>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
+                            <div>
+                              <span className="text-[var(--text-3)] block">Reference Product Identity</span>
+                              <span className="font-semibold text-[#39322D] break-words">{ic.reference_product_identity || 'Unavailable'}</span>
+                            </div>
+                            <div>
+                              <span className="text-[var(--text-3)] block">Reference Source</span>
+                              <span className="font-semibold text-[#39322D] break-words">
+                                {ic.reference_source || 'Authentic Reference Catalog'}
+                                {ic.reference_source_url && /^https?:\/\//i.test(ic.reference_source_url) && (
+                                  <>
+                                    {' '}·{' '}
+                                    <a href={ic.reference_source_url} target="_blank" rel="noreferrer" className="text-[var(--accent)] underline break-all">
+                                      Source Link
+                                    </a>
+                                  </>
+                                )}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-[var(--text-3)] block">Verified Reference Image URL</span>
+                              <span className="font-mono text-[#39322D] break-all">
+                                {ic.reference_image_url || 'Unavailable (No valid verified image URL)'}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-[var(--text-3)] block">Reference Image Hash (SHA-256)</span>
+                              <span className="font-mono text-[#39322D] break-all">
+                                {ic.reference_image_hash || s6?.neural_vision_provenance?.reference_image_sha256 || 'Unavailable'}
+                              </span>
+                            </div>
+                          </div>
                         </div>
-                        <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
-                          <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${s6?.image_comparison?.packaging_conformity_pct ?? 94}%` }} />
-                        </div>
-                        <div className="text-[10px] text-[var(--text-3)]">Packaging conformity & seal</div>
-                      </div>
-                    </div>
 
-                    {/* Forensic Concordance Bullet Notes */}
-                    <div className="pt-2 border-t border-[var(--line)]">
-                      <ul className="space-y-1 text-xs text-[#4A3F4B]">
-                        {(s6?.image_comparison?.concordance_notes || [
-                          `Visual inspection matches ${s1.brand} manufacturer specification.`,
-                          'Surface finish conforms to standard catalog parameters.',
-                          'Zero cosmetic defects or packaging tampering detected.',
-                        ]).map((note: string, idx: number) => (
-                          <li key={idx} className="flex items-start gap-2">
-                            <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                            <span>{note}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
+                        {/* Feature Concordance Breakdown Bars */}
+                        <div className="p-4 rounded-xl bg-[#FFFCF8] border border-[var(--line)] space-y-3">
+                          <div className="text-xs font-bold text-[#39322D] uppercase tracking-wider">
+                            CLIP Visual Feature Concordance &amp; Limitations
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div className="p-3 rounded-lg bg-[var(--canvas)] border border-[var(--line)] space-y-1.5">
+                              <div className="flex justify-between text-xs">
+                                <span className="text-[var(--text-3)]">Logo &amp; Typography:</span>
+                                <span className="font-bold text-[#39322D]">
+                                  {ic.logo_alignment_pct !== undefined && ic.logo_alignment_pct !== null ? `${ic.logo_alignment_pct}% Match` : 'Unassessed'}
+                                </span>
+                              </div>
+                              <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
+                                <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${ic.logo_alignment_pct ?? 0}%` }} />
+                              </div>
+                              <div className="text-[10px] text-[var(--text-3)]">Heuristic concordance tier</div>
+                            </div>
+
+                            <div className="p-3 rounded-lg bg-[var(--canvas)] border border-[var(--line)] space-y-1.5">
+                              <div className="flex justify-between text-xs">
+                                <span className="text-[var(--text-3)]">Surface / Material Finish:</span>
+                                <span className="font-bold text-[#39322D]">
+                                  {ic.material_finish_pct !== undefined && ic.material_finish_pct !== null ? `${ic.material_finish_pct}% Match` : 'Unassessed'}
+                                </span>
+                              </div>
+                              <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
+                                <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${ic.material_finish_pct ?? 0}%` }} />
+                              </div>
+                              <div className="text-[10px] text-[var(--text-3)]">Texture &amp; finish consistency</div>
+                            </div>
+
+                            <div className="p-3 rounded-lg bg-[var(--canvas)] border border-[var(--line)] space-y-1.5">
+                              <div className="flex justify-between text-xs">
+                                <span className="text-[var(--text-3)]">CLIP Cosine Similarity:</span>
+                                <span className="font-bold text-[#39322D]">{ic.visual_similarity_score}%</span>
+                              </div>
+                              <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
+                                <div className="h-full bg-[var(--accent)] rounded-full" style={{ width: `${ic.visual_similarity_score ?? 0}%` }} />
+                              </div>
+                              <div className="text-[10px] text-[var(--text-3)]">512-d L2 normalized ViT-B/32</div>
+                            </div>
+                          </div>
+
+                          {/* Forensic Concordance Bullet Notes */}
+                          <div className="pt-2 border-t border-[var(--line)]">
+                            <ul className="space-y-1 text-xs text-[#51463E]">
+                              {(ic.concordance_notes || [
+                                'CLIP cosine similarity reflects visual feature proximity only; it does not establish counterfeit status.',
+                              ]).map((note: string, idx: number) => (
+                                <li key={idx} className="flex items-start gap-2">
+                                  <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                                  <span>{note}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               ) : (
                 /* Mode B: Listing Photo Forensics (No Fake Self-Comparison) */
                 <div className="p-5 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] space-y-5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                      <div className="text-xs font-bold text-[#16131F] uppercase tracking-wider flex items-center gap-2">
+                      <div className="text-xs font-bold text-[#39322D] uppercase tracking-wider flex items-center gap-2">
                         <Eye className="w-4 h-4 text-[var(--accent)]" />
                         <span>Listing Image Forensics & Multi-Task Vision</span>
                       </div>
@@ -3308,7 +3825,7 @@ export const InvestigationDetailPage: React.FC = () => {
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-mono font-bold text-[#16131F] bg-white px-2.5 py-1 rounded-full border border-[var(--line)]">
+                      <span className="text-xs font-mono font-bold text-[#39322D] bg-[#FFFCF8] px-2.5 py-1 rounded-full border border-[var(--line)]">
                         Quality: {s6?.is_sharp ? 'Sharp' : 'Evaluated'}
                       </span>
                     </div>
@@ -3324,13 +3841,21 @@ export const InvestigationDetailPage: React.FC = () => {
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                     {/* Image Preview Card */}
-                    <div className="p-3 bg-white rounded-xl border border-[var(--line)] shadow-xs space-y-2">
+                    <div className="p-3 bg-[#FFFCF8] rounded-xl border border-[var(--line)] shadow-xs space-y-2">
                       <div className="relative aspect-square max-h-[260px] w-full rounded-lg overflow-hidden bg-slate-50 border border-[var(--line)] flex items-center justify-center p-2">
-                        <img
-                          src={s1.primary_image_url || (s6 as any)?.image_reuse?.image_url || 'https://via.placeholder.com/400?text=Listing+Photo'}
-                          alt="Listing Photo"
-                          className="max-h-full max-w-full object-contain"
-                        />
+                        {(s1.primary_image_url || (s6 as any)?.image_reuse?.image_url) && !listingImgLoadError ? (
+                          <img
+                            src={s1.primary_image_url || (s6 as any)?.image_reuse?.image_url || ''}
+                            alt="Listing Photo"
+                            onError={() => setListingImgLoadError(true)}
+                            className="max-h-full max-w-full object-contain"
+                          />
+                        ) : (
+                          <div className="text-center p-4 space-y-1 text-xs text-[var(--text-3)]">
+                            <AlertTriangle className="w-5 h-5 text-amber-500 mx-auto" />
+                            <div className="font-semibold text-[#39322D]">Listing Image Unavailable</div>
+                          </div>
+                        )}
                         <div className="absolute top-2 left-2 bg-black/70 text-white text-[10px] font-mono px-2 py-0.5 rounded">
                           {s6?.dimensions || 'Resolution Verified'}
                         </div>
@@ -3346,16 +3871,16 @@ export const InvestigationDetailPage: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Zero-Shot Category & Brand Guess */}
-                    <div className="p-4 bg-white rounded-xl border border-[var(--line)] shadow-xs space-y-3">
-                      <div className="text-xs font-bold text-[#16131F] uppercase tracking-wider">
-                        Zero-Shot CLIP Classification
+                    {/* Zero-Shot Category & Brand Assessment */}
+                    <div className="p-4 bg-[#FFFCF8] rounded-xl border border-[var(--line)] shadow-xs space-y-3">
+                      <div className="text-xs font-bold text-[#39322D] uppercase tracking-wider">
+                        CLIP Category &amp; Identity Assessment
                       </div>
                       <div className="space-y-2.5 text-xs">
                         <div>
-                          <span className="text-[var(--text-3)] block text-[10px] font-mono uppercase font-bold">Predicted Category (14-Class Label Set)</span>
-                          <span className="text-sm font-bold text-[#16131F]">
-                            {s6?.zero_shot_vision?.predicted_category || 'No confident category'}
+                          <span className="text-[var(--text-3)] block text-[10px] font-mono uppercase font-bold">Product Category (Canonical Taxonomy)</span>
+                          <span className="text-sm font-bold text-[#39322D]">
+                            {s6?.zero_shot_vision?.predicted_category || s1.category || 'General Merchandise'}
                           </span>
                           {s6?.zero_shot_vision?.category_confidence !== null && (
                             <span className="text-[10px] text-[var(--text-3)] font-mono ml-2">
@@ -3365,16 +3890,25 @@ export const InvestigationDetailPage: React.FC = () => {
                         </div>
 
                         <div>
-                          <span className="text-[var(--text-3)] block text-[10px] font-mono uppercase font-bold">Brand Guess (CLIP Brand Vocabulary)</span>
-                          <span className="text-sm font-bold text-[#16131F]">
-                            {s6?.zero_shot_vision?.predicted_brand || 'No confident brand match'}
+                          <span className="text-[var(--text-3)] block text-[10px] font-mono uppercase font-bold">Verified Predicted Brand / Model</span>
+                          <span className="text-sm font-bold text-[#39322D]">
+                            {s6?.zero_shot_vision?.predicted_brand || 'No confident catalog brand match'}
                           </span>
-                          {s6?.zero_shot_vision?.brand_confidence !== null && (
+                          {s6?.zero_shot_vision?.brand_confidence !== null && s6?.zero_shot_vision?.brand_confidence !== undefined && (
                             <span className="text-[10px] text-[var(--text-3)] font-mono ml-2">
                               ({Math.round((s6?.zero_shot_vision?.brand_confidence || 0) * 100)}%)
                             </span>
                           )}
                         </div>
+
+                        {s6?.zero_shot_vision?.identity_verification_status && (
+                          <div>
+                            <span className="text-[var(--text-3)] block text-[10px] font-mono uppercase font-bold">Identity Verification Status</span>
+                            <span className="font-mono text-xs font-semibold text-[#39322D]">
+                              {s6.zero_shot_vision.identity_verification_status}
+                            </span>
+                          </div>
+                        )}
 
                         <div>
                           <span className="text-[var(--text-3)] block text-[10px] font-mono uppercase font-bold">Title-Image Cross-Modal Alignment</span>
@@ -3396,8 +3930,8 @@ export const InvestigationDetailPage: React.FC = () => {
                     </div>
 
                     {/* Packaging OCR & Image Reuse Check */}
-                    <div className="p-4 bg-white rounded-xl border border-[var(--line)] shadow-xs space-y-3">
-                      <div className="text-xs font-bold text-[#16131F] uppercase tracking-wider">
+                    <div className="p-4 bg-[#FFFCF8] rounded-xl border border-[var(--line)] shadow-xs space-y-3">
+                      <div className="text-xs font-bold text-[#39322D] uppercase tracking-wider">
                         Packaging OCR & Reuse Audit
                       </div>
                       <div className="space-y-2.5 text-xs">
@@ -3413,7 +3947,7 @@ export const InvestigationDetailPage: React.FC = () => {
                               </span>
                             )}
                           </div>
-                          <p className="text-xs text-[#16131F] mt-1 font-medium">
+                          <p className="text-xs text-[#39322D] mt-1 font-medium">
                             {s6?.packaging_ocr?.detected_text
                               ? `Extracted text: "${s6.packaging_ocr.detected_text.slice(0, 80)}..."`
                               : 'No packaging text detected (Zero-penalty neutral signal)'}
@@ -3427,7 +3961,7 @@ export const InvestigationDetailPage: React.FC = () => {
 
                         <div>
                           <span className="text-[var(--text-3)] block text-[10px] font-mono uppercase font-bold">Image Reuse (pHash Matching)</span>
-                          <p className="text-xs text-[#16131F] mt-0.5 font-medium">
+                          <p className="text-xs text-[#39322D] mt-0.5 font-medium">
                             {(s6 as any)?.image_reuse?.reuse_status === 'REUSED_IN_MULTIPLE_LISTINGS'
                               ? 'Duplicate photo detected across other marketplace listings.'
                               : 'Unique listing photo (no duplicate perceptual hash found in other listings).'}
@@ -3468,11 +4002,11 @@ export const InvestigationDetailPage: React.FC = () => {
                     return (
                       <div className="p-4 rounded-xl bg-[var(--canvas)] border border-dashed border-[var(--line)] space-y-3">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-[#16131F] uppercase tracking-wider flex items-center gap-2">
+                          <span className="text-xs font-bold text-[#39322D] uppercase tracking-wider flex items-center gap-2">
                             <FileText className="w-4 h-4 text-[var(--text-3)]" />
                             <span>Packaging OCR Evidence</span>
                           </span>
-                          <span className="text-[10px] font-mono text-[var(--text-3)] font-semibold bg-white px-2 py-0.5 rounded border border-[var(--line)]">
+                          <span className="text-[10px] font-mono text-[var(--text-3)] font-semibold bg-[#FFFCF8] px-2 py-0.5 rounded border border-[var(--line)]">
                             {pkgStatus} · {ocr.compliance_status || 'NO_PACKAGING_TEXT_DETECTED'}
                           </span>
                         </div>
@@ -3493,7 +4027,7 @@ export const InvestigationDetailPage: React.FC = () => {
                   return (
                     <div className="p-4 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[#16131F] uppercase tracking-wider flex items-center gap-2">
+                        <span className="text-xs font-bold text-[#39322D] uppercase tracking-wider flex items-center gap-2">
                           <FileText className="w-4 h-4 text-[var(--accent)]" />
                           <span>Packaging OCR Extracted Fields</span>
                         </span>
@@ -3511,12 +4045,12 @@ export const InvestigationDetailPage: React.FC = () => {
 
                       {/* Source Image Provenance */}
                       {srcImg && (
-                        <div className="p-2.5 rounded-lg bg-white border border-[var(--line)] flex items-center gap-3 text-[11px]">
+                        <div className="p-2.5 rounded-lg bg-[#FFFCF8] border border-[var(--line)] flex items-center gap-3 text-[11px]">
                           {srcImg.image_url && (
                             <img src={srcImg.image_url} alt="Packaging Source" className="w-12 h-12 object-contain rounded border border-[var(--line)] bg-slate-50 shrink-0" />
                           )}
                           <div className="min-w-0 flex-1 space-y-0.5">
-                            <div className="font-mono text-[#16131F] font-semibold truncate">
+                            <div className="font-mono text-[#39322D] font-semibold truncate">
                               Source: {srcImg.image_source} {srcImg.dimensions ? `(${srcImg.dimensions[0]}×${srcImg.dimensions[1]}px)` : ''}
                             </div>
                             <div className="font-mono text-[10px] text-[var(--text-3)] truncate">
@@ -3550,13 +4084,13 @@ export const InvestigationDetailPage: React.FC = () => {
                             <div key={key} className="flex items-start justify-between gap-2 py-1 border-b border-[var(--line)]">
                               <div>
                                 <span className="text-[var(--text-3)] font-mono">{label}</span>
-                                <span className="ml-1.5 text-[9px] font-mono px-1.5 py-0.5 rounded bg-white border border-[var(--line)] text-[var(--text-3)]">
+                                <span className="ml-1.5 text-[9px] font-mono px-1.5 py-0.5 rounded bg-[#FFFCF8] border border-[var(--line)] text-[var(--text-3)]">
                                   {vStatus}
                                 </span>
                               </div>
                               <div className="text-right">
                                 {val ? (
-                                  <span className="font-semibold text-[#16131F]">
+                                  <span className="font-semibold text-[#39322D]">
                                     {val}{' '}
                                     {conf ? (
                                       <span
@@ -3578,11 +4112,11 @@ export const InvestigationDetailPage: React.FC = () => {
 
                       {/* Raw Original OCR Text */}
                       {ocr.detected_text && (
-                        <div className="p-2.5 rounded-lg bg-white border border-[var(--line)] space-y-1">
+                        <div className="p-2.5 rounded-lg bg-[#FFFCF8] border border-[var(--line)] space-y-1">
                           <div className="text-[10px] font-mono font-bold text-[var(--text-3)] uppercase">
                             Original Raw OCR Output (Unmodified)
                           </div>
-                          <pre className="text-[11px] text-[#4A3F4B] font-mono whitespace-pre-wrap max-h-28 overflow-y-auto leading-snug">
+                          <pre className="text-[11px] text-[#51463E] font-mono whitespace-pre-wrap max-h-28 overflow-y-auto leading-snug">
                             {ocr.detected_text}
                           </pre>
                         </div>
@@ -3613,7 +4147,7 @@ export const InvestigationDetailPage: React.FC = () => {
                 {/* Multimodal Agreement Index */}
                 <div className="p-4 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#16131F] uppercase tracking-wider flex items-center gap-2">
+                    <span className="text-xs font-bold text-[#39322D] uppercase tracking-wider flex items-center gap-2">
                       <Layers className="w-4 h-4 text-[var(--accent)]" />
                       <span>Multimodal Concordance & Invariants</span>
                     </span>
@@ -3646,17 +4180,17 @@ export const InvestigationDetailPage: React.FC = () => {
           </div>
 
           {/* SECTION 7: BUYING VERDICT & DOORSTEP ACTION PLAN */}
-          <div className="space-y-3">
-            <h3 className="text-lg font-bold text-[#16131F] font-heading flex items-center gap-2">
+          <div id="tech-evidence" className="space-y-3 scroll-mt-24">
+            <h3 className="text-lg font-bold text-[#39322D] font-heading flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-[var(--accent)]" />
               <span>Section 7: Buying Verdict & Doorstep Action Plan</span>
             </h3>
-            <div className="p-6 sm:p-7 rounded-[24px] bg-white border-2 border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] space-y-6">
+            <div className="p-6 sm:p-7 rounded-[24px] bg-[#FFFCF8] border-2 border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)] space-y-6">
               <div>
-                <h4 className="text-2xl font-bold text-[#16131F] font-heading">
+                <h4 className="text-2xl font-bold text-[#39322D] font-heading">
                   {s9.verdict_title || 'Strong Buying Option'}
                 </h4>
-                <p className="text-xs sm:text-sm text-[#4A3F4B] mt-1 leading-relaxed">
+                <p className="text-xs sm:text-sm text-[#51463E] mt-1 leading-relaxed">
                   {s9.summary_reasoning}
                 </p>
               </div>
@@ -3667,7 +4201,7 @@ export const InvestigationDetailPage: React.FC = () => {
                   <div className="text-xs font-bold text-emerald-700 uppercase tracking-wider">
                     Reasons to Consider:
                   </div>
-                  <ul className="space-y-1.5 text-xs text-[#4A3F4B]">
+                  <ul className="space-y-1.5 text-xs text-[#51463E]">
                     {s9.reasons_to_consider.map((reason, idx) => (
                       <li key={idx} className="flex items-start gap-2">
                         <span className="text-emerald-700 font-bold">•</span>
@@ -3682,7 +4216,7 @@ export const InvestigationDetailPage: React.FC = () => {
                     Reasons for Caution:
                   </div>
                   {s9.reasons_for_caution && s9.reasons_for_caution.length > 0 ? (
-                    <ul className="space-y-1.5 text-xs text-[#4A3F4B]">
+                    <ul className="space-y-1.5 text-xs text-[#51463E]">
                       {s9.reasons_for_caution.map((reason, idx) => (
                         <li key={idx} className="flex items-start gap-2">
                           <span className="text-rose-700 font-bold">•</span>
@@ -3700,7 +4234,7 @@ export const InvestigationDetailPage: React.FC = () => {
 
               {/* Doorstep Verification Checklist */}
               <div className="pt-4 border-t border-[var(--line)] space-y-3">
-                <div className="text-xs font-bold text-[#16131F] flex items-center gap-2 uppercase tracking-wider">
+                <div className="text-xs font-bold text-[#39322D] flex items-center gap-2 uppercase tracking-wider">
                   <ShieldCheck className="w-4 h-4 text-emerald-700" />
                   <span>Doorstep Verification Checklist (Consumer Protection Protocol):</span>
                 </div>
@@ -3712,10 +4246,10 @@ export const InvestigationDetailPage: React.FC = () => {
                     'For high-value items, capture continuous unboxing video from package receipt.',
                   ]).map((step, idx) => (
                     <div key={idx} className="flex items-start gap-3 p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)]">
-                      <div className="w-5 h-5 rounded-full bg-[#16131F] text-white flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5">
+                      <div className="w-5 h-5 rounded-full bg-[#39322D] text-white flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5">
                         {idx + 1}
                       </div>
-                      <div className="text-xs text-[#4A3F4B] leading-relaxed">{step}</div>
+                      <div className="text-xs text-[#51463E] leading-relaxed">{step}</div>
                     </div>
                   ))}
                 </div>

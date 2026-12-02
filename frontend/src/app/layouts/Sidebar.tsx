@@ -47,31 +47,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside
       className={cn(
-        'hidden md:flex flex-col m-4 mr-0 mb-4 rounded-[24px] bg-white text-[#4A3F4B] border border-[rgba(193,160,172,0.35)] shadow-[0_8px_24px_rgba(22,19,31,0.06)] transition-all duration-200 select-none shrink-0 relative z-30 overflow-hidden h-[calc(100vh-32px)]',
-        isCollapsed ? 'w-[76px]' : 'w-[240px]',
+        'hidden lg:flex flex-col m-3.5 mr-0 mb-3.5 rounded-[20px] bg-[#FFFCF8] text-[#51463E] border border-[#E8DED3] shadow-[0_6px_22px_rgba(57,50,45,0.045)] transition-all duration-200 select-none shrink-0 relative z-30 overflow-hidden h-[calc(100vh-28px)]',
+        isCollapsed ? 'w-[74px]' : 'w-[232px]',
         className
       )}
     >
       {/* Brand Header - Unclipped logo & centered controls */}
       <div
         className={cn(
-          'flex border-b border-[rgba(193,160,172,0.35)] transition-all duration-200',
+          'flex border-b border-[#E8DCD0] transition-all duration-200',
           isCollapsed
             ? 'flex-col items-center justify-center py-4 gap-2.5 px-2'
             : 'items-center justify-between h-16 px-4'
         )}
       >
         <div className={cn('flex items-center gap-3 overflow-visible', isCollapsed && 'justify-center')}>
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-[#16131F] text-[#F0D9E4] shadow-xs">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-[#39322D] text-[#F8F4EE] shadow-xs">
             <ShieldCheck className="h-5 w-5" />
           </div>
           {!isCollapsed && (
             <div className="flex flex-col truncate">
-              <span className="font-heading font-bold text-[#16131F] text-sm tracking-tight leading-tight">
+              <span className="font-editorial font-semibold text-[#39322D] text-lg tracking-tight leading-none">
                 TrustSphere
               </span>
-              <span className="text-[10px] text-[var(--text-3)] tracking-wider uppercase font-semibold">
-                Shopping Intelligence
+              <span className="text-[10px] text-[#82776E] tracking-wider uppercase font-semibold mt-0.5">
+                Editorial Intelligence
               </span>
             </div>
           )}
@@ -81,13 +81,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           onClick={onToggleCollapse}
           className={cn(
-            'p-1.5 rounded-lg text-[var(--text-3)] hover:text-[#16131F] hover:bg-[#F8EDF2] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#16131F] cursor-pointer',
+            'p-1.5 rounded-lg text-[#82776E] hover:text-[#39322D] hover:bg-[#F7F0E9] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#B8A99A] cursor-pointer',
             isCollapsed && 'mt-0.5'
           )}
           title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
-          {isCollapsed ? <ChevronRight className="w-4 h-4 text-[var(--text-3)]" /> : <ChevronLeft className="w-4 h-4 text-[var(--text-3)]" />}
+          {isCollapsed ? <ChevronRight className="w-4 h-4 text-[#82776E]" /> : <ChevronLeft className="w-4 h-4 text-[#82776E]" />}
         </button>
       </div>
 
@@ -104,8 +104,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 cn(
                   'flex items-center gap-3 px-3.5 py-2.5 rounded-[12px] text-xs font-medium transition-all duration-150 group relative',
                   isActive
-                    ? 'bg-[#F0D9E4] text-[#16131F] font-semibold border border-[rgba(193,160,172,0.40)] shadow-xs'
-                    : 'text-[#4A3F4B] hover:bg-[#F8EDF2] hover:text-[#16131F]',
+                    ? 'bg-[#EADDE0] text-[#39322D] font-semibold border border-[#DDD0D3] shadow-2xs'
+                    : 'text-[#51463E] hover:bg-[#F7F0E9] hover:text-[#39322D]',
                   isCollapsed && 'justify-center px-2'
                 )
               }
@@ -122,24 +122,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </nav>
 
       {/* User Profile & Account Area */}
-      <div className="p-3 border-t border-[rgba(193,160,172,0.35)] bg-[#FDFBFC]">
+      <div className="p-3 border-t border-[#E8DCD0] bg-[#F7F0E9]/60">
         {isAuthenticated && user ? (
           <div
             className={cn(
-              'flex items-center gap-2.5 p-2 rounded-[16px] bg-[#F8EDF2] border border-[rgba(193,160,172,0.35)] transition-colors',
+              'flex items-center gap-2.5 p-2 rounded-[14px] bg-[#FFFCF8] border border-[#E8DED3] transition-colors',
               isCollapsed ? 'justify-center' : 'justify-between'
             )}
           >
             <Link to="/settings" className="flex items-center gap-2.5 overflow-hidden group">
-              <div className="h-8 w-8 rounded-full bg-[#F0D9E4] text-[#16131F] border border-[#C1A0AC]/40 flex items-center justify-center text-xs font-bold shrink-0 group-hover:scale-105 transition-transform">
+              <div className="h-8 w-8 rounded-full bg-[#DCE3D8] text-[#35543E] border border-[#C1D0BC] flex items-center justify-center text-xs font-bold shrink-0 group-hover:scale-105 transition-transform">
                 {user.fullName?.charAt(0) || user.email?.charAt(0) || 'U'}
               </div>
               {!isCollapsed && (
                 <div className="flex flex-col truncate">
-                  <span className="text-xs font-semibold text-[#16131F] truncate group-hover:text-[var(--accent)] transition-colors">
+                  <span className="text-xs font-semibold text-[#39322D] truncate group-hover:text-[#7A5448] transition-colors">
                     {user.fullName || user.email}
                   </span>
-                  <span className="text-[10px] text-[var(--text-3)] uppercase tracking-wider font-medium truncate font-mono">
+                  <span className="text-[10px] text-[#82776E] uppercase tracking-wider font-medium truncate font-mono">
                     {user.role}
                   </span>
                 </div>
@@ -149,7 +149,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               onClick={() => logout()}
               className={cn(
-                'text-[var(--text-3)] hover:text-rose-600 hover:bg-rose-50 p-1.5 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-rose-500 cursor-pointer',
+                'text-[#82776E] hover:text-[#8E3D31] hover:bg-[#F4DFDB] p-1.5 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#B65D4F] cursor-pointer',
                 isCollapsed && 'mt-2'
               )}
               title="Log out"
@@ -162,18 +162,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <Link
             to="/login"
             className={cn(
-              'flex items-center gap-2.5 p-2 rounded-[16px] bg-[#F8EDF2] hover:bg-[#F0D9E4] border border-[rgba(193,160,172,0.35)] text-xs font-semibold text-[#16131F] transition-all',
+              'flex items-center gap-2.5 p-2 rounded-[14px] bg-[#F7F0E9] hover:bg-[#EADDE0] border border-[#E8DED3] text-xs font-semibold text-[#39322D] transition-all',
               isCollapsed ? 'justify-center' : 'justify-between'
             )}
             title="Sign In to access all features"
           >
             <div className="flex items-center gap-2">
-              <div className="h-7 w-7 rounded-full bg-[#16131F] text-white flex items-center justify-center text-xs font-bold shrink-0">
+              <div className="h-7 w-7 rounded-full bg-[#39322D] text-[#F8F4EE] flex items-center justify-center text-xs font-bold shrink-0">
                 <LogIn className="w-3.5 h-3.5" />
               </div>
               {!isCollapsed && <span>Sign In</span>}
             </div>
-            {!isCollapsed && <span className="text-[10px] text-[var(--text-3)] font-mono">Guest</span>}
+            {!isCollapsed && <span className="text-[10px] text-[#82776E] font-mono">Guest</span>}
           </Link>
         )}
       </div>

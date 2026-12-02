@@ -1,5 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
+﻿import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Globe,
   UploadCloud,
@@ -23,6 +24,7 @@ import { investigateService, ProductIntelligenceReport } from '../../services/in
 
 export const InvestigationWorkspacePage: React.FC = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const scannerFormRef = useRef<HTMLFormElement | null>(null);
@@ -394,30 +396,12 @@ export const InvestigationWorkspacePage: React.FC = () => {
         reviews: structuredExtracted.length > 0 ? structuredExtracted : undefined,
       };
 
-      // Run real pipeline request concurrently
+      // Run real pipeline request concurrently (orchestrator already persists to DB when MySQL is active)
       const report: ProductIntelligenceReport = await investigateService.runPipeline(payload);
 
-      // Persist investigation to MySQL database so it appears on Dashboard & History
-      try {
-        await investigateService.saveInvestigation({
-          input_type: payload.url ? 'URL' : payload.image_base64 ? 'IMAGE' : 'ADHOC',
-          title: report.summary?.title || cleanTitle,
-          marketplace: report.summary?.marketplace || detectedPlatform || null,
-          listing_url: payload.url || null,
-          extracted_identifier: report.section_1_overview?.sku_identifier || null,
-          canonical_product_id: null,
-          overall_risk_tier: report.summary?.overall_risk_tier || 'LOW',
-          overall_risk_score: typeof report.summary?.overall_trust_score === 'number'
-            ? Number(((100 - report.summary.overall_trust_score) / 100).toFixed(2))
-            : 0.1,
-          verdict_summary: report.summary?.verdict_headline || null,
-          assessment_snapshot: report as any,
-          evidence_citations: report.section_4_multimodal_evidence?.defect_matrix || [],
-          status: 'COMPLETED',
-        });
-      } catch (saveErr) {
-        console.warn('Could not persist investigation record:', saveErr);
-      }
+      // Refresh dashboard & investigation history cache immediately so SPA navigation sees the new scan
+      await queryClient.invalidateQueries({ queryKey: ['dashboard-investigations'] });
+      await queryClient.invalidateQueries({ queryKey: ['investigations'] });
 
       // Enforce minimum 2.5s visible duration for the analysis theatre
       const elapsed = Date.now() - startTime;
@@ -452,7 +436,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
       {/* =========================================================================
           1. HERO BANNER: Multimodal Intelligence Platform
          ========================================================================= */}
-      <div className="relative rounded-[24px] bg-gradient-to-br from-[var(--heather)]/30 via-white to-[var(--canvas)]/60 border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] p-6 sm:p-8 overflow-hidden">
+      <div className="relative rounded-[24px] bg-gradient-to-br from-[var(--heather)]/30 via-white to-[var(--canvas)]/60 border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)] p-6 sm:p-8 overflow-hidden">
         <div className="relative z-10 space-y-3">
           {/* Badge */}
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[var(--line)] text-xs font-semibold text-[var(--accent)] shadow-xs">
@@ -520,7 +504,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
         {/* Card 2: Comparison Analysis (Switches to Comparison tab) */}
         <div
           onClick={() => navigate('/comparisons')}
-          className="p-6 rounded-[24px] bg-white border border-[var(--line)] hover:border-[var(--accent)]/50 hover:bg-[var(--canvas)]/30 shadow-[0_8px_24px_rgba(22,19,31,0.05)] cursor-pointer transition-all group relative overflow-hidden"
+          className="p-6 rounded-[24px] bg-white border border-[var(--line)] hover:border-[var(--accent)]/50 hover:bg-[var(--canvas)]/30 shadow-[0_8px_24px_rgba(57,50,45,0.05)] cursor-pointer transition-all group relative overflow-hidden"
         >
           <div className="flex items-center justify-between mb-3">
             <div className="p-3 rounded-2xl bg-[var(--canvas)]/50 text-[var(--text-3)] group-hover:text-[var(--accent)] group-hover:bg-[var(--heather)]/60 border border-[var(--line)] transition-colors">
@@ -551,7 +535,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
       <form
         ref={scannerFormRef}
         onSubmit={handleAnalyzeListing}
-        className="bg-white rounded-[24px] border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] p-6 sm:p-8 space-y-6 scroll-mt-6"
+        className="bg-white rounded-[24px] border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)] p-6 sm:p-8 space-y-6 scroll-mt-6"
       >
         {/* Section 1: Product Listing URL with Auto-Fill Button */}
         <div className="space-y-2">

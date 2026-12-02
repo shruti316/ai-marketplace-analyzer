@@ -272,6 +272,7 @@ export class UrlRetrieverService {
       clearTimeout(timeout);
 
       if (response) {
+        const finalUrl = response.url || url.toString();
         if (!response.ok) {
           if (response.status === 403 || response.status === 503 || response.status === 429) {
             wasBlocked = true;
@@ -279,18 +280,39 @@ export class UrlRetrieverService {
           }
         } else {
           const text = await response.text();
+          const hostLower = url.hostname.toLowerCase();
+          const isAmazonBotInterstitial =
+            hostLower.includes('amazon.') &&
+            text.length < 25000 &&
+            !text.includes('id="productTitle"') &&
+            !text.includes("id='productTitle'") &&
+            !text.includes('dp-container');
+          const isFlipkartShellBlock =
+            hostLower.includes('flipkart.') &&
+            text.length < 15000 &&
+            !text.includes('__INITIAL_STATE__') &&
+            !text.includes('Nx9bqj');
+
           if (
             text.includes('Attention Required! | Cloudflare') ||
             text.includes('Robot Check') ||
             text.includes('security check') ||
             text.includes('captcha') ||
             text.includes('Sign in to continue') ||
+            isAmazonBotInterstitial ||
+            isFlipkartShellBlock ||
             text.trim().length < 200
           ) {
             wasBlocked = true;
-            blockReason = 'Cloudflare / CAPTCHA Bot Challenge / Empty Response';
+            blockReason = isAmazonBotInterstitial
+              ? 'Amazon Anti-Bot JS Challenge Interstitial'
+              : isFlipkartShellBlock
+              ? 'Flipkart Access Challenge Interstitial'
+              : 'Cloudflare / CAPTCHA Bot Challenge / Empty Response';
           } else {
             const htmlChunk = text;
+            const canonicalMatch = htmlChunk.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i);
+            const canonicalUrl = canonicalMatch?.[1] || finalUrl;
 
             // Layer 1: JSON-LD Structured Data
             const jsonLdData = this.parseJsonLd(htmlChunk);
@@ -447,18 +469,43 @@ export class UrlRetrieverService {
 
         const resolvedImage = jsonLdData.image || embeddedStateData.image || domImage || metaData.main_image_url || slugData.main_image_url;
 
-        // Collect unique high-res gallery images (up to 8) so downstream packaging identification can scan secondary angles
+        // Collect unique high-res gallery images (up to 10) across JSON-LD, embedded state, and DOM
         const gallerySet = new Set<string>(slugData.gallery_images || []);
         if (resolvedImage) gallerySet.add(resolvedImage);
+        for (const ji of (jsonLdData.images || [])) {
+          if (gallerySet.size >= 10) break;
+          if (ji && /^https?:\/\//i.test(ji)) gallerySet.add(ji);
+        }
+        for (const ei of (embeddedStateData.images || [])) {
+          if (gallerySet.size >= 10) break;
+          if (ei && /^https?:\/\//i.test(ei)) gallerySet.add(ei);
+        }
         for (const m of htmlChunk.matchAll(/"(?:hiRes|large)"\s*:\s*"(https:\/\/[^"]+)"/g)) {
-          if (gallerySet.size >= 8) break;
+          if (gallerySet.size >= 10) break;
           if (!m[1].includes('sprite') && !m[1].includes('icon')) gallerySet.add(m[1]);
         }
         for (const m of htmlChunk.matchAll(/<img[^>]*?class=["'][^"']*?(?:_0DkuPH|q6DClP|DByuf4)[^"']*?["'][^>]*?src=["'](https:\/\/[^"']+)["']/g)) {
-          if (gallerySet.size >= 8) break;
+          if (gallerySet.size >= 10) break;
           gallerySet.add(m[1].replace(/\/image\/\d+\/\d+\//, '/image/832/832/'));
         }
-        const resolvedGallery = Array.from(gallerySet).slice(0, 8);
+        const resolvedGallery = Array.from(gallerySet).slice(0, 10);
+
+        // Detect canonical URL & slug identity conflicts (e.g. URL slug says "men" while SKU resolves to "women")
+        const resolvedSpecs: Record<string, string> = { ...(slugData.specs || {}) };
+        if (canonicalUrl && canonicalUrl !== url.toString()) {
+          resolvedSpecs['Canonical Listing URL'] = canonicalUrl;
+        }
+        let slugIdentityConflict: string | undefined = undefined;
+        const inputSlugLower = url.pathname.toLowerCase();
+        const canonicalLower = `${canonicalUrl} ${resolvedTitle}`.toLowerCase();
+        const slugHasMen = /(?:^|[-_/])men(?:s|'s)?(?:[-_/]|$)/.test(inputSlugLower) && !/(?:^|[-_/])women(?:s|'s)?(?:[-_/]|$)/.test(inputSlugLower);
+        const canonicalHasWomen = /\bwomen(?:'?s)?\b/.test(canonicalLower) && !/\bmen(?:'?s)?\b/.test(canonicalLower);
+        const slugHasWomen = /(?:^|[-_/])women(?:s|'s)?(?:[-_/]|$)/.test(inputSlugLower);
+        const canonicalHasMen = /\bmen(?:'?s)?\b/.test(canonicalLower) && !/\bwomen(?:'?s)?\b/.test(canonicalLower);
+        if ((slugHasMen && canonicalHasWomen) || (slugHasWomen && canonicalHasMen)) {
+          slugIdentityConflict = `URL slug ("${url.pathname}") conflicts with canonical product identity for SKU ${slugData.sku_or_asin || 'unknown'} ("${resolvedTitle}" at ${canonicalUrl}). Canonical product data takes precedence.`;
+          resolvedSpecs['URL Slug Identity Note'] = slugIdentityConflict;
+        }
 
         // Seller & Merchant extraction
         let extractedSeller: string | null = null;
@@ -486,9 +533,10 @@ export class UrlRetrieverService {
         const resolvedSeller = extractedSeller || slugData.seller_name || null;
         const resolvedFulfillment = extractedFulfillment || slugData.fulfillment_type || null;
 
-        // Ratings & review count extraction
+        // Ratings & review count extraction (strictly separated from written review retrieval)
         let domRating: number | null = null;
         let domRatingsCount: number | null = null;
+        let domWrittenReviewsCount: number | null = null;
         const ratingMatch = htmlChunk.match(/id=["']acrPopover["'][^>]*?title=["']([0-9\.]+)\s*out of/i) ||
                             htmlChunk.match(/class=["'][^"']*?a-icon-star[^"']*?["'][^>]*><span[^>]*>([0-9\.]+)\s*out of/i) ||
                             htmlChunk.match(/class=["'][^"']*?(?:_3LWZlK|XQDdHH)[^"']*?["'][^>]*>([0-9\.]+)/i);
@@ -499,8 +547,72 @@ export class UrlRetrieverService {
                            htmlChunk.match(/class=["'][^"']*?_2_R_DZ[^"]*?"[^>]*><span>([0-9,]+)\s*Ratings/i);
         if (countMatch) domRatingsCount = parseInt(countMatch[1].replace(/,/g, ''), 10);
 
-        const resolvedRating = jsonLdData.rating || embeddedStateData.rating || domRating || null;
-        const resolvedRatingsCount = jsonLdData.ratings_count || embeddedStateData.ratings_count || domRatingsCount || (domReviews.length > 0 ? domReviews.length : null);
+        const amazonWrittenMatch = htmlChunk.match(/([0-9,]+)\s*with\s*reviews/i) ||
+                                   htmlChunk.match(/class=["'][^"']*?_2_R_DZ[^"]*?"[^>]*>[\s\S]*?([0-9,]+)\s*Reviews/i);
+        if (amazonWrittenMatch) domWrittenReviewsCount = parseInt(amazonWrittenMatch[1].replace(/,/g, ''), 10);
+
+        // Live review retrieval across JSON-LD, embedded hydration state, DOM cards, and public marketplace review endpoints
+        let extractedReviews: NonNullable<ExtractedProductData['reviews']> = [];
+        let reviewRetrievalStatus: ExtractedProductData['review_retrieval_status'] = 'UNAVAILABLE';
+        let reviewRetrievalProvenance = 'NONE';
+        let reviewRetrievalNote: string | undefined = undefined;
+        let apiRatingsCount: number | null = null;
+        let apiRating: number | null = null;
+        let apiWrittenCount: number | null = null;
+        let reviewsDiscoveredCount = 0;
+
+        if (jsonLdData.reviews && jsonLdData.reviews.length > 0) {
+          extractedReviews = jsonLdData.reviews.map((r) => ({ ...r, source_url: canonicalUrl, source_marketplace: slugData.marketplace }));
+          reviewRetrievalStatus = 'RETRIEVED';
+          reviewRetrievalProvenance = 'LIVE_JSON_LD_REVIEWS';
+          reviewsDiscoveredCount = extractedReviews.length;
+        } else if (embeddedStateData.reviews && embeddedStateData.reviews.length > 0) {
+          extractedReviews = embeddedStateData.reviews.map((r) => ({ ...r, source_url: canonicalUrl, source_marketplace: slugData.marketplace }));
+          reviewRetrievalStatus = 'RETRIEVED';
+          reviewRetrievalProvenance = 'LIVE_EMBEDDED_STATE_REVIEWS';
+          reviewsDiscoveredCount = extractedReviews.length;
+        } else if (domReviews.length > 0) {
+          extractedReviews = domReviews.map((r) => ({ ...r, source_url: canonicalUrl, source_marketplace: slugData.marketplace }));
+          reviewRetrievalStatus = 'RETRIEVED';
+          reviewRetrievalProvenance = 'LIVE_DOM_REVIEW_CARDS';
+          reviewsDiscoveredCount = extractedReviews.length;
+        }
+
+        // Decathlon public reviews API (/services/be/reviews/api/v4/decathlon.product:{modelId})
+        if (extractedReviews.length === 0 && adapter.platformId === 'PLATFORM_DECATHLON' && slugData.sku_or_asin && /^\d+$/.test(slugData.sku_or_asin)) {
+          const decApi = await this.fetchDecathlonPublicReviews(slugData.sku_or_asin, canonicalUrl);
+          if (decApi.reviews.length > 0) {
+            extractedReviews = decApi.reviews;
+            reviewRetrievalStatus = 'RETRIEVED';
+            reviewRetrievalProvenance = 'DECATHLON_PUBLIC_REVIEWS_API_V4';
+            reviewsDiscoveredCount = decApi.reviewsDiscovered || decApi.reviews.length;
+            reviewRetrievalNote = decApi.note;
+          } else if (decApi.status === 'BLOCKED') {
+            reviewRetrievalStatus = 'BLOCKED';
+            reviewRetrievalProvenance = 'DECATHLON_PUBLIC_REVIEWS_API_V4';
+            reviewRetrievalNote = decApi.note;
+          } else {
+            reviewRetrievalNote = decApi.note;
+          }
+          if (decApi.totalCount) apiRatingsCount = decApi.totalCount;
+          if (decApi.totalCount) apiWrittenCount = decApi.totalCount;
+          if (decApi.averageRating) apiRating = decApi.averageRating;
+        }
+
+        const resolvedRating = jsonLdData.rating || embeddedStateData.rating || apiRating || domRating || null;
+        const resolvedRatingsCount = jsonLdData.ratings_count || embeddedStateData.ratings_count || apiRatingsCount || domRatingsCount || null;
+        const resolvedWrittenReviewsCount = apiWrittenCount || domWrittenReviewsCount || (extractedReviews.length > 0 ? extractedReviews.length : null);
+
+        if (extractedReviews.length === 0) {
+          if (reviewRetrievalStatus !== 'BLOCKED') {
+            reviewRetrievalStatus = resolvedRatingsCount && resolvedRatingsCount > 0 ? 'PARTIAL' : 'UNAVAILABLE';
+            if (!reviewRetrievalNote) {
+              reviewRetrievalNote = resolvedRatingsCount
+                ? `Listing displays ${resolvedRating ? resolvedRating.toFixed(1) + '/5 ' : ''}across ${resolvedRatingsCount.toLocaleString()} ratings, but written review text requires client-side rendering or browser extension capture on ${slugData.marketplace}.`
+                : `No written customer reviews were exposed in public server HTML for this ${slugData.marketplace} listing.`;
+            }
+          }
+        }
 
         // Standardized Price & Discount Validation (Priority 1)
         const priceValidation = validatePriceAndDiscount(resolvedPrice, resolvedMrp, verificationStatus);
@@ -629,11 +741,16 @@ export class UrlRetrieverService {
           },
           claimed_star_rating: resolvedRating,
           ratings_count: resolvedRatingsCount,
-          reviews: (jsonLdData.reviews && jsonLdData.reviews.length > 0)
-            ? jsonLdData.reviews
-            : (embeddedStateData.reviews && embeddedStateData.reviews.length > 0)
-            ? embeddedStateData.reviews
-            : domReviews,
+          written_reviews_count: resolvedWrittenReviewsCount,
+          reviews_discovered_count: reviewsDiscoveredCount,
+          review_retrieval_status: reviewRetrievalStatus,
+          review_retrieval_provenance: reviewRetrievalProvenance,
+          review_retrieval_note: reviewRetrievalNote,
+          reviews: extractedReviews,
+          canonical_url: canonicalUrl,
+          slug_identity_conflict: slugIdentityConflict,
+          specs: resolvedSpecs,
+          raw_url: canonicalUrl || url.toString(),
           main_image_url: resolvedImage,
           gallery_images: resolvedGallery,
           seller_name: resolvedSeller,
@@ -709,6 +826,13 @@ export class UrlRetrieverService {
         : undefined,
       claimed_star_rating: null,
       ratings_count: null,
+      written_reviews_count: null,
+      reviews_discovered_count: 0,
+      review_retrieval_status: wasBlocked ? 'BLOCKED' : 'UNAVAILABLE',
+      review_retrieval_provenance: wasBlocked ? 'SERVER_FETCH_BLOCKED' : 'NO_PUBLIC_HTML_RETRIEVED',
+      review_retrieval_note: wasBlocked
+        ? `Marketplace blocked automated retrieval (${blockReason || 'Anti-Bot Gate'}). Use the TrustSphere browser extension on the product page or paste reviews manually.`
+        : 'Could not retrieve public product page HTML; written customer reviews are unavailable.',
       reviews: [],
     };
   }
@@ -724,11 +848,12 @@ export class UrlRetrieverService {
     price?: number;
     mrp?: number;
     image?: string;
+    images?: string[];
     currency?: string;
     availability?: string;
     rating?: number;
     ratings_count?: number;
-    reviews?: Array<{ review_text: string; rating?: number; reviewer_name?: string; date?: string }>;
+    reviews?: Array<{ review_text: string; review_title?: string; rating?: number; reviewer_name?: string; date?: string }>;
   } {
     const res: {
       title?: string;
@@ -737,11 +862,12 @@ export class UrlRetrieverService {
       price?: number;
       mrp?: number;
       image?: string;
+      images?: string[];
       currency?: string;
       availability?: string;
       rating?: number;
       ratings_count?: number;
-      reviews?: Array<{ review_text: string; rating?: number; reviewer_name?: string; date?: string }>;
+      reviews?: Array<{ review_text: string; review_title?: string; rating?: number; reviewer_name?: string; date?: string }>;
     } = {};
 
     const scriptRegex = /<script\s+[^>]*?type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
@@ -764,13 +890,17 @@ export class UrlRetrieverService {
           const isProduct = types.some(t => t.includes('product'));
 
           if (isProduct) {
+            const rawName = item.name && typeof item.name === 'string' ? item.name.replace(/\s+/g, ' ').trim() : '';
+            if (rawName === 'undefined' || rawName === 'null') {
+              continue;
+            }
             // Title
-            if (item.name && typeof item.name === 'string') {
-              res.title = item.name.replace(/\s+/g, ' ').trim();
+            if (rawName) {
+              res.title = rawName;
             }
 
             // Category
-            if (item.category && typeof item.category === 'string') {
+            if (item.category && typeof item.category === 'string' && item.category !== 'undefined') {
               res.category = item.category.trim();
             }
 
@@ -783,14 +913,24 @@ export class UrlRetrieverService {
               }
             }
 
-            // Image
+            // Image (primary + full gallery array)
             if (item.image) {
+              const collectedImages: string[] = [];
               if (typeof item.image === 'string') {
-                res.image = item.image;
-              } else if (Array.isArray(item.image) && item.image[0]) {
-                res.image = typeof item.image[0] === 'string' ? item.image[0] : item.image[0]?.url;
+                collectedImages.push(item.image);
+              } else if (Array.isArray(item.image)) {
+                for (const imgEntry of item.image) {
+                  const u = typeof imgEntry === 'string' ? imgEntry : imgEntry?.url;
+                  if (typeof u === 'string' && /^https?:\/\//i.test(u)) {
+                    collectedImages.push(u);
+                  }
+                }
               } else if (typeof item.image === 'object' && item.image.url) {
-                res.image = String(item.image.url);
+                collectedImages.push(String(item.image.url));
+              }
+              if (collectedImages.length > 0) {
+                res.image = res.image || collectedImages[0];
+                res.images = Array.from(new Set([...(res.images || []), ...collectedImages]));
               }
             }
 
@@ -888,9 +1028,10 @@ export class UrlRetrieverService {
     price?: number;
     mrp?: number;
     image?: string;
+    images?: string[];
     rating?: number;
     ratings_count?: number;
-    reviews?: Array<{ review_text: string; rating?: number; reviewer_name?: string; date?: string }>;
+    reviews?: Array<{ review_text: string; review_title?: string; rating?: number; reviewer_name?: string; date?: string }>;
   } {
     const res: {
       title?: string;
@@ -899,9 +1040,10 @@ export class UrlRetrieverService {
       price?: number;
       mrp?: number;
       image?: string;
+      images?: string[];
       rating?: number;
       ratings_count?: number;
-      reviews?: Array<{ review_text: string; rating?: number; reviewer_name?: string; date?: string }>;
+      reviews?: Array<{ review_text: string; review_title?: string; rating?: number; reviewer_name?: string; date?: string }>;
     } = {};
 
     // 1. Next.js Hydration Payload: <script id="__NEXT_DATA__" type="application/json">
@@ -1028,7 +1170,225 @@ export class UrlRetrieverService {
       }
     }
 
+    // 3. Myntra window.__myx SSR payload (pdpData: ratings, topReviews, media, price)
+    const myxMatch = htmlChunk.match(/window\.__myx\s*=\s*(\{[\s\S]*?\})\s*<\/script>/);
+    if (myxMatch) {
+      try {
+        const myx = JSON.parse(myxMatch[1]);
+        const pd = myx?.pdpData;
+        if (pd && typeof pd === 'object') {
+          if (!res.title && pd.name) res.title = String(pd.name).trim();
+          if (!res.brand && pd.brand?.name) res.brand = String(pd.brand.name).trim();
+          if (!res.price && pd.price?.discounted) res.price = Number(pd.price.discounted);
+          if (!res.mrp && (pd.price?.mrp || pd.mrp)) res.mrp = Number(pd.price?.mrp || pd.mrp);
+          const albums = Array.isArray(pd.media?.albums) ? pd.media.albums : [];
+          const imgs: string[] = [];
+          for (const alb of albums) {
+            for (const imgObj of (alb.images || [])) {
+              const rawSrc = imgObj?.secureSrc || imgObj?.imageURL || imgObj?.src;
+              if (typeof rawSrc === 'string' && /^https?:\/\//i.test(rawSrc)) {
+                const resolved = rawSrc
+                  .replace(/\(\$height\)/g, '1080')
+                  .replace(/\(\$qualityPercentage\)/g, '90')
+                  .replace(/\(\$width\)/g, '810');
+                imgs.push(resolved);
+              }
+            }
+          }
+          if (imgs.length > 0) {
+            res.image = res.image || imgs[0];
+            res.images = Array.from(new Set([...(res.images || []), ...imgs])).slice(0, 10);
+          }
+          if (!res.rating && pd.ratings?.averageRating) {
+            const rv = parseFloat(pd.ratings.averageRating);
+            if (!isNaN(rv) && rv >= 1 && rv <= 5) res.rating = Math.round(rv * 10) / 10;
+          }
+          if (!res.ratings_count && pd.ratings?.totalCount) {
+            const tc = parseInt(pd.ratings.totalCount, 10);
+            if (!isNaN(tc) && tc > 0) res.ratings_count = tc;
+          }
+          const topRevs = pd.ratings?.reviewInfo?.topReviews;
+          if (Array.isArray(topRevs) && topRevs.length > 0 && !res.reviews) {
+            const extracted: Array<{ review_text: string; review_title?: string; rating?: number; reviewer_name?: string; date?: string }> = [];
+            for (const r of topRevs) {
+              const txt = r?.review || r?.reviewText || r?.comment;
+              if (typeof txt === 'string' && txt.trim().length > 3) {
+                const rScore = parseFloat(r.userRating ?? r.rating);
+                extracted.push({
+                  review_text: txt.trim(),
+                  rating: !isNaN(rScore) && rScore >= 1 && rScore <= 5 ? rScore : undefined,
+                  reviewer_name: r.userName ? String(r.userName).trim() : undefined,
+                  date: r.updatedAt ? String(r.updatedAt) : undefined,
+                });
+              }
+            }
+            if (extracted.length > 0) res.reviews = extracted;
+          }
+        }
+      } catch {
+        // Ignore malformed __myx JSON
+      }
+    }
+
     return res;
+  }
+
+  /**
+   * Retrieves public customer reviews from Decathlon India's verified PDP reviews API:
+   * GET https://www.decathlon.in/services/be/reviews/api/v4/decathlon.product:{productId}?range=0-19
+   * Supports pagination (up to 40 reviews across 2 pages) and extracts full provenance & variant attribution.
+   */
+  public async fetchDecathlonPublicReviews(
+    productId: string,
+    sourceUrl?: string
+  ): Promise<{
+    status: 'RETRIEVED' | 'UNAVAILABLE' | 'BLOCKED';
+    reviews: NonNullable<ExtractedProductData['reviews']>;
+    reviewsDiscovered: number;
+    totalCount: number | null;
+    averageRating: number | null;
+    note?: string;
+  }> {
+    if (!productId || !/^\d{4,12}$/.test(productId.trim())) {
+      return { status: 'UNAVAILABLE', reviews: [], reviewsDiscovered: 0, totalCount: null, averageRating: null };
+    }
+
+    const cleanId = productId.trim();
+    const collected: NonNullable<ExtractedProductData['reviews']> = [];
+    const seenIds = new Set<string>();
+    let totalCount: number | null = null;
+    let averageRating: number | null = null;
+
+    const fetchPage = async (range: string) => {
+      const endpoint = `https://www.decathlon.in/services/be/reviews/api/v4/decathlon.product:${encodeURIComponent(cleanId)}?range=${encodeURIComponent(range)}`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const res = await fetch(endpoint, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            'Accept': 'application/json',
+            'X-Country': 'IN',
+            'Referer': sourceUrl || `https://www.decathlon.in/p/${cleanId}`,
+          },
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (res.status === 403 || res.status === 429) {
+          return { blocked: true as const, data: null };
+        }
+        if (!res.ok) {
+          return { blocked: false as const, data: null };
+        }
+        const ctype = (res.headers.get('content-type') || '').toLowerCase();
+        if (!ctype.includes('json')) {
+          return { blocked: false as const, data: null };
+        }
+        const json = await res.json();
+        return { blocked: false as const, data: json };
+      } catch {
+        clearTimeout(timer);
+        return { blocked: false as const, data: null };
+      }
+    };
+
+    const page1 = await fetchPage('0-19');
+    if (page1.blocked) {
+      return {
+        status: 'BLOCKED',
+        reviews: [],
+        reviewsDiscovered: 0,
+        totalCount: null,
+        averageRating: null,
+        note: 'Decathlon reviews API returned an access-restricted status (403/429).',
+      };
+    }
+
+    const appendReviews = (payload: any): { count?: number; avg?: number } => {
+      const statsOut: { count?: number; avg?: number } = {};
+      if (!payload || typeof payload !== 'object') return statsOut;
+      if (payload.stats) {
+        const cnt = parseInt(payload.stats.count, 10);
+        if (!isNaN(cnt) && cnt > 0) statsOut.count = cnt;
+        const avg = parseFloat(payload.stats.averageRating);
+        if (!isNaN(avg) && avg >= 1 && avg <= 5) statsOut.avg = Math.round(avg * 10) / 10;
+      }
+      if (!Array.isArray(payload.reviews)) return statsOut;
+      for (const item of payload.reviews) {
+        if (!item || typeof item !== 'object') continue;
+        const revId = String(item.id || '');
+        if (revId && seenIds.has(revId)) continue;
+        if (revId) seenIds.add(revId);
+
+        const stripHtml = (s: string) => s
+          .replace(/<br\s*\/?>/gi, ' ')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/&amp;/g, '&')
+          .replace(/&quot;/g, '"')
+          .replace(/&#39;/g, "'")
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        const rawComment = typeof item.comment === 'string' ? stripHtml(item.comment) : '';
+        const rawTitle = typeof item.title === 'string' ? stripHtml(item.title) : '';
+        const text = rawComment.length >= 4 ? rawComment : rawTitle;
+        if (!text || text.length < 4) continue;
+
+        const ratingCode = Number(item.rating?.code);
+        const variantId = item.subject?.identifier ? String(item.subject.identifier).trim() : undefined;
+        const variantLabel = item.subject?.label ? String(item.subject.label).trim() : undefined;
+
+        collected.push({
+          review_text: text,
+          review_title: rawTitle && rawTitle !== text ? rawTitle : undefined,
+          rating: !isNaN(ratingCode) && ratingCode >= 1 && ratingCode <= 5 ? ratingCode : undefined,
+          reviewer_name: item.author?.username ? String(item.author.username).trim() : undefined,
+          date: item.publisherDate ? String(item.publisherDate) : undefined,
+          verified_purchase: Boolean(item.tags?.buyer),
+          source_marketplace: 'Decathlon India',
+          source_url: sourceUrl || `https://www.decathlon.in/p/${cleanId}`,
+          product_model: `DEC-${cleanId}`,
+          variant_id: variantId,
+          variant_label: variantLabel,
+          retrieval_method: 'AUTOMATED_SCRAPE',
+        });
+      }
+      return statsOut;
+    };
+
+    const s1Stats = appendReviews(page1.data);
+    if (s1Stats.count !== undefined) totalCount = s1Stats.count;
+    if (s1Stats.avg !== undefined) averageRating = s1Stats.avg;
+
+    // Fetch second page if more reviews exist (balances diversity & latency)
+    if ((totalCount ?? 0) > 20 && collected.length >= 15) {
+      const page2 = await fetchPage('20-39');
+      if (!page2.blocked && page2.data) {
+        const s2Stats = appendReviews(page2.data);
+        if (s2Stats.count !== undefined) totalCount = s2Stats.count;
+        if (s2Stats.avg !== undefined) averageRating = s2Stats.avg;
+      }
+    }
+
+    if (collected.length === 0) {
+      return {
+        status: 'UNAVAILABLE',
+        reviews: [],
+        reviewsDiscovered: 0,
+        totalCount,
+        averageRating,
+        note: 'No published written reviews were returned by Decathlon public reviews API.',
+      };
+    }
+
+    return {
+      status: 'RETRIEVED',
+      reviews: collected,
+      reviewsDiscovered: totalCount ?? collected.length,
+      totalCount,
+      averageRating,
+      note: `Retrieved ${collected.length} customer reviews from Decathlon public reviews API (v4) across product ID ${cleanId}${totalCount !== null ? ` (${totalCount.toLocaleString()} total product reviews reported by Decathlon)` : ''}.`,
+    };
   }
 
   /**
@@ -1305,15 +1665,15 @@ export class UrlRetrieverService {
       }
     }
 
-    // 2. Flipkart: _2wzgFH / ZmyHeo / EPCmJX
-    const flipkartBlocks = htmlChunk.split(/<div[^>]*?class=["'][^"']*?(?:_2wzgFH|EPCmJX|col\s+_2wzgFH)[^"']*?["']/i);
+    // 2. Flipkart: _27M-vq / _2wzgFH / ZmyHeo / EPCmJX
+    const flipkartBlocks = htmlChunk.split(/<div[^>]*?class=["'][^"']*?(?:_27M-vq|_2wzgFH|EPCmJX|col\s+_2wzgFH)[^"']*?["']/i);
     if (flipkartBlocks.length > 1) {
       for (let i = 1; i < flipkartBlocks.length; i++) {
         const block = flipkartBlocks[i].slice(0, 4500);
         const textMatch = block.match(/class=["'][^"']*?ZmyHeo[^"']*?["'][^>]*>[\s\S]*?<div>(?:<div[^>]*>)?([\s\S]*?)(?:<\/div>)?<\/div>/i) ||
                           block.match(/class=["'][^"']*?ZmyHeo[^"']*?["'][^>]*>([\s\S]*?)<\/div>/i);
         const titleMatch = block.match(/class=["'][^"']*?(?:_2-N8zT|p\s+_2-N8zT)[^"']*?["'][^>]*>([^<]+)<\/p>/i);
-        const ratingMatch = block.match(/class=["'][^"']*?(?:_3LWZlK|XQDdHH)[^"']*?["'][^>]*>([\d\.]+)/i);
+        const ratingMatch = block.match(/class=["'][^"']*?(?:X5LH0c|_3LWZlK|XQDdHH)[^"']*?["'][^>]*>([\d\.]+)/i);
         const authorMatch = block.match(/class=["'][^"']*?_2sc7ZR[^"']*?["'][^>]*>([^<]+)<\/p>/i);
         const dateMatch = block.match(/class=["'][^"']*?_2sc7ZR[^"']*?["'][^>]*>[^<]+<\/p>[\s\S]*?<p[^>]*>([^<]+)<\/p>/i);
         const isVerified = /certified buyer/i.test(block);

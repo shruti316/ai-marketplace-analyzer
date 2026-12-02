@@ -1,5 +1,7 @@
 import { URL } from 'node:url';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { urlRetrieverService, validatePriceAndDiscount } from './url_retriever';
 import { websiteTrustService, WebsiteTrustAssessment } from './website_trust_service';
 import { sellerTrustService, SellerTrustAssessment } from './seller_trust_service';
@@ -14,7 +16,7 @@ import { reviewNlpEngine, ReviewItem } from './review_nlp_engine';
 import { reviewRetrieverService, ReviewLifecycleStatus } from './review_retriever';
 import { decoupledTrustEngine, FiveDimensionTrustResult } from './decoupled_trust_engine';
 import { authenticReferenceCatalog } from './reference_catalog';
-import { neuralVisionService, NeuralVisionAnalysisResult } from './neural_vision_service';
+import { neuralVisionService, NeuralVisionAnalysisResult, BestMatchingReference } from './neural_vision_service';
 import {
   evaluateListingPackagingConflicts,
   ListingPackagingConflicts,
@@ -22,7 +24,37 @@ import {
   PackagingCandidateInput,
   PackagingOCRResult,
 } from './neural_ocr_service';
-import { FetchBatchMetrics } from './ssrf_image_fetcher';
+import { FetchBatchMetrics, safeFetchSingleImage } from './ssrf_image_fetcher';
+
+const DIRECT_IMAGE_URL_RE = /^https?:\/\/[^\s"'<>]+\.(?:jpg|jpeg|png|webp|avif)(?:\?[^\s"'<>]*)?$/i;
+
+/**
+ * Resolves a verified reference image URL strictly from an image URL or verified local catalog image.
+ * Never substitutes source_authority (e.g. "OFFICIAL_CATALOG_ASSET"), labels, or product IDs.
+ */
+export function resolveVerifiedReferenceImageUrl(
+  bestRef: BestMatchingReference | null | undefined
+): { url: string | null; available: boolean } {
+  if (!bestRef || bestRef.reference_status === 'REFERENCE_UNAVAILABLE') {
+    return { url: null, available: false };
+  }
+  const sourceUrl = typeof bestRef.source_url === 'string' ? bestRef.source_url.trim() : '';
+  if (sourceUrl && DIRECT_IMAGE_URL_RE.test(sourceUrl)) {
+    return { url: sourceUrl, available: true };
+  }
+  if (bestRef.local_image_path && bestRef.sku) {
+    const projectRoot = path.resolve(__dirname, '../../../..');
+    const allowedRoot = path.resolve(projectRoot, 'data', 'reference_catalog_images');
+    const resolved = path.resolve(projectRoot, bestRef.local_image_path);
+    if (resolved.startsWith(allowedRoot + path.sep) && fs.existsSync(resolved)) {
+      return {
+        url: `/api/v1/investigate/reference-asset/${encodeURIComponent(bestRef.sku)}`,
+        available: true,
+      };
+    }
+  }
+  return { url: null, available: false };
+}
 
 /**
  * Extracts real pixel dimensions and resolution tier from base64 image data in Node.js.
@@ -76,7 +108,7 @@ export function classifyCanonicalCategory(title?: string, category?: string, bra
   if (/\b(watch|watches|chronograph|smartwatch|wrist\s*watch|timepiece|dial)\b/i.test(text)) {
     return { category: 'Watches', confidence: 0.95 };
   }
-  if (/\b(headphone|headphones|earphone|earphones|earbuds|airpods|speaker|soundbar|bluetooth|wireless\s*audio|laptop|tablet|charger|powerbank|phone|mobile|electronics)\b/i.test(text)) {
+  if (/\b(headphone|headphones|earphone|earphones|earbuds|airpods|speaker|soundbar|bluetooth|wireless\s*audio|audio|laptop|tablet|charger|powerbank|phone|mobile|electronics)\b/i.test(text)) {
     return { category: 'Electronics', confidence: 0.92 };
   }
   if (/\b(shirt|t-?shirt|top|hoodie|jacket|jeans|trouser|trousers|pant|pants|dress|kurta|saree|suit|sweater|clothing|apparel|garment|coat|blazer)\b/i.test(text)) {
@@ -156,6 +188,8 @@ export interface ProductIntelligenceReport {
     reference_market_price?: any;
     price_evidence?: any[];
     primary_image_url: string | null;
+    canonical_url?: string;
+    slug_identity_conflict?: string;
     specifications: Record<string, string>;
     retrieval_timestamp: string;
     provenance: string;
@@ -208,10 +242,14 @@ export interface ProductIntelligenceReport {
     negative_themes: string[];
     complaints: string[];
     published_review_count?: number | null;
+    published_ratings_count?: number | null;
+    published_written_reviews_count?: number | null;
+    claimed_star_rating?: number | null;
     retrieved_review_count?: number;
     reviews_retrieved?: number;
     reviews_analyzed_count: number;
     unique_reviews_count?: number;
+    unique_validated_reviews?: number;
     sample_size_warning?: string | null;
     reviews_discovered?: number;
     reviews_validated?: number;
@@ -220,6 +258,27 @@ export interface ProductIntelligenceReport {
     duplicate_reviews_count?: number;
     lifecycle_status?: ReviewLifecycleStatus;
     retrieval_provenance?: string;
+    analysis_method?: string;
+    neural_model_status?: {
+      model: string;
+      weights_present: boolean;
+      supervised_heads_trained: boolean;
+      active_in_production: boolean;
+      note: string;
+    };
+    limitations?: string[];
+    duplicate_review_indicators?: {
+      duplicate_clusters_found: number;
+      duplicate_reviews_count: number;
+      is_suspicious_clustering: boolean;
+    };
+    suspicious_patterns?: {
+      rating_review_dissonance_detected: boolean;
+      dissonant_reviews_count: number;
+      generic_reviews_count: number;
+      counterfeit_complaints_count: number;
+      detailed_observations: string[];
+    };
     sentiment_distribution?: {
       positive_percentage: number;
       neutral_percentage: number;
@@ -228,7 +287,12 @@ export interface ProductIntelligenceReport {
     };
     sample_reviews: Array<{
       rating?: number;
+      review_title?: string;
       review_text: string;
+      reviewer_name?: string;
+      date?: string;
+      verified_purchase?: boolean;
+      variant_label?: string;
       sentiment?: string;
     }>;
     provenance_status?: string;
@@ -326,7 +390,12 @@ export interface ProductIntelligenceReport {
       predicted_category: string | null;
       category_confidence: number | null;
       predicted_brand: string | null;
+      predicted_model?: string | null;
       brand_confidence: number | null;
+      matched_reference_brand?: string | null;
+      matched_reference_model?: string | null;
+      visual_similarity_score?: number | null;
+      identity_verification_status?: string;
       title_consistency_match: boolean | null;
     };
     image_reuse?: {
@@ -339,6 +408,18 @@ export interface ProductIntelligenceReport {
     image_comparison?: {
       listing_image_url: string | null;
       reference_image_url: string | null;
+      reference_image_available?: boolean;
+      reference_source?: string | null;
+      reference_source_url?: string | null;
+      reference_authority?: string | null;
+      reference_image_hash?: string | null;
+      reference_product_identity?: string | null;
+      matched_reference_brand?: string | null;
+      matched_reference_model?: string | null;
+      predicted_brand?: string | null;
+      predicted_model?: string | null;
+      predicted_category?: string | null;
+      identity_verification_status?: string;
       visual_similarity_score: number;
       visual_match_verdict: 'AUTHENTIC_MATCH' | 'VISUAL_ANOMALY' | 'UNVERIFIED' | 'EXACT_PRODUCT_MATCH' | 'VISUAL_SIMILARITY_ONLY' | 'POSSIBLE_VARIANT_MATCH' | 'VISUAL_DISPARITY' | 'REFERENCE_UNAVAILABLE';
       logo_alignment_pct: number;
@@ -446,8 +527,12 @@ export class InvestigationOrchestrator {
       extractedData = this.createManualFallbackData(input);
     }
 
-    // Apply explicit user overrides
-    if (input.product_title && input.product_title.trim().length > 0) {
+    // Apply explicit user overrides (never let placeholder preview text overwrite real live scraped titles)
+    if (
+      input.product_title &&
+      input.product_title.trim().length > 0 &&
+      input.product_title.trim() !== 'Extracted Marketplace Product'
+    ) {
       extractedData.title = input.product_title.trim();
     }
     if (input.brand && input.brand.trim().length > 0) {
@@ -475,12 +560,8 @@ export class InvestigationOrchestrator {
     if (input.specifications && Object.keys(input.specifications).length > 0) {
       extractedData.specs = { ...(extractedData.specs || {}), ...input.specifications };
     }
-    if (input.reviews && Array.isArray(input.reviews) && input.reviews.length > 0) {
-      extractedData.reviews = input.reviews.map((r: any) => {
-        if (typeof r === 'string') return { review_text: r.trim() };
-        return r;
-      });
-    }
+    // Note: input.reviews are forwarded directly to reviewRetrieverService as inputReviews
+    // alongside any live extractedData.reviews so reviews are never double-counted.
 
     const title = extractedData.title;
     const brand = extractedData.brand || 'Generic';
@@ -583,15 +664,15 @@ export class InvestigationOrchestrator {
 
     if (!imageBase64ToInspect && extractedData.main_image_url && /^https?:\/\//i.test(extractedData.main_image_url)) {
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 6000);
-        const imgRes = await fetch(extractedData.main_image_url, { signal: controller.signal });
-        clearTimeout(timeoutId);
-        if (imgRes.ok) {
-          const arrayBuffer = await imgRes.arrayBuffer();
-          const buffer = Buffer.from(arrayBuffer);
-          imageBase64ToInspect = buffer.toString('base64');
+        const fetched = await safeFetchSingleImage(extractedData.main_image_url, {
+          totalTimeoutMs: 6000,
+          connectTimeoutMs: 3500,
+          readIdleTimeoutMs: 3500,
+        });
+        if (fetched.ok && fetched.buffer) {
+          imageBase64ToInspect = fetched.buffer.toString('base64');
         } else {
+          console.warn(`[InvestigationOrchestrator] Image download rejected (${fetched.failureReason}) for ${extractedData.main_image_url}`);
           imageFetchFailed = true;
         }
       } catch (err: any) {
@@ -890,26 +971,16 @@ export class InvestigationOrchestrator {
       const width = cvResponse?.image_metadata?.width || meta.width;
       const height = cvResponse?.image_metadata?.height || meta.height;
       const resTier = q.resolution_tier || meta.resolution_tier;
-      const detectedCategory = neuralVisionResult?.visual_alignment?.best_matching_reference?.category || zs.detected_category || classified.category;
-      const categoryConf = typeof zs.category_confidence === 'number' && zs.category_confidence > 0 ? zs.category_confidence : (neuralVisionResult?.confidence || classified.confidence);
-      const detectedBrand = neuralVisionResult?.visual_alignment?.best_matching_reference?.brand || zs.detected_brand_guess || zs.predicted_brand || brand || 'Brand Assessed';
-      const brandConf = typeof zs.brand_confidence === 'number' && zs.brand_confidence > 0 ? zs.brand_confidence : (neuralVisionResult?.confidence || 0.88);
 
-      const listingImgUrl = extractedData.main_image_url || (input.image_base64 ? `data:image/jpeg;base64,${input.image_base64.slice(0, 100)}...` : null);
-      
-      // Look up authentic manufacturer catalog specification across supported brands
-      const catalogSpec = authenticReferenceCatalog.findReferenceSpec(brand, category, title, listingImgUrl);
-      const variantCheck = authenticReferenceCatalog.detectVariantMismatch(title, brand, category, detectedCategory, detectedBrand);
-      const dHash = authenticReferenceCatalog.computePerceptualHash(imageBase64ToInspect!);
-
-      let visualComparison: any = undefined;
-      const bestRef = neuralVisionResult?.visual_alignment?.best_matching_reference;
+      const bestRef = !neuralVisionResult?.fallback_applied
+        ? neuralVisionResult?.visual_alignment?.best_matching_reference
+        : undefined;
       const simScore = neuralVisionResult?.visual_alignment?.max_cosine_similarity ?? null;
+      const rawVerdict = neuralVisionResult?.visual_alignment?.verdict;
+      const simPct = simScore !== null ? Math.round(simScore * 100) : null;
 
-      if (bestRef && simScore !== null) {
-        const simPct = Math.round(simScore * 100);
-        const rawVerdict = neuralVisionResult?.visual_alignment?.verdict;
-        const verdict = rawVerdict === 'EXACT_PRODUCT_MATCH' || rawVerdict === 'EXACT_VISUAL_ALIGNMENT'
+      const normalizedVerdict: 'EXACT_PRODUCT_MATCH' | 'VISUAL_SIMILARITY_ONLY' | 'POSSIBLE_VARIANT_MATCH' | 'VISUAL_DISPARITY' | 'REFERENCE_UNAVAILABLE' =
+        rawVerdict === 'EXACT_PRODUCT_MATCH' || rawVerdict === 'EXACT_VISUAL_ALIGNMENT'
           ? 'EXACT_PRODUCT_MATCH'
           : rawVerdict === 'VISUAL_SIMILARITY_ONLY'
           ? 'VISUAL_SIMILARITY_ONLY'
@@ -917,33 +988,125 @@ export class InvestigationOrchestrator {
           ? 'POSSIBLE_VARIANT_MATCH'
           : rawVerdict === 'VISUAL_DISPARITY' || rawVerdict === 'CRITICAL_VISUAL_DISPARITY'
           ? 'VISUAL_DISPARITY'
-          : rawVerdict === 'REFERENCE_UNAVAILABLE'
-          ? 'REFERENCE_UNAVAILABLE'
-          : 'UNVERIFIED';
+          : 'REFERENCE_UNAVAILABLE';
+
+      const identityVerificationStatus =
+        neuralVisionResult?.visual_alignment?.identity_verification_status ||
+        (normalizedVerdict === 'EXACT_PRODUCT_MATCH'
+          ? 'VERIFIED_EXACT_MATCH'
+          : normalizedVerdict === 'POSSIBLE_VARIANT_MATCH'
+          ? 'POSSIBLE_VARIANT'
+          : normalizedVerdict === 'VISUAL_SIMILARITY_ONLY'
+          ? 'UNVERIFIED_VISUAL_SIMILARITY_ONLY'
+          : normalizedVerdict === 'VISUAL_DISPARITY'
+          ? 'IDENTITY_MISMATCH'
+          : 'REFERENCE_UNAVAILABLE');
+
+      const isVerifiedIdentityMatch =
+        !neuralVisionResult?.fallback_applied &&
+        (normalizedVerdict === 'EXACT_PRODUCT_MATCH' || normalizedVerdict === 'POSSIBLE_VARIANT_MATCH');
+
+      // Canonical TrustSphere taxonomy: classify from product identity first, normalize any raw reference label.
+      const refCanonicalCategory = bestRef?.category ? classifyCanonicalCategory(undefined, bestRef.category).category : null;
+      const detectedCategory =
+        classified.category !== 'General Merchandise'
+          ? classified.category
+          : (refCanonicalCategory && refCanonicalCategory !== 'General Merchandise'
+              ? refCanonicalCategory
+              : zs.detected_category || classified.category);
+      const categoryConf = typeof zs.category_confidence === 'number' && zs.category_confidence > 0 ? zs.category_confidence : (neuralVisionResult?.confidence || classified.confidence);
+
+      // Bug A Fix: Nearest-neighbor reference brand (e.g. "Guava") MUST NEVER become predicted_brand
+      // unless CLIP independently verified EXACT_PRODUCT_MATCH or POSSIBLE_VARIANT_MATCH.
+      const predictedBrand = isVerifiedIdentityMatch && bestRef?.brand && bestRef.brand !== 'Generic' && bestRef.brand !== 'UNVERIFIED'
+        ? bestRef.brand
+        : (zs.predicted_brand || null);
+      const predictedModel = isVerifiedIdentityMatch && bestRef?.title ? bestRef.title : null;
+      const matchedReferenceBrand = bestRef?.brand && bestRef.brand !== 'Generic' && bestRef.brand !== 'UNVERIFIED' ? bestRef.brand : null;
+      const matchedReferenceModel = bestRef?.title || null;
+      const brandConf = isVerifiedIdentityMatch
+        ? (typeof zs.brand_confidence === 'number' && zs.brand_confidence > 0 ? zs.brand_confidence : (neuralVisionResult?.confidence || 0.88))
+        : null;
+
+      const listingImgUrl = extractedData.main_image_url || (input.image_base64 ? `data:image/jpeg;base64,${input.image_base64.slice(0, 100)}...` : null);
+
+      // Look up authentic manufacturer catalog specification across supported brands
+      const catalogSpec = authenticReferenceCatalog.findReferenceSpec(brand, category, title, listingImgUrl);
+      const variantCheck = authenticReferenceCatalog.detectVariantMismatch(
+        title,
+        brand,
+        category,
+        detectedCategory,
+        predictedBrand
+      );
+      const dHash = authenticReferenceCatalog.computePerceptualHash(imageBase64ToInspect!);
+
+      let visualComparison: any = undefined;
+
+      if (bestRef && simScore !== null && simPct !== null && normalizedVerdict !== 'REFERENCE_UNAVAILABLE') {
+        // Bug B Fix: Never substitute source_authority ("OFFICIAL_CATALOG_ASSET") for an image URL.
+        const refAsset = resolveVerifiedReferenceImageUrl(bestRef);
+        const refIdentity = `${bestRef.brand} — ${bestRef.title} (SKU: ${bestRef.sku})`;
+        const refSource = bestRef.source_name || 'Authentic Manufacturer Reference Catalog';
 
         visualComparison = {
           listing_image_url: listingImgUrl,
-          reference_image_url: bestRef.source_authority || 'OFFICIAL_CATALOG_ASSET',
+          reference_image_url: refAsset.url,
+          reference_image_available: refAsset.available,
+          reference_source: refSource,
+          reference_source_url: bestRef.source_url || null,
+          reference_authority: bestRef.source_authority || 'OFFICIAL_MANUFACTURER_ASSET',
+          reference_image_hash: bestRef.image_sha256 || null,
+          reference_product_identity: refIdentity,
+          matched_reference_brand: matchedReferenceBrand,
+          matched_reference_model: matchedReferenceModel,
+          predicted_brand: predictedBrand,
+          predicted_model: predictedModel,
+          predicted_category: detectedCategory,
+          identity_verification_status: identityVerificationStatus,
           visual_similarity_score: simPct,
-          visual_match_verdict: verdict,
+          visual_match_verdict: normalizedVerdict,
           logo_alignment_pct: simPct >= 88 ? 98 : simPct >= 70 ? 76 : 55,
           material_finish_pct: simPct >= 88 ? 96 : simPct >= 70 ? 74 : 52,
           packaging_conformity_pct: 90,
           concordance_notes: [
-            `CLIP ViT-B/32 ONNX INT8 cosine similarity: ${simScore.toFixed(4)} (${simPct}% concordance) against ${bestRef.brand} SKU ${bestRef.sku}.`,
-            `Visual alignment verdict: ${rawVerdict}. Heuristic decision confidence: ${Math.round((neuralVisionResult?.confidence ?? 0.88) * 100)}%.`,
-            `Reference authority: ${bestRef.source_authority}. Reference Image SHA-256: ${bestRef.image_sha256}.`,
-            'Counterfeit probability: UNASSESSED (Zero-penalty invariant: visual disparity indicates appearance divergence or catalog absence, not confirmed counterfeit).'
+            normalizedVerdict === 'EXACT_PRODUCT_MATCH'
+              ? `CLIP ViT-B/32 ONNX INT8 cosine similarity: ${simScore.toFixed(4)} (${simPct}% concordance) matching ${bestRef.brand} SKU ${bestRef.sku}.`
+              : `CLIP ViT-B/32 ONNX INT8 nearest catalog neighbor is ${bestRef.brand} — ${bestRef.title} (SKU ${bestRef.sku}) at ${simScore.toFixed(4)} (${simPct}% visual similarity).`,
+            normalizedVerdict === 'VISUAL_SIMILARITY_ONLY'
+              ? `Identity Verification: UNVERIFIED_VISUAL_SIMILARITY_ONLY — high visual similarity to another catalog item does NOT verify listed brand (${brand || 'Unknown'}).`
+              : `Visual alignment verdict: ${normalizedVerdict} (${identityVerificationStatus}). Heuristic decision confidence: ${Math.round((neuralVisionResult?.confidence ?? 0.88) * 100)}%.`,
+            `Reference authority: ${bestRef.source_authority}. Reference Image SHA-256: ${bestRef.image_sha256}.${refAsset.available ? '' : ' Verified reference image asset currently unavailable.'}`,
+            'Counterfeit probability: UNASSESSED (Zero-penalty invariant: visual similarity or catalog absence never implies counterfeit status).'
           ],
           catalog_spec_id: bestRef.sku,
           perceptual_hash_dhash: dHash,
         };
-      } else if (catalogSpec && listingImgUrl && catalogSpec.reference_image_url !== listingImgUrl) {
+      } else if (
+        catalogSpec &&
+        listingImgUrl &&
+        catalogSpec.reference_image_url &&
+        /^https?:\/\//i.test(catalogSpec.reference_image_url) &&
+        catalogSpec.reference_image_url !== listingImgUrl &&
+        normalizedVerdict !== 'REFERENCE_UNAVAILABLE'
+      ) {
         visualComparison = {
           listing_image_url: listingImgUrl,
           reference_image_url: catalogSpec.reference_image_url,
+          reference_image_available: true,
+          reference_source: 'Static Manufacturer Reference Catalog',
+          reference_source_url: catalogSpec.reference_image_url,
+          reference_authority: 'VERIFIED_STATIC_CATALOG_ASSET',
+          reference_image_hash: null,
+          reference_product_identity: `${brand} (${catalogSpec.catalog_spec_id})`,
+          matched_reference_brand: brand || null,
+          matched_reference_model: catalogSpec.catalog_spec_id,
+          predicted_brand: predictedBrand,
+          predicted_model: predictedModel,
+          predicted_category: detectedCategory,
+          identity_verification_status: variantCheck.is_mismatch_detected ? 'POSSIBLE_VARIANT' : 'VERIFIED_EXACT_MATCH',
           visual_similarity_score: variantCheck.is_mismatch_detected ? Math.min(65.0, catalogSpec.visual_similarity_score - 30) : catalogSpec.visual_similarity_score,
-          visual_match_verdict: variantCheck.is_mismatch_detected ? (variantCheck.mismatch_severity === 'HIGH' ? 'ANOMALOUS_DISCORDANCE' : 'POSSIBLE_VARIANT_DISCREPANCY') : catalogSpec.visual_match_verdict,
+          visual_match_verdict: variantCheck.is_mismatch_detected ? (variantCheck.mismatch_severity === 'HIGH' ? 'VISUAL_DISPARITY' : 'POSSIBLE_VARIANT_MATCH') : catalogSpec.visual_match_verdict,
           logo_alignment_pct: variantCheck.is_mismatch_detected ? 60 : catalogSpec.logo_alignment_pct,
           material_finish_pct: variantCheck.is_mismatch_detected ? 58 : catalogSpec.material_finish_pct,
           packaging_conformity_pct: catalogSpec.packaging_conformity_pct,
@@ -973,9 +1136,14 @@ export class InvestigationOrchestrator {
           status: 'COMPLETED',
           predicted_category: detectedCategory,
           category_confidence: Math.round(categoryConf * 100) / 100,
-          predicted_brand: detectedBrand,
-          brand_confidence: Math.round(brandConf * 100) / 100,
-          title_consistency_match: zs.title_image_consistent ?? true,
+          predicted_brand: predictedBrand,
+          predicted_model: predictedModel,
+          brand_confidence: brandConf !== null ? Math.round(brandConf * 100) / 100 : null,
+          matched_reference_brand: matchedReferenceBrand,
+          matched_reference_model: matchedReferenceModel,
+          visual_similarity_score: simPct,
+          identity_verification_status: identityVerificationStatus,
+          title_consistency_match: isVerifiedIdentityMatch ? (zs.title_image_consistent ?? true) : (variantCheck.is_mismatch_detected ? false : null),
         },
         neural_vision_provenance: neuralVisionResult ? {
           model_type: neuralVisionResult.model_type,
@@ -1032,7 +1200,7 @@ export class InvestigationOrchestrator {
     const nlpReport = reviewNlpEngine.analyzeReviews(eligibleReviewItems, {
       claimedStarRating: reviewRetrieval.claimed_star_rating,
       ratingsCount: reviewRetrieval.published_ratings_count,
-      publishedReviewCount: reviewRetrieval.published_ratings_count,
+      publishedReviewCount: reviewRetrieval.published_written_reviews_count ?? reviewRetrieval.published_ratings_count,
       retrievedReviewCount: reviewRetrieval.reviews_retrieved,
       category,
       productTitle: title,
@@ -1130,6 +1298,9 @@ export class InvestigationOrchestrator {
       description: g.description || '',
     }));
 
+    const uniqueValidated = Math.min(reviewRetrieval.reviews_retrieved, reviewRetrieval.reviews_eligible);
+    const analyzedCount = hasReviews ? Math.min(uniqueValidated, nlpReport.reviews_analyzed_count) : 0;
+
     const reviewSection: ProductIntelligenceReport['section_5_review_intelligence'] = {
       overall_sentiment_score: hasReviews ? nlpReport.overall_sentiment_score : null,
       satisfaction_index: hasReviews ? nlpReport.satisfaction_index : null,
@@ -1152,10 +1323,14 @@ export class InvestigationOrchestrator {
       negative_themes: hasReviews ? nlpReport.negative_themes : [],
       complaints: hasReviews ? nlpReport.complaints : [],
       published_review_count: reviewRetrieval.published_ratings_count,
+      published_ratings_count: reviewRetrieval.published_ratings_count,
+      published_written_reviews_count: reviewRetrieval.published_written_reviews_count,
+      claimed_star_rating: reviewRetrieval.claimed_star_rating,
       retrieved_review_count: reviewRetrieval.reviews_retrieved,
       reviews_retrieved: reviewRetrieval.reviews_retrieved,
-      reviews_analyzed_count: hasReviews ? nlpReport.reviews_analyzed_count : 0,
-      unique_reviews_count: hasReviews ? nlpReport.unique_reviews_count : 0,
+      reviews_analyzed_count: analyzedCount,
+      unique_reviews_count: hasReviews ? uniqueValidated : 0,
+      unique_validated_reviews: uniqueValidated,
       sample_size_warning: hasReviews ? nlpReport.sample_size_warning : null,
       reviews_discovered: reviewRetrieval.reviews_discovered,
       reviews_validated: reviewRetrieval.reviews_validated,
@@ -1164,18 +1339,34 @@ export class InvestigationOrchestrator {
       duplicate_reviews_count: reviewRetrieval.duplicate_reviews_count,
       lifecycle_status: reviewRetrieval.status,
       retrieval_provenance: reviewRetrieval.retrieval_provenance,
+      analysis_method: nlpReport.analysis_method || 'DETERMINISTIC_LEXICON_ABSA_V2_1',
+      neural_model_status: nlpReport.neural_model_status,
+      limitations: nlpReport.limitations,
+      duplicate_review_indicators: nlpReport.duplicate_review_indicators,
+      suspicious_patterns: nlpReport.suspicious_patterns,
       sentiment_distribution: nlpReport.sentiment_distribution,
       sample_reviews: hasReviews
-        ? eligibleReviewItems.slice(0, 8).map((r: any) => {
+        ? [...eligibleReviewItems]
+            .sort((a: any, b: any) => {
+              const aManual = a?.source_type === 'MANUAL_USER_IMPORT' || a?.retrieval_method === 'MANUAL_IMPORT' ? 1 : 0;
+              const bManual = b?.source_type === 'MANUAL_USER_IMPORT' || b?.retrieval_method === 'MANUAL_IMPORT' ? 1 : 0;
+              return bManual - aManual;
+            })
+            .slice(0, 8)
+            .map((r: any) => {
             const text = typeof r === 'string' ? r : r.review_text || '';
-            const sent = reviewNlpEngine.analyzeSentenceSentiment(text);
+            const titleText = typeof r === 'object' && r.review_title ? `${r.review_title}. ${text}` : text;
+            const sent = reviewNlpEngine.analyzeSentenceSentiment(titleText);
             const label = sent.score >= 0.15 ? 'POSITIVE' : (sent.score <= -0.15 ? 'CONCERN' : 'NEUTRAL');
             const equivRating = Math.max(1, Math.min(5, Math.round(((sent.score + 1.0) / 2.0) * 4.0 + 1.0)));
             return {
+              review_title: typeof r === 'object' ? r.review_title : undefined,
               review_text: text,
               rating: typeof r === 'object' && typeof r.rating === 'number' ? r.rating : equivRating,
               reviewer_name: r.reviewer_name || 'Verified Buyer',
               date: r.date,
+              verified_purchase: typeof r === 'object' ? r.verified_purchase : undefined,
+              variant_label: typeof r === 'object' ? r.variant_label : undefined,
               sentiment: label,
             };
           })
@@ -1183,7 +1374,7 @@ export class InvestigationOrchestrator {
       provenance_status: nlpReport.provenance_status,
       is_production_eligible: nlpReport.is_production_eligible,
       provenance_note: reviewRetrieval.provenance_note || nlpReport.provenance_note,
-      status: (hasReviews && (nlpReport.reviews_analyzed_count > 0 || eligibleReviewItems.length > 0))
+      status: (hasReviews && (analyzedCount > 0 || eligibleReviewItems.length > 0))
         ? 'EVALUATED'
         : (nlpReport.status === 'TEST_DATA_EXCLUDED'
         ? 'TEST_DATA_EXCLUDED'
@@ -1346,6 +1537,8 @@ export class InvestigationOrchestrator {
         reference_market_price: (extractedData as any).reference_market_price || null,
         price_evidence: (extractedData as any).price_evidence || [],
         primary_image_url: extractedData.main_image_url || null,
+        canonical_url: extractedData.canonical_url,
+        slug_identity_conflict: extractedData.slug_identity_conflict,
         specifications: extractedData.specs || {},
         retrieval_timestamp: nowIso,
         provenance: extractedData.extraction_provenance,

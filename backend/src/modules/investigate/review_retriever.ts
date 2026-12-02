@@ -19,6 +19,7 @@ export interface ReviewRetrievalResult {
   reviews_retrieved: number;
   reviews_validated: number;
   reviews_eligible: number;
+  unique_reviews_count: number;
   reviews_quarantined: number;
   duplicate_reviews_count: number;
   reviews_analyzed: number;
@@ -27,17 +28,18 @@ export interface ReviewRetrievalResult {
   quarantined_review_items: ReviewItem[];
   provenance_note: string;
   published_ratings_count: number | null;
+  published_written_reviews_count: number | null;
   claimed_star_rating: number | null;
 }
 
 export class ReviewRetrieverService {
   /**
-   * Computes a SHA-256 fingerprint from cleaned review text for deterministic deduplication.
+   * Computes a SHA-256 fingerprint from normalized review text (preserving Unicode scripts such as Hindi/Devanagari).
    */
   public computeReviewHash(text: string): string {
     const normalized = (text || '')
       .toLowerCase()
-      .replace(/[^a-z0-9]/g, '');
+      .replace(/[^\p{L}\p{M}\p{N}]/gu, '');
     return crypto.createHash('sha256').update(normalized).digest('hex').slice(0, 16);
   }
 
@@ -71,35 +73,41 @@ export class ReviewRetrieverService {
     } = params;
 
     const rawCandidateReviews: ReviewItem[] = [];
+    const liveExtractedHashes = new Set<string>();
     let discoveredCount = 0;
     let retrievalProvenance = 'NO_REVIEWS_AVAILABLE';
 
-    // 1. Check direct reviews extracted from live page JSON-LD / HTML state / DOM
+    // 1. Check direct reviews extracted from live page JSON-LD / HTML state / DOM / public marketplace API
     if (extractedData?.reviews && Array.isArray(extractedData.reviews) && extractedData.reviews.length > 0) {
       for (const r of extractedData.reviews) {
         const text = r.review_text || (r as any).text;
         if (typeof text === 'string' && text.trim().length > 0) {
+          const cleanText = text.trim();
+          liveExtractedHashes.add(this.computeReviewHash(cleanText));
           rawCandidateReviews.push({
-            review_text: text.trim(),
+            review_text: cleanText,
             review_title: r.review_title || (r as any).title || undefined,
             rating: typeof r.rating === 'number' ? r.rating : undefined,
             reviewer_name: r.reviewer_name || (r as any).author,
             date: r.date,
-            verified_purchase: r.verified_purchase ?? true,
+            verified_purchase: r.verified_purchase ?? false,
             source_type: 'LIVE_SCRAPED',
             source_marketplace: r.source_marketplace || marketplace,
             source_url: r.source_url || url,
-            product_model: skuOrModel || undefined,
+            product_model: (r as any).product_model || skuOrModel || undefined,
+            variant_id: (r as any).variant_id,
+            variant_label: (r as any).variant_label,
             retrieval_method: (r as any).source === 'browser_extension' ? 'DOM_CLIENT_EXTRACTION' : 'AUTOMATED_SCRAPE',
             retrieval_timestamp: new Date().toISOString(),
             validation_status: 'UNVERIFIED',
-          });
+          } as ReviewItem);
         }
       }
       if (rawCandidateReviews.length > 0) {
-        retrievalProvenance = (extractedData as any).extraction_provenance === 'LIVE_STRUCTURED_PAGE'
-          ? 'LIVE_PAGE_STRUCTURED_DATA'
-          : 'VERIFIED_MARKETPLACE_DOM';
+        retrievalProvenance = extractedData.review_retrieval_provenance ||
+          ((extractedData as any).extraction_provenance === 'LIVE_STRUCTURED_PAGE'
+            ? 'LIVE_PAGE_STRUCTURED_DATA'
+            : 'VERIFIED_MARKETPLACE_DOM');
       }
     }
 
@@ -124,15 +132,22 @@ export class ReviewRetrieverService {
         } else if (typeof item === 'object' && item !== null) {
           const text = item.review_text || item.text;
           if (typeof text === 'string' && text.trim().length > 0) {
+            const cleanText = text.trim();
             const isBrowserExt = item.source === 'browser_extension' || item.retrieval_method === 'DOM_CLIENT_EXTRACTION';
+            const resolvedSourceType: ReviewSourceType = isBrowserExt ? 'LIVE_SCRAPED' : (item.source_type || 'MANUAL_USER_IMPORT');
+            // Avoid double-counting identical LIVE_SCRAPED reviews already fetched by urlRetrieverService
+            // during the same pipeline run (e.g., workspace forwarding Auto-Fill preview reviews).
+            if (resolvedSourceType === 'LIVE_SCRAPED' && !isBrowserExt && liveExtractedHashes.has(this.computeReviewHash(cleanText))) {
+              continue;
+            }
             rawCandidateReviews.push({
-              review_text: text.trim(),
+              review_text: cleanText,
               review_title: item.review_title || item.title || undefined,
               rating: typeof item.rating === 'number' ? item.rating : undefined,
               reviewer_name: item.reviewer_name || item.author,
               date: item.date,
               verified_purchase: item.verified_purchase ?? true,
-              source_type: isBrowserExt ? 'LIVE_SCRAPED' : (item.source_type || 'MANUAL_USER_IMPORT'),
+              source_type: resolvedSourceType,
               source_marketplace: item.source_marketplace || marketplace,
               source_url: item.source_url || url,
               product_model: item.product_model || skuOrModel || undefined,
@@ -155,14 +170,17 @@ export class ReviewRetrieverService {
     // If live scraping or user input yielded 0 reviews, honestly maintain 0 reviews.
 
     const effectiveRatingsCount = ratingsCount || extractedData?.ratings_count || null;
+    const effectiveWrittenCount = extractedData?.written_reviews_count ?? null;
     const effectiveStarRating = claimedStarRating || extractedData?.claimed_star_rating || null;
-    discoveredCount = rawCandidateReviews.length > 0
-      ? rawCandidateReviews.length
-      : (effectiveRatingsCount || 0);
+    discoveredCount = Math.max(
+      rawCandidateReviews.length,
+      extractedData?.reviews_discovered_count || 0
+    );
 
     // If zero reviews were discovered or retrieved
     if (rawCandidateReviews.length === 0) {
       const isBlocked = extractedData?.price_verification_status === 'BLOCKED' ||
+        extractedData?.review_retrieval_status === 'BLOCKED' ||
         (extractedData as any)?.price_diagnostics?.status === 'BLOCKED';
 
       const status: ReviewLifecycleStatus = isBlocked
@@ -170,10 +188,10 @@ export class ReviewRetrieverService {
         : (effectiveRatingsCount && effectiveRatingsCount > 0 ? 'PARTIAL' : 'NO_REVIEWS_FOUND');
 
       const provenanceNote = isBlocked
-        ? 'Direct customer review access was blocked by marketplace access restrictions (anti-bot gate). Text reviews unavailable.'
-        : effectiveRatingsCount
-        ? `Listing displays ★ ${effectiveStarRating ? effectiveStarRating.toFixed(1) : 'Rating'} / 5.0 across ${effectiveRatingsCount.toLocaleString()} customer ratings, but detailed review comments were not provided on this product page.`
-        : 'No customer reviews or star ratings were provided or discoverable on this product listing.';
+        ? (extractedData?.review_retrieval_note || 'Direct customer review access was blocked by marketplace access restrictions (anti-bot gate). Text reviews unavailable.')
+        : (extractedData?.review_retrieval_note || (effectiveRatingsCount
+          ? `Listing displays ★ ${effectiveStarRating ? effectiveStarRating.toFixed(1) : 'Rating'} / 5.0 across ${effectiveRatingsCount.toLocaleString()} customer ratings, but written review comments were not available in public server HTML.`
+          : 'No customer reviews or star ratings were provided or discoverable on this product listing.'));
 
       return {
         status,
@@ -181,14 +199,16 @@ export class ReviewRetrieverService {
         reviews_retrieved: 0,
         reviews_validated: 0,
         reviews_eligible: 0,
+        unique_reviews_count: 0,
         reviews_quarantined: 0,
         duplicate_reviews_count: 0,
         reviews_analyzed: 0,
-        retrieval_provenance: retrievalProvenance,
+        retrieval_provenance: extractedData?.review_retrieval_provenance || retrievalProvenance,
         eligible_review_items: [],
         quarantined_review_items: [],
         provenance_note: provenanceNote,
         published_ratings_count: effectiveRatingsCount,
+        published_written_reviews_count: effectiveWrittenCount,
         claimed_star_rating: effectiveStarRating,
       };
     }
@@ -269,6 +289,7 @@ export class ReviewRetrieverService {
       reviews_retrieved: rawCandidateReviews.length,
       reviews_validated: eligibleReviews.length + quarantinedReviews.length,
       reviews_eligible: eligibleReviews.length,
+      unique_reviews_count: eligibleReviews.length,
       reviews_quarantined: quarantinedReviews.length,
       duplicate_reviews_count: duplicateCount,
       reviews_analyzed: eligibleReviews.length,
@@ -277,6 +298,7 @@ export class ReviewRetrieverService {
       quarantined_review_items: quarantinedReviews,
       provenance_note: provenanceNote,
       published_ratings_count: effectiveRatingsCount,
+      published_written_reviews_count: effectiveWrittenCount,
       claimed_star_rating: effectiveStarRating,
     };
   }

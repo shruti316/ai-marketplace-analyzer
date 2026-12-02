@@ -152,6 +152,42 @@ export function errorHandler(
     return;
   }
 
+  // 4b. Database Connectivity / Availability Failures (never expose host/port to clients)
+  const DB_UNAVAILABLE_CODES = new Set([
+    'ECONNREFUSED',
+    'ETIMEDOUT',
+    'ECONNRESET',
+    'ENOTFOUND',
+    'PROTOCOL_CONNECTION_LOST',
+    'ER_ACCESS_DENIED_ERROR'
+  ]);
+  const extractErrorCode = (value: unknown): string | undefined => {
+    if (!value || typeof value !== 'object') return undefined;
+    const direct = (value as { code?: unknown }).code;
+    if (typeof direct === 'string' && direct.length > 0) return direct;
+    const nested = (value as { errors?: unknown }).errors;
+    if (Array.isArray(nested)) {
+      for (const item of nested) {
+        const innerCode = extractErrorCode(item);
+        if (innerCode) return innerCode;
+      }
+    }
+    return undefined;
+  };
+  const upstreamCode = extractErrorCode(err);
+  if (upstreamCode && DB_UNAVAILABLE_CODES.has(upstreamCode)) {
+    if (envMode !== 'test') {
+      console.error('[DATABASE UNAVAILABLE]', upstreamCode, err instanceof Error ? err.message : err);
+    }
+    res.status(503).json({
+      status: 'error',
+      code: 'DATABASE_UNAVAILABLE',
+      message: 'Database service is currently unavailable. Please try again shortly.',
+      timestamp
+    });
+    return;
+  }
+
   // 5. Unhandled / Unexpected Errors
   const genericError = err instanceof Error ? err : new Error(String(err));
 

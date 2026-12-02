@@ -954,6 +954,8 @@ export class IngestService {
         negative_themes: nlpFindings.aspects.flatMap((a: any) => a.top_complaints || []).slice(0, 4),
         complaints: nlpFindings.aspects.flatMap((a: any) => a.top_complaints || []).slice(0, 4),
         published_review_count: reviewRetrieval.published_ratings_count,
+        published_ratings_count: reviewRetrieval.published_ratings_count,
+        published_written_reviews_count: reviewRetrieval.published_written_reviews_count,
         retrieved_review_count: reviewRetrieval.reviews_retrieved,
         reviews_retrieved: reviewRetrieval.reviews_retrieved,
         reviews_discovered: reviewRetrieval.reviews_discovered,
@@ -963,6 +965,8 @@ export class IngestService {
         duplicate_reviews_count: reviewRetrieval.duplicate_reviews_count,
         reviews_analyzed_count: reviewRetrieval.reviews_analyzed,
         unique_reviews_count: reviewRetrieval.reviews_eligible,
+        unique_validated_reviews: reviewRetrieval.reviews_eligible,
+        analysis_method: 'DETERMINISTIC_LEXICON_ABSA_V2_1',
         sample_size_warning: nlpFindings.low_sample_warning ? 'Sample size is limited (< 5 reviews). Findings are preliminary.' : null,
         sample_reviews: nlpFindings.sample_quotes.map((q) => ({
           rating: q.rating,

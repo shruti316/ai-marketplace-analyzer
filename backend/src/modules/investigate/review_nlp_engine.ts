@@ -117,6 +117,14 @@ export interface ReviewNlpReport {
   complaints: string[];
   confidence_score: number; // 0 to 1.0
   limitations: string[];
+  analysis_method?: string;
+  neural_model_status?: {
+    model: string;
+    weights_present: boolean;
+    supervised_heads_trained: boolean;
+    active_in_production: boolean;
+    note: string;
+  };
 }
 
 // ============================================================================
@@ -643,6 +651,16 @@ export function getAspectsForCategory(
         aliases: ['seller_experience'],
         keywords: ['genuine', 'original', 'authentic', 'fake', 'duplicate', 'first copy', 'copy', 'real', 'asli', 'nakli', 'brand box', 'red tape', 'original red tape', 'box'],
       },
+      packaging_delivery: {
+        label: 'Delivery & Packaging',
+        aliases: ['delivery'],
+        keywords: ['delivery', 'delivered', 'packaging', 'package', 'box', 'parcel', 'arrived', 'shipping', 'late', 'delayed', 'fast delivery', 'on time', 'damaged box', 'torn box', 'डिलीवरी', 'पैकेजिंग'],
+      },
+      customer_service: {
+        label: 'Customer Service & Returns',
+        aliases: ['support', 'refund'],
+        keywords: ['service', 'support', 'customer care', 'return', 'returned', 'refund', 'exchange', 'replaced', 'replacement', 'policy', 'staff', 'store', 'warranty', 'size exchange', 'ग्राहक सेवा', 'रिफंड'],
+      },
     };
   }
 
@@ -706,25 +724,54 @@ export function isAspectRelevantForCategory(aspectKey: string, category?: string
 }
 
 const NEGATION_WORDS = new Set(['not', "didn't", "don't", 'no', 'never', 'hardly', 'barely', 'scarcely', 'without', 'neither', 'nor', 'nhi', 'nahi', 'mat', 'नहीं', 'न', 'मत', 'बिना']);
+const POST_NEGATION_WORDS = new Set(['nhi', 'nahi', 'mat', 'नहीं', 'न', 'मत']);
 const INTENSIFIER_WORDS = new Set(['very', 'extremely', 'really', 'super', 'bilkul', 'bohot', 'bahut', 'ekdum', 'so', 'too', 'बहुत', 'बिल्कुल', 'एकदम', 'काफी']);
 const DIMINISHER_WORDS = new Set(['thoda', 'thodi', 'thoda sa', 'slightly', 'minor', 'little', 'somewhat', 'chhota mota', 'chota mota', 'chhota', 'chota', 'थोड़ा', 'हल्का', 'छोटा मोटा']);
 
 export class ReviewNlpEngine {
   /**
-   * Evaluates text sentiment using lexicon + Hinglish + scope-based negation and intensifiers.
+   * Evaluates text sentiment sentence-by-sentence so negation/intensifier windows never cross sentence boundaries.
    */
   public analyzeSentenceSentiment(text: string): { score: number; tokens: string[] } {
     if (!text || !text.trim()) return { score: 0, tokens: [] };
 
-    // Support Devanagari full stop (।) and standard punctuation
-    const lower = text.toLowerCase().replace(/[,.?!;:()\[\]"'|।]/g, ' ');
+    const sentences = text
+      .split(/[.!?|।\n]+/)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    if (sentences.length <= 1) {
+      return this.scoreSingleClause(sentences[0] || text);
+    }
+
+    const allTokens: string[] = [];
+    let totalScore = 0;
+    let totalWeight = 0;
+    for (const sentence of sentences) {
+      const res = this.scoreSingleClause(sentence);
+      allTokens.push(...res.tokens);
+      if (res.matchCount > 0 || res.score !== 0) {
+        totalScore += res.score;
+        totalWeight += 1;
+      }
+    }
+
+    if (totalWeight === 0) {
+      return { score: 0, tokens: allTokens };
+    }
+    const avg = Math.max(-1.0, Math.min(1.0, totalScore / totalWeight));
+    return { score: Math.round(avg * 100) / 100, tokens: allTokens };
+  }
+
+  private scoreSingleClause(text: string): { score: number; tokens: string[]; matchCount: number } {
+    const lower = text.toLowerCase().replace(/[,;:()\[\]"']/g, ' ');
     const rawTokens = lower.split(/\s+/).filter(Boolean);
 
     // Balanced neutral idioms
     if (lower.match(/\b(neither (?:too )?(?:good|great) nor (?:too )?(?:bad|poor)|theek thaak|theek-thaak|ठीक ठाक|ठीक-ठाक|काम चल जाता|काम चलाऊ|कामचलाऊ|average experience|average product|nothing special|okayish|plain|na bahut accha na|na bahut accha|ना बहुत अच्छा ना बहुत खराब|औसत दर्जे|औसत काम)\b/i)) {
       // If no strong catastrophic terms (fake, broken, nakli, toot gaya), score as balanced neutral
-      if (!lower.match(/\b(fake|nakli|broken|scam|fraud|dhokha|chori|toot|worst|ghatiya|barbad|बर्बाद|नकली|धोखा|धोखाधड़ी)\b/)) {
-        return { score: 0.05, tokens: rawTokens };
+      if (!/(?:fake|nakli|broken|scam|fraud|dhokha|chori|toot|worst|ghatiya|barbad|बर्बाद|नकली|धोखा|धोखाधड़ी)/iu.test(lower)) {
+        return { score: 0.05, tokens: rawTokens, matchCount: 1 };
       }
     }
 
@@ -788,12 +835,12 @@ export class ReviewNlpEngine {
       }
 
       if (val !== 0) {
-        // Post-negation lookahead for Hindi & Hinglish syntax (e.g. "paisa vasool nahi", "fitting sahi nahi", "accha nahi hai")
+        // Post-negation lookahead strictly for Hindi & Hinglish verb-final syntax (e.g. "paisa vasool nahi", "fitting sahi nahi", "accha nahi hai")
         const nextIdx1 = i + consumed;
         const nextIdx2 = i + consumed + 1;
         const nextTok1 = nextIdx1 < rawTokens.length ? rawTokens[nextIdx1] : '';
         const nextTok2 = nextIdx2 < rawTokens.length ? rawTokens[nextIdx2] : '';
-        const isPostNegated = NEGATION_WORDS.has(nextTok1) || NEGATION_WORDS.has(nextTok2);
+        const isPostNegated = POST_NEGATION_WORDS.has(nextTok1) || POST_NEGATION_WORDS.has(nextTok2);
 
         if (isPostNegated && !(isNegated && negationWindow > 0)) {
           if (val > 0) {
@@ -801,8 +848,8 @@ export class ReviewNlpEngine {
           } else {
             val = Math.abs(val) * 0.5; // Litotes
           }
-          if (NEGATION_WORDS.has(nextTok1)) consumedNegations.add(nextIdx1);
-          if (NEGATION_WORDS.has(nextTok2)) consumedNegations.add(nextIdx2);
+          if (POST_NEGATION_WORDS.has(nextTok1)) consumedNegations.add(nextIdx1);
+          if (POST_NEGATION_WORDS.has(nextTok2)) consumedNegations.add(nextIdx2);
         }
 
         if (isIntensified && intensifierWindow > 0) {
@@ -843,7 +890,7 @@ export class ReviewNlpEngine {
     }
 
     const normalizedScore = matchCount > 0 ? Math.max(-1.0, Math.min(1.0, score / Math.max(1, Math.sqrt(matchCount)))) : 0;
-    return { score: Math.round(normalizedScore * 100) / 100, tokens: rawTokens };
+    return { score: Math.round(normalizedScore * 100) / 100, tokens: rawTokens, matchCount };
   }
 
   /**
@@ -941,6 +988,14 @@ export class ReviewNlpEngine {
         complaints: [],
         confidence_score: 0.50,
         limitations: ['No customer reviews provided on this listing. Review sentiment is unverified (not penalized).'],
+        analysis_method: 'UNASSESSED_NO_REVIEWS',
+        neural_model_status: {
+          model: 'TRANSFORMER_MURIL_INT8',
+          weights_present: true,
+          supervised_heads_trained: false,
+          active_in_production: false,
+          note: 'MuRIL ONNX classification heads are untrained (~0.25 uniform baseline). Deterministic multilingual ABSA (review_nlp_engine v2.1) runs whenever reviews are retrieved.',
+        },
       };
     }
 
@@ -1014,8 +1069,12 @@ export class ReviewNlpEngine {
     const duplicates: Set<number> = new Set();
 
     items.forEach((item, idx) => {
-      const text = item.review_text;
-      const cleanNorm = text.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
+      const rawBody = (item.review_text || '').trim();
+      const rawTitle = (item.review_title || '').trim();
+      const text = rawTitle && !rawBody.toLowerCase().startsWith(rawTitle.toLowerCase())
+        ? `${rawTitle}. ${rawBody}`
+        : rawBody;
+      const cleanNorm = text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
 
       // Check exact and near-duplicates
       for (let j = 0; j < normalizedTexts.length; j++) {
@@ -1046,8 +1105,8 @@ export class ReviewNlpEngine {
         genericCount++;
       }
 
-      // Check counterfeit / duplicate complaints
-      if (cleanNorm.match(/\b(fake|duplicate|counterfeit|first copy|nakli|dhokha|chori|farzi)\b/)) {
+      // Check counterfeit / duplicate complaints (English + Hinglish + Hindi Devanagari)
+      if (/(?:fake|duplicate|counterfeit|first copy|nakli|dhokha|chori|farzi|नकली|धोखा|फर्जी)/iu.test(cleanNorm)) {
         counterfeitComplaints++;
       }
 
@@ -1189,7 +1248,10 @@ export class ReviewNlpEngine {
         label = 'NEUTRAL';
       }
 
-      const defectRisk = aspectScore < -0.35 ? 'HIGH' : (aspectScore < 0 ? 'MODERATE' : 'LOW');
+      const isRecurringHighRisk =
+        (data.neg >= 2 && (data.neg / Math.max(1, total) >= 0.15 || (mentions >= 3 && aspectScore < -0.35))) ||
+        (total < 5 && data.neg >= 2 && aspectScore < -0.35);
+      const defectRisk = isRecurringHighRisk ? 'HIGH' : (aspectScore < 0 ? 'MODERATE' : 'LOW');
       const conf = Math.round(Math.min(0.95, 0.55 + (mentions * 0.12)) * 100) / 100;
       const primarySpan = data.complaints[0] || data.praises[0] || null;
       const allSpans = [...data.praises, ...data.complaints];
@@ -1272,7 +1334,12 @@ export class ReviewNlpEngine {
     const dissatScore = qualityTotal > 0 ? Math.round((qualityComplaints / qualityTotal) * 100) : (negPct > 35 ? negPct : 0);
     const isProductDissatisfaction = dissatScore >= 35 || satisfactionIndex < 55;
 
-    const isManipulated = duplicates.size >= 2 || (dissonantCount > 0 && total >= 3) || (genericCount / total > 0.40 && total >= 5);
+    const dupeRatio = total > 0 ? duplicates.size / total : 0;
+    const dissonantRatio = total > 0 ? dissonantCount / total : 0;
+    const isManipulated =
+      (duplicates.size >= 2 && (total < 10 || dupeRatio >= 0.15)) ||
+      (dissonantCount > 0 && total >= 3 && (total < 10 || dissonantRatio >= 0.12)) ||
+      (genericCount / total > 0.40 && total >= 5);
     const manipScore = Math.min(100, (duplicates.size * 25) + (dissonantCount * 30) + (genericCount > 2 ? 20 : 0));
 
     const isAuthenticityConcern = counterfeitComplaints > 0 || (aspectMap['authenticity']?.neg || 0) > 0;
@@ -1351,6 +1418,14 @@ export class ReviewNlpEngine {
       complaints: Array.from(new Set(complaints)),
       confidence_score: confidenceScore,
       limitations,
+      analysis_method: 'DETERMINISTIC_LEXICON_ABSA_V2_1',
+      neural_model_status: {
+        model: 'TRANSFORMER_MURIL_INT8',
+        weights_present: true,
+        supervised_heads_trained: false,
+        active_in_production: false,
+        note: 'MuRIL ONNX classification heads are untrained (~0.25 uniform baseline) and intentionally excluded from sentiment decisions; deterministic multilingual ABSA (English, Hindi, Hinglish) performed this evaluation.',
+      },
     };
   }
 }

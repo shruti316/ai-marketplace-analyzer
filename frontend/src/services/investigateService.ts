@@ -168,6 +168,8 @@ export interface ProductIntelligenceReport {
     reference_market_price?: any | null;
     price_evidence?: any[];
     primary_image_url: string | null;
+    canonical_url?: string;
+    slug_identity_conflict?: string;
     specifications: Record<string, string>;
     retrieval_timestamp: string;
     provenance: string;
@@ -220,17 +222,43 @@ export interface ProductIntelligenceReport {
     negative_themes: string[];
     complaints: string[];
     published_review_count?: number | null;
+    published_ratings_count?: number | null;
+    published_written_reviews_count?: number | null;
+    claimed_star_rating?: number | null;
     retrieved_review_count?: number;
     reviews_retrieved?: number;
     reviews_analyzed_count: number;
     unique_reviews_count?: number;
+    unique_validated_reviews?: number;
     sample_size_warning?: string | null;
     reviews_discovered?: number;
     reviews_validated?: number;
     reviews_eligible?: number;
     reviews_quarantined?: number;
+    duplicate_reviews_count?: number;
     lifecycle_status?: 'NOT_STARTED' | 'FETCHING_REVIEWS' | 'VALIDATING_REVIEWS' | 'ANALYZING' | 'COMPLETED' | 'PARTIAL' | 'NO_REVIEWS_FOUND' | 'BLOCKED' | 'QUARANTINED' | 'FAILED';
     retrieval_provenance?: string;
+    analysis_method?: string;
+    neural_model_status?: {
+      model: string;
+      weights_present: boolean;
+      supervised_heads_trained: boolean;
+      active_in_production: boolean;
+      note: string;
+    };
+    limitations?: string[];
+    duplicate_review_indicators?: {
+      duplicate_clusters_found: number;
+      duplicate_reviews_count: number;
+      is_suspicious_clustering: boolean;
+    };
+    suspicious_patterns?: {
+      rating_review_dissonance_detected: boolean;
+      dissonant_reviews_count: number;
+      generic_reviews_count: number;
+      counterfeit_complaints_count: number;
+      detailed_observations: string[];
+    };
     provenance_status?: string;
     is_production_eligible?: boolean;
     provenance_note?: string;
@@ -242,7 +270,12 @@ export interface ProductIntelligenceReport {
     };
     sample_reviews: Array<{
       rating?: number;
+      review_title?: string;
       review_text: string;
+      reviewer_name?: string;
+      date?: string;
+      verified_purchase?: boolean;
+      variant_label?: string;
       sentiment?: string;
     }>;
     status: 'EVALUATED' | 'NO_REVIEWS' | 'TEST_DATA_EXCLUDED' | 'UNVERIFIED_EXCLUDED' | 'NO_REVIEWS_FOUND' | 'BLOCKED' | 'PARTIAL';
@@ -268,10 +301,57 @@ export interface ProductIntelligenceReport {
       predicted_category: string | null;
       category_confidence: number | null;
       predicted_brand: string | null;
+      predicted_model?: string | null;
       brand_confidence: number | null;
+      matched_reference_brand?: string | null;
+      matched_reference_model?: string | null;
+      visual_similarity_score?: number | null;
+      identity_verification_status?: string;
       title_consistency_match: boolean | null;
     };
     modality_status_note: string;
+    image_comparison?: {
+      listing_image_url: string | null;
+      reference_image_url: string | null;
+      reference_image_available?: boolean;
+      reference_source?: string | null;
+      reference_source_url?: string | null;
+      reference_authority?: string | null;
+      reference_image_hash?: string | null;
+      reference_product_identity?: string | null;
+      matched_reference_brand?: string | null;
+      matched_reference_model?: string | null;
+      predicted_brand?: string | null;
+      predicted_model?: string | null;
+      predicted_category?: string | null;
+      identity_verification_status?: string;
+      visual_similarity_score: number;
+      visual_match_verdict: string;
+      logo_alignment_pct: number;
+      material_finish_pct: number;
+      packaging_conformity_pct: number;
+      concordance_notes: string[];
+      catalog_spec_id?: string;
+      perceptual_hash_dhash?: string;
+    };
+    neural_vision_provenance?: {
+      model_type: string;
+      model_version: string;
+      execution_time_ms: number;
+      inference_status: string;
+      fallback_applied: boolean;
+      fallback_reason?: string;
+      reference_sku: string | null;
+      reference_image_sha256: string | null;
+      cosine_similarity_score: number | null;
+      confidence_type?: string;
+      heuristic_decision_confidence?: number;
+      calibration_status?: string;
+      model_confidence: number;
+      counterfeit_probability: number | null;
+      evidence_provenance: string;
+      verdict?: string;
+    };
   };
   section_7_price_comparison: {
     price_corridor_analysis: {

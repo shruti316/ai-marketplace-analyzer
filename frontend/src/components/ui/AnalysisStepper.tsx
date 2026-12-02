@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   TrendingUp,
@@ -57,7 +57,7 @@ export const AnalysisStepper: React.FC<AnalysisStepperProps> = ({
 
   return (
     <div
-      className={`glow-card rounded-[24px] p-6 sm:p-7 border border-[var(--line)] shadow-[0_12px_32px_rgba(22,19,31,0.08)] bg-white space-y-6 ${className}`}
+      className={`glow-card rounded-[24px] p-6 sm:p-7 border border-[var(--line)] shadow-[0_12px_32px_rgba(57,50,45,0.08)] bg-white space-y-6 ${className}`}
       role="region"
       aria-label="Multimodal Investigation Progress"
     >
@@ -102,7 +102,7 @@ export const AnalysisStepper: React.FC<AnalysisStepperProps> = ({
       {/* Progress Bar Track */}
       <div className="w-full bg-[var(--heather)]/60 h-2 rounded-full overflow-hidden relative">
         <motion.div
-          className="bg-gradient-to-r from-[var(--accent)] via-[#8E3F7A] to-[#12A36B] h-full rounded-full"
+          className="bg-gradient-to-r from-[var(--accent)] via-[#7A5448] to-[#5B7D65] h-full rounded-full"
           initial={{ width: '12%' }}
           animate={{ width: `${progressPercent}%` }}
           transition={{ duration: 0.4, ease: 'easeOut' }}

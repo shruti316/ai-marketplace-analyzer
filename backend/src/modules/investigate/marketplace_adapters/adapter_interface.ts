@@ -105,6 +105,11 @@ export interface ExtractedProductData {
   fulfillment_type: string | null;
   claimed_star_rating?: number | null;
   ratings_count?: number | null;
+  written_reviews_count?: number | null;
+  reviews_discovered_count?: number | null;
+  review_retrieval_status?: 'RETRIEVED' | 'PARTIAL' | 'BLOCKED' | 'UNAVAILABLE';
+  review_retrieval_provenance?: string;
+  review_retrieval_note?: string;
   reviews?: Array<{
     review_text: string;
     review_title?: string;
@@ -114,7 +119,13 @@ export interface ExtractedProductData {
     verified_purchase?: boolean;
     source_marketplace?: string;
     source_url?: string;
+    product_model?: string;
+    variant_id?: string;
+    variant_label?: string;
+    retrieval_method?: string;
   }>;
+  canonical_url?: string;
+  slug_identity_conflict?: string;
   main_image_url?: string;
   gallery_images: string[];
   specs: Record<string, string>;

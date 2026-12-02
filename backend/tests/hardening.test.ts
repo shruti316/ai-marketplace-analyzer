@@ -22,6 +22,7 @@ import { trustService } from '../src/modules/trust/trust.service';
 import { getApplicationPool, closeApplicationPool } from '../src/config/database';
 import { createApp } from '../src/app';
 import { createAuthToken } from '../src/middleware/auth';
+import { errorHandler } from '../src/middleware/errorHandler';
 
 // =============================================================================
 // STEP 2C.4 HARDENING & SECURITY REGRESSION TEST SUITE
@@ -431,6 +432,50 @@ async function runTests() {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. DATABASE UNAVAILABILITY SAFE ERROR MAPPING
+  // ---------------------------------------------------------------------------
+  console.log('\n--- Test Suite 6: Database Connectivity Error Mapping ---');
+  {
+    const runMockError = (err: unknown): { statusCode: number; body: any } => {
+      let statusCode = 0;
+      let body: any = null;
+      const res = {
+        headersSent: false,
+        status(code: number) {
+          statusCode = code;
+          return this;
+        },
+        json(payload: unknown) {
+          body = payload;
+          return this;
+        }
+      } as unknown as Response;
+
+      errorHandler(err, {} as Request, res, () => {});
+      return { statusCode, body };
+    };
+
+    const directConnErr = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:3306'), {
+      code: 'ECONNREFUSED'
+    });
+    const directRes = runMockError(directConnErr);
+    assert.strictEqual(directRes.statusCode, 503);
+    assert.strictEqual(directRes.body?.code, 'DATABASE_UNAVAILABLE');
+    assert.ok(!String(directRes.body?.message).includes('127.0.0.1'));
+    assert.ok(!String(directRes.body?.message).includes('3306'));
+
+    const nestedErr = new AggregateError(
+      [Object.assign(new Error('connect ECONNREFUSED ::1:3306'), { code: 'ECONNREFUSED' })],
+      'All connections failed'
+    );
+    const nestedRes = runMockError(nestedErr);
+    assert.strictEqual(nestedRes.statusCode, 503);
+    assert.strictEqual(nestedRes.body?.code, 'DATABASE_UNAVAILABLE');
+
+    console.log('PASS: Direct and AggregateError DB failures return 503 DATABASE_UNAVAILABLE without leaking host/port.');
   }
 
   console.log('\n=============================================================================');

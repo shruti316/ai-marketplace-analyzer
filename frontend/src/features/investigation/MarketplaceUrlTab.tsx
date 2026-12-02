@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+﻿import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Globe,
@@ -226,7 +226,7 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
       setDetectedPlatform({
         name: hostname.replace(/^www\./, ''),
         id: 'verified_webstore',
-        iconColor: '#6366F1',
+        iconColor: '#7A5448',
         idType: 'Listing Identifier',
       });
       return;
@@ -739,7 +739,7 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
             onClick={() => handleProceedWithInvestigation()}
             isLoading={isAnalyzing}
             rightIcon={<ArrowRight className="w-4 h-4" />}
-            className="w-full sm:w-auto bg-[#16131F] hover:bg-[#252033] text-white font-semibold shadow-xs min-h-[42px]"
+            className="w-full sm:w-auto bg-[#39322D] hover:bg-[#252033] text-white font-semibold shadow-xs min-h-[42px]"
           >
             {isAnalyzing
               ? 'Conducting Deep Investigation...'

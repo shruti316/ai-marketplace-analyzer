@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+﻿import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { catalogService } from '../../services/catalogService';
@@ -134,7 +134,7 @@ export const AssistantPage: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#16131F] font-heading flex items-center gap-2">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#39322D] font-heading flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-[var(--accent)]" />
             <span>TrustSphere Intelligence Assistant</span>
           </h1>
@@ -150,7 +150,7 @@ export const AssistantPage: React.FC = () => {
       </div>
 
       {/* Full-Width Conversational Canvas */}
-      <div className="bg-white rounded-[24px] border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] flex flex-col h-[700px] overflow-hidden">
+      <div className="bg-white rounded-[24px] border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)] flex flex-col h-[700px] overflow-hidden">
         {/* Thread Header with Active Grounding Context */}
         <div className="px-6 py-4 border-b border-[var(--line)] bg-white flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -159,7 +159,7 @@ export const AssistantPage: React.FC = () => {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-[#16131F]">TrustSphere Assistant</span>
+                <span className="text-xs font-bold text-[#39322D]">TrustSphere Assistant</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
                   Online
                 </span>
@@ -190,8 +190,8 @@ export const AssistantPage: React.FC = () => {
               <div
                 className={`max-w-[85%] rounded-[18px] p-4 text-xs leading-relaxed ${
                   m.sender === 'user'
-                    ? 'bg-[#16131F] text-white rounded-tr-none shadow-xs'
-                    : 'bg-[var(--canvas)] border border-[var(--line)] text-[#16131F] rounded-tl-none shadow-xs'
+                    ? 'bg-[#39322D] text-white rounded-tr-none shadow-xs'
+                    : 'bg-[var(--canvas)] border border-[var(--line)] text-[#39322D] rounded-tl-none shadow-xs'
                 }`}
               >
                 <div className="whitespace-pre-line font-normal">
@@ -234,7 +234,7 @@ export const AssistantPage: React.FC = () => {
               <div className="h-8 w-8 rounded-xl bg-[var(--heather)]/60 text-[var(--accent)] border border-[var(--line)] flex items-center justify-center shrink-0 shadow-xs">
                 <Bot className="w-4 h-4" />
               </div>
-              <div className="bg-[var(--canvas)] border border-[var(--line)] text-[#4A3F4B] rounded-[18px] rounded-tl-none p-4 text-xs shadow-xs flex items-center gap-2">
+              <div className="bg-[var(--canvas)] border border-[var(--line)] text-[#51463E] rounded-[18px] rounded-tl-none p-4 text-xs shadow-xs flex items-center gap-2">
                 <div className="flex gap-1.5">
                   <div className="w-2 h-2 rounded-full bg-[var(--accent)] animate-bounce" style={{ animationDelay: '0ms' }} />
                   <div className="w-2 h-2 rounded-full bg-[var(--accent)] animate-bounce" style={{ animationDelay: '150ms' }} />
@@ -261,7 +261,7 @@ export const AssistantPage: React.FC = () => {
                   type="button"
                   onClick={() => handleSend(prompt)}
                   disabled={isTyping}
-                  className="px-3 py-1 rounded-lg bg-[var(--canvas)] hover:bg-[var(--heather)]/50 border border-[var(--line)] text-[11px] text-[#4A3F4B] hover:text-[#16131F] transition-all whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  className="px-3 py-1 rounded-lg bg-[var(--canvas)] hover:bg-[var(--heather)]/50 border border-[var(--line)] text-[11px] text-[#51463E] hover:text-[#39322D] transition-all whitespace-nowrap cursor-pointer disabled:opacity-50"
                 >
                   {prompt}
                 </button>
@@ -280,7 +280,7 @@ export const AssistantPage: React.FC = () => {
               onKeyDown={handleKeyDown}
               disabled={isTyping}
               placeholder="Ask a question about this product's trust signals, reviews, or price corridor..."
-              className="flex-1 bg-[var(--canvas)] border border-[var(--line)] rounded-xl px-4 py-3 text-xs sm:text-sm text-[#16131F] placeholder:text-[var(--text-3)] focus:outline-none focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)] transition-all"
+              className="flex-1 bg-[var(--canvas)] border border-[var(--line)] rounded-xl px-4 py-3 text-xs sm:text-sm text-[#39322D] placeholder:text-[var(--text-3)] focus:outline-none focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)] transition-all"
             />
             <Button
               variant="primary"
@@ -288,7 +288,7 @@ export const AssistantPage: React.FC = () => {
               onClick={() => handleSend()}
               disabled={!input.trim() || isTyping}
               rightIcon={<Send className="w-3.5 h-3.5" />}
-              className="bg-[#16131F] hover:bg-[var(--accent)] text-white font-semibold cursor-pointer"
+              className="bg-[#39322D] hover:bg-[var(--accent)] text-white font-semibold cursor-pointer"
             >
               Send
             </Button>

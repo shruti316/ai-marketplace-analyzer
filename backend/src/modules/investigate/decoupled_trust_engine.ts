@@ -174,17 +174,18 @@ export class DecoupledTrustEngine {
         riskFactors.push(`Elevated dissatisfaction: ${negPct}% of reviews express critical sentiment`);
       }
 
-      // Check aspect defect risks
+      // Check aspect defect risks (require recurring complaints rather than a single isolated comment)
+      const totalReviewed = Math.max(1, nlpReport.reviews_analyzed_count || 1);
       nlpReport.aspects.forEach((aspect) => {
         if (aspect.status === 'EVALUATED') {
           if (aspect.sentiment_label === 'POSITIVE' && aspect.mention_count >= 2) {
             positiveSignals.push(`Positive feedback on ${aspect.display_name} (${aspect.satisfaction_pct}% satisfaction)`);
-          } else if (aspect.defect_risk_level === 'HIGH') {
+          } else if (aspect.defect_risk_level === 'HIGH' && aspect.negative_mentions >= 2) {
             riskFactors.push(`High defect complaints reported in ${aspect.display_name}`);
             qualityScore = Math.min(qualityScore, 38);
-          } else if (aspect.defect_risk_level === 'MODERATE') {
-            riskFactors.push(`Moderate concerns reported regarding ${aspect.display_name}`);
-            qualityScore -= 8;
+          } else if (aspect.defect_risk_level === 'HIGH' || (aspect.defect_risk_level === 'MODERATE' && aspect.negative_mentions / totalReviewed >= 0.08)) {
+            riskFactors.push(`Concerns reported regarding ${aspect.display_name}`);
+            qualityScore -= 4;
           }
         }
       });
@@ -459,11 +460,14 @@ export class DecoupledTrustEngine {
       missingData.push('Multi-platform historical reference market pricing insufficient');
     }
 
-    // NLP Authenticity & Counterfeit Warnings
+    // NLP Authenticity & Counterfeit Warnings (scaled by complaint prevalence to prevent singleton distortion)
     if (nlpReport) {
+      const analyzedTotal = nlpReport.reviews_analyzed_count || 0;
+      const counterfeitCount = nlpReport.suspicious_patterns?.counterfeit_complaints_count ?? 0;
       if (nlpReport.four_way_classification?.authenticity_concerns?.detected) {
         riskFactors.push(nlpReport.four_way_classification.authenticity_concerns.summary);
-        score -= 30;
+        const isIsolatedLargeSample = analyzedTotal >= 10 && counterfeitCount <= 1;
+        score -= isIsolatedLargeSample ? 8 : 30;
       }
       if (nlpReport.four_way_classification?.manipulated_reviews?.detected) {
         riskFactors.push(nlpReport.four_way_classification.manipulated_reviews.summary);
@@ -833,11 +837,15 @@ export class DecoupledTrustEngine {
     let reviewDesc = 'Zero-penalty invariant active: No customer reviews available, zero score penalty applied.';
     if (product_quality.status === 'ASSESSED' && product_quality.score !== null) {
       const s = product_quality.score;
-      if (s >= 80) {
+      if (s >= 82) {
         reviewDelta = +14;
         reviewLabel = `${s}% Buyer Satisfaction`;
         reviewDesc = 'Consistently positive product feedback across verified buyer reviews and ratings.';
-      } else if (s >= 65) {
+      } else if (s >= 72) {
+        reviewDelta = +10;
+        reviewLabel = `${s}% Strong Satisfaction`;
+        reviewDesc = 'Predominantly positive customer feedback and strong product ratings.';
+      } else if (s >= 60) {
         reviewDelta = +4;
         reviewLabel = `${s}% Baseline Satisfaction`;
         reviewDesc = 'Acceptable customer feedback with minor recurring concerns.';

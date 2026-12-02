@@ -367,10 +367,12 @@ print(json.dumps({"folds": len(folds), "ece_raw": round(ece_r, 4), "brier_platt"
     console.log('=============================================================================');
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    neuralOcrService.shutdownWorker();
   }
 }
 
-runMilestone44Tests().catch((err) => {
-  console.error('[FATAL M4.4 TEST ERROR]', err);
-  process.exit(1);
-});
+runMilestone44Tests()
+  .catch((err) => {
+    console.error('[FATAL M4.4 TEST ERROR]', err);
+    process.exitCode = 1;
+  });

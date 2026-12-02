@@ -229,6 +229,7 @@ class ClipVisionInferenceEngine:
                     "embedding_sample": [round(float(v), 4) for v in embedding[:5]],
                     "visual_alignment": {
                         "verdict": "REFERENCE_UNAVAILABLE",
+                        "identity_verification_status": "REFERENCE_UNAVAILABLE",
                         "max_cosine_similarity": None,
                         "mismatch_detected": False,
                         "best_matching_reference": None,
@@ -260,6 +261,7 @@ class ClipVisionInferenceEngine:
                 "embedding_sample": [round(float(v), 4) for v in embedding[:5]],
                 "visual_alignment": {
                     "verdict": "REFERENCE_UNAVAILABLE",
+                    "identity_verification_status": "REFERENCE_UNAVAILABLE",
                     "max_cosine_similarity": None,
                     "mismatch_detected": False,
                     "best_matching_reference": None,
@@ -316,8 +318,10 @@ class ClipVisionInferenceEngine:
                     heuristic_conf = round(0.75 + 0.15 * (min(top_score, 1.0) - 0.70) / 0.30, 4)
                     mismatch_detected = True
         elif expected_brand:
-            brand_matches = expected_brand.strip().lower() in str(top_entry.get("brand", "")).lower() or \
-                            str(top_entry.get("brand", "")).lower() in expected_brand.strip().lower()
+            import re as _re
+            norm_exp = _re.sub(r"[^a-z0-9]", "", expected_brand.lower())
+            norm_top = _re.sub(r"[^a-z0-9]", "", str(top_entry.get("brand", "")).lower())
+            brand_matches = bool(norm_exp and norm_top and (norm_exp in norm_top or norm_top in norm_exp))
             if brand_matches:
                 if top_score >= 0.88:
                     verdict = "EXACT_PRODUCT_MATCH"
@@ -359,6 +363,14 @@ class ClipVisionInferenceEngine:
                 heuristic_conf = round(0.60 + 0.25 * (dist / 0.70), 4)
                 mismatch_detected = True
 
+        identity_status_map = {
+            "EXACT_PRODUCT_MATCH": "VERIFIED_EXACT_MATCH",
+            "POSSIBLE_VARIANT_MATCH": "POSSIBLE_VARIANT",
+            "VISUAL_SIMILARITY_ONLY": "UNVERIFIED_VISUAL_SIMILARITY_ONLY",
+            "VISUAL_DISPARITY": "IDENTITY_MISMATCH",
+            "REFERENCE_UNAVAILABLE": "REFERENCE_UNAVAILABLE",
+        }
+
         return {
             "model_type": self.model_type,
             "model_version": self.model_version,
@@ -374,6 +386,7 @@ class ClipVisionInferenceEngine:
             "embedding_sample": [round(float(v), 4) for v in embedding[:5]],
             "visual_alignment": {
                 "verdict": verdict,
+                "identity_verification_status": identity_status_map.get(verdict, "UNVERIFIED_VISUAL_SIMILARITY_ONLY"),
                 "max_cosine_similarity": round(top_score, 4),
                 "mismatch_detected": mismatch_detected,
                 "best_matching_reference": {
@@ -382,6 +395,10 @@ class ClipVisionInferenceEngine:
                     "title": top_entry.get("product_name"),
                     "variant": top_entry.get("variant"),
                     "category": top_entry.get("category"),
+                    "reference_status": top_entry.get("reference_status", "VERIFIED"),
+                    "source_url": top_entry.get("source_url"),
+                    "source_name": "Authentic Manufacturer Reference Catalog",
+                    "local_image_path": top_entry.get("local_image_path"),
                     "source_authority": top_entry.get("source_authority"),
                     "image_sha256": top_entry.get("image_sha256"),
                 },

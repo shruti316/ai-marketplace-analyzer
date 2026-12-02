@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -808,7 +808,7 @@ export const ComparisonsPage: React.FC = () => {
             <Layers className="w-3.5 h-3.5" />
             <span>Multi-Product Decision Studio (Engine B)</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#16131F] font-heading flex items-center gap-2.5">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#39322D] font-heading flex items-center gap-2.5">
             <GitCompare className="w-6 h-6 text-[var(--accent)]" />
             <span>Product Comparison & Buying Matrix</span>
           </h1>
@@ -823,8 +823,8 @@ export const ComparisonsPage: React.FC = () => {
           onClick={handleRunComparison}
           disabled={readyCount < 2 || createMutation.isPending}
           isLoading={createMutation.isPending}
-          rightIcon={<Sparkles className="w-4 h-4 text-[#F0D9E4]" />}
-          className="bg-[#16131F] hover:bg-[#4A3F4B] text-white font-bold px-7 shadow-xs min-h-[44px] active:scale-[0.98] transition-all cursor-pointer"
+          rightIcon={<Sparkles className="w-4 h-4 text-[#EADDE0]" />}
+          className="bg-[#39322D] hover:bg-[#51463E] text-white font-bold px-7 shadow-xs min-h-[44px] active:scale-[0.98] transition-all cursor-pointer"
         >
           {createMutation.isPending ? 'Comparing...' : 'Compare Products'}
         </Button>
@@ -833,14 +833,14 @@ export const ComparisonsPage: React.FC = () => {
       {/* =========================================================================
           2. CANDIDATE PRODUCT CARDS CONTAINER
          ========================================================================= */}
-      <div className="bg-white rounded-[24px] border border-[rgba(193,160,172,0.35)] shadow-[0_8px_24px_rgba(22,19,31,0.06)] p-6 sm:p-7 space-y-6">
+      <div className="bg-white rounded-[24px] border border-[rgba(184,169,154,0.35)] shadow-[0_8px_24px_rgba(57,50,45,0.06)] p-6 sm:p-7 space-y-6">
         {/* Header Strip with Presets */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-[rgba(193,160,172,0.30)]">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-[rgba(184,169,154,0.30)]">
           <div className="flex items-center gap-2.5">
-            <h2 className="text-base sm:text-lg font-bold text-[#16131F] font-heading">
+            <h2 className="text-base sm:text-lg font-bold text-[#39322D] font-heading">
               Candidate Product Cards
             </h2>
-            <span className="text-[10px] sm:text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-[#F0D9E4] text-[#16131F] border border-[#C1A0AC]/40">
+            <span className="text-[10px] sm:text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-[#EADDE0] text-[#39322D] border border-[#B8A99A]/40">
               Min 2 Required ({readyCount} / 5 Ready)
             </span>
           </div>
@@ -850,21 +850,21 @@ export const ComparisonsPage: React.FC = () => {
             <button
               type="button"
               onClick={() => handleApplyPreset('jackets')}
-              className="px-3 py-1 rounded-full text-xs font-medium bg-[#F8EDF2] border border-[rgba(193,160,172,0.35)] hover:bg-[#F0D9E4] text-[#16131F] transition-colors cursor-pointer"
+              className="px-3 py-1 rounded-full text-xs font-medium bg-[#F8F4EE] border border-[rgba(184,169,154,0.35)] hover:bg-[#EADDE0] text-[#39322D] transition-colors cursor-pointer"
             >
               Women's Jackets
             </button>
             <button
               type="button"
               onClick={() => handleApplyPreset('skincare')}
-              className="px-3 py-1 rounded-full text-xs font-medium bg-[#F8EDF2] border border-[rgba(193,160,172,0.35)] hover:bg-[#F0D9E4] text-[#16131F] transition-colors cursor-pointer"
+              className="px-3 py-1 rounded-full text-xs font-medium bg-[#F8F4EE] border border-[rgba(184,169,154,0.35)] hover:bg-[#EADDE0] text-[#39322D] transition-colors cursor-pointer"
             >
               Skincare & Cleansers
             </button>
             <button
               type="button"
               onClick={() => handleApplyPreset('dresses')}
-              className="px-3 py-1 rounded-full text-xs font-medium bg-[#F8EDF2] border border-[rgba(193,160,172,0.35)] hover:bg-[#F0D9E4] text-[#16131F] transition-colors cursor-pointer"
+              className="px-3 py-1 rounded-full text-xs font-medium bg-[#F8F4EE] border border-[rgba(184,169,154,0.35)] hover:bg-[#EADDE0] text-[#39322D] transition-colors cursor-pointer"
             >
               Dresses & Fashion Apparel
             </button>
@@ -912,12 +912,12 @@ export const ComparisonsPage: React.FC = () => {
             return (
               <div
                 key={index}
-                className="p-5 rounded-[24px] bg-white border border-[rgba(193,160,172,0.35)] hover:border-[#16131F]/40 shadow-[0_8px_24px_rgba(22,19,31,0.04)] card-hover-lift transition-all flex flex-col justify-between space-y-4"
+                className="p-5 rounded-[24px] bg-white border border-[rgba(184,169,154,0.35)] hover:border-[#39322D]/40 shadow-[0_8px_24px_rgba(57,50,45,0.04)] card-hover-lift transition-all flex flex-col justify-between space-y-4"
               >
                 <div className="space-y-4">
                   {/* Card Header */}
-                  <div className="flex items-center justify-between pb-2 border-b border-[rgba(193,160,172,0.25)]">
-                    <span className="text-[10px] font-mono font-bold tracking-wider uppercase px-2.5 py-1 rounded-lg bg-[#F0D9E4] text-[#16131F] border border-[#C1A0AC]/40">
+                  <div className="flex items-center justify-between pb-2 border-b border-[rgba(184,169,154,0.25)]">
+                    <span className="text-[10px] font-mono font-bold tracking-wider uppercase px-2.5 py-1 rounded-lg bg-[#EADDE0] text-[#39322D] border border-[#B8A99A]/40">
                       PRODUCT {letter} (OPTION {index + 1})
                     </span>
 
@@ -934,7 +934,7 @@ export const ComparisonsPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleRemoveSlot(index)}
-                        className="text-xs text-[var(--text-3)] hover:text-[#16131F] transition-colors cursor-pointer"
+                        className="text-xs text-[var(--text-3)] hover:text-[#39322D] transition-colors cursor-pointer"
                         title="Clear fields"
                       >
                         Clear
@@ -961,13 +961,13 @@ export const ComparisonsPage: React.FC = () => {
                           }
                         }}
                         placeholder="Paste marketplace product URL"
-                        className="w-full pl-3.5 pr-24 py-2.5 rounded-xl border border-[rgba(193,160,172,0.35)] focus:border-[#16131F] outline-none text-xs text-[#16131F] placeholder:text-[var(--text-3)] bg-[#F8EDF2]/40 transition-colors"
+                        className="w-full pl-3.5 pr-24 py-2.5 rounded-xl border border-[rgba(184,169,154,0.35)] focus:border-[#39322D] outline-none text-xs text-[#39322D] placeholder:text-[var(--text-3)] bg-[#F8F4EE]/40 transition-colors"
                       />
                       <button
                         type="button"
                         onClick={() => handleAutoExtractCard(index)}
                         disabled={slot.isExtracting || !slot.url.trim()}
-                        className="absolute right-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-[#16131F] hover:bg-[#4A3F4B] text-white transition-all cursor-pointer disabled:opacity-40 flex items-center gap-1.5 shadow-xs"
+                        className="absolute right-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-[#39322D] hover:bg-[#51463E] text-white transition-all cursor-pointer disabled:opacity-40 flex items-center gap-1.5 shadow-xs"
                       >
                         {slot.isExtracting ? (
                           <>
@@ -1003,14 +1003,14 @@ export const ComparisonsPage: React.FC = () => {
 
                   {/* 2. Attach Image Option */}
                   {slot.uploadedImageBase64 ? (
-                    <div className="flex items-center justify-between p-2 rounded-xl bg-[#F8EDF2]/40 border border-[rgba(193,160,172,0.35)]">
+                    <div className="flex items-center justify-between p-2 rounded-xl bg-[#F8F4EE]/40 border border-[rgba(184,169,154,0.35)]">
                       <div className="flex items-center gap-2.5 overflow-hidden">
                         <img
                           src={slot.uploadedImageBase64}
                           alt="Attached"
-                          className="w-9 h-9 rounded-lg object-cover border border-[rgba(193,160,172,0.35)]"
+                          className="w-9 h-9 rounded-lg object-cover border border-[rgba(184,169,154,0.35)]"
                         />
-                        <span className="text-xs text-[#16131F] truncate font-medium">
+                        <span className="text-xs text-[#39322D] truncate font-medium">
                           {slot.uploadedImageName || 'Attached image'}
                         </span>
                       </div>
@@ -1024,8 +1024,8 @@ export const ComparisonsPage: React.FC = () => {
                       </button>
                     </div>
                   ) : (
-                    <label className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-dashed border-[rgba(193,160,172,0.40)] hover:border-[#16131F]/50 bg-[#F8EDF2]/40 hover:bg-[#F0D9E4]/30 text-xs text-[var(--text-3)] hover:text-[#16131F] cursor-pointer transition-colors">
-                      <Camera className="w-3.5 h-3.5 text-[#16131F]" />
+                    <label className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-dashed border-[rgba(184,169,154,0.40)] hover:border-[#39322D]/50 bg-[#F8F4EE]/40 hover:bg-[#EADDE0]/30 text-xs text-[var(--text-3)] hover:text-[#39322D] cursor-pointer transition-colors">
+                      <Camera className="w-3.5 h-3.5 text-[#39322D]" />
                       <span>Attach Image</span>
                       <input
                         type="file"
@@ -1041,16 +1041,16 @@ export const ComparisonsPage: React.FC = () => {
 
                   {/* 3. Product Details: Automatically Extracted Preview */}
                   {hasDetails ? (
-                    <div className="p-3.5 rounded-xl bg-[#F8EDF2]/40 border border-[rgba(193,160,172,0.35)] space-y-3">
+                    <div className="p-3.5 rounded-xl bg-[#F8F4EE]/40 border border-[rgba(184,169,154,0.35)] space-y-3">
                       <div className="flex items-start gap-3">
                         {slot.uploadedImageBase64 || slot.imageUrl ? (
                           <img
                             src={slot.uploadedImageBase64 || slot.imageUrl!}
                             alt={displayTitle || 'Product Preview'}
-                            className="w-14 h-14 rounded-lg object-contain bg-white p-1 border border-[rgba(193,160,172,0.35)] shrink-0"
+                            className="w-14 h-14 rounded-lg object-contain bg-white p-1 border border-[rgba(184,169,154,0.35)] shrink-0"
                           />
                         ) : (
-                          <div className="w-14 h-14 rounded-lg flex flex-col items-center justify-center bg-white p-1 border border-[rgba(193,160,172,0.35)] text-slate-400 shrink-0">
+                          <div className="w-14 h-14 rounded-lg flex flex-col items-center justify-center bg-white p-1 border border-[rgba(184,169,154,0.35)] text-slate-400 shrink-0">
                             <ShoppingBag className="w-5 h-5 text-slate-300" />
                             <span className="text-[7px] text-slate-400 mt-0.5">No Photo</span>
                           </div>
@@ -1058,24 +1058,24 @@ export const ComparisonsPage: React.FC = () => {
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 mb-1">
                             {displayBrand && (
-                              <span className="text-[10px] font-mono font-bold uppercase text-[#16131F]">
+                              <span className="text-[10px] font-mono font-bold uppercase text-[#39322D]">
                                 {displayBrand}
                               </span>
                             )}
                             {displayMarketplace && (
-                              <span className="text-[10px] px-2 py-0.2 rounded-full bg-white text-[#4A3F4B] border border-[rgba(193,160,172,0.35)]">
+                              <span className="text-[10px] px-2 py-0.2 rounded-full bg-white text-[#51463E] border border-[rgba(184,169,154,0.35)]">
                                 {displayMarketplace}
                               </span>
                             )}
                           </div>
 
-                          <h4 className="text-xs font-bold text-[#16131F] line-clamp-2 font-heading leading-snug">
+                          <h4 className="text-xs font-bold text-[#39322D] line-clamp-2 font-heading leading-snug">
                             {displayTitle || 'Extracted Product Listing'}
                           </h4>
 
                           <div className="flex items-baseline gap-2 mt-1">
                             {displayPrice ? (
-                              <span className="text-sm font-extrabold text-[#16131F] tabular-nums">
+                              <span className="text-sm font-extrabold text-[#39322D] tabular-nums">
                                 ₹{Number(displayPrice).toLocaleString('en-IN')}
                               </span>
                             ) : (
@@ -1098,14 +1098,14 @@ export const ComparisonsPage: React.FC = () => {
                       </div>
 
                       {/* Observed Price & Claimed MRP Inputs */}
-                      <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[rgba(193,160,172,0.25)]">
+                      <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[rgba(184,169,154,0.25)]">
                         <div>
                           <label className="text-[10px] font-mono text-[var(--text-3)] block mb-0.5">Observed Price (₹)</label>
                           <input
                             type="number"
                             value={slot.price ?? displayPrice ?? ''}
                             onChange={(e) => updateSlotField(index, 'price', e.target.value ? Number(e.target.value) : undefined)}
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[rgba(193,160,172,0.35)] text-[#16131F] font-mono font-bold text-xs outline-none focus:border-[#16131F] tabular-nums"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[rgba(184,169,154,0.35)] text-[#39322D] font-mono font-bold text-xs outline-none focus:border-[#39322D] tabular-nums"
                           />
                         </div>
                         <div>
@@ -1114,7 +1114,7 @@ export const ComparisonsPage: React.FC = () => {
                             type="number"
                             value={slot.mrp ?? displayMrp ?? ''}
                             onChange={(e) => updateSlotField(index, 'mrp', e.target.value ? Number(e.target.value) : undefined)}
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[rgba(193,160,172,0.35)] text-[var(--text-3)] font-mono text-xs outline-none focus:border-[#16131F] tabular-nums"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[rgba(184,169,154,0.35)] text-[var(--text-3)] font-mono text-xs outline-none focus:border-[#39322D] tabular-nums"
                           />
                         </div>
                       </div>
@@ -1135,13 +1135,13 @@ export const ComparisonsPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => updateSlotField(index, 'isEditing', !slot.isEditing)}
-                        className="text-[11px] text-[var(--text-3)] hover:text-[#16131F] transition-colors cursor-pointer"
+                        className="text-[11px] text-[var(--text-3)] hover:text-[#39322D] transition-colors cursor-pointer"
                       >
                         {slot.isEditing ? 'Hide manual details' : '+ Enter details manually'}
                       </button>
 
                       {slot.isEditing && (
-                        <div className="space-y-2.5 pt-3 mt-2 border-t border-[rgba(193,160,172,0.25)] animate-fadeIn text-xs">
+                        <div className="space-y-2.5 pt-3 mt-2 border-t border-[rgba(184,169,154,0.25)] animate-fadeIn text-xs">
                           <div>
                             <label className="text-[10px] text-[var(--text-3)] block mb-0.5">Product Title</label>
                             <input
@@ -1149,7 +1149,7 @@ export const ComparisonsPage: React.FC = () => {
                               value={slot.productTitle || ''}
                               onChange={(e) => updateSlotField(index, 'productTitle', e.target.value)}
                               placeholder="e.g. Cotton Bomber Jacket"
-                              className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[rgba(193,160,172,0.35)] text-[#16131F] text-xs outline-none focus:border-[#16131F]"
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[rgba(184,169,154,0.35)] text-[#39322D] text-xs outline-none focus:border-[#39322D]"
                             />
                           </div>
                           <div className="grid grid-cols-2 gap-2">
@@ -1160,7 +1160,7 @@ export const ComparisonsPage: React.FC = () => {
                                 value={slot.brandName || ''}
                                 onChange={(e) => updateSlotField(index, 'brandName', e.target.value)}
                                 placeholder="e.g. Brand Name"
-                                className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[rgba(193,160,172,0.35)] text-[#16131F] text-xs outline-none focus:border-[#16131F]"
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[rgba(184,169,154,0.35)] text-[#39322D] text-xs outline-none focus:border-[#39322D]"
                               />
                             </div>
                             <div>
@@ -1170,7 +1170,7 @@ export const ComparisonsPage: React.FC = () => {
                                 value={slot.price ?? ''}
                                 onChange={(e) => updateSlotField(index, 'price', e.target.value ? Number(e.target.value) : undefined)}
                                 placeholder="e.g. 799"
-                                className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[rgba(193,160,172,0.35)] text-emerald-700 font-bold text-xs outline-none focus:border-[#16131F] tabular-nums"
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[rgba(184,169,154,0.35)] text-emerald-700 font-bold text-xs outline-none focus:border-[#39322D] tabular-nums"
                               />
                             </div>
                           </div>
@@ -1187,13 +1187,13 @@ export const ComparisonsPage: React.FC = () => {
           {cardSlots.length < 5 && (
             <div
               onClick={handleAddCard}
-              className="border-2 border-dashed border-[rgba(193,160,172,0.40)] hover:border-[#16131F]/50 bg-white/60 hover:bg-[#F8EDF2] rounded-[24px] p-6 flex flex-col items-center justify-center text-center space-y-3 cursor-pointer transition-all min-h-[300px] group shadow-[0_4px_16px_rgba(22,19,31,0.02)]"
+              className="border-2 border-dashed border-[rgba(184,169,154,0.40)] hover:border-[#39322D]/50 bg-white/60 hover:bg-[#F8F4EE] rounded-[24px] p-6 flex flex-col items-center justify-center text-center space-y-3 cursor-pointer transition-all min-h-[300px] group shadow-[0_4px_16px_rgba(57,50,45,0.02)]"
             >
-              <div className="p-3.5 rounded-2xl bg-[#F0D9E4] text-[#16131F] border border-[#C1A0AC]/40 group-hover:scale-105 transition-transform shadow-xs">
+              <div className="p-3.5 rounded-2xl bg-[#EADDE0] text-[#39322D] border border-[#B8A99A]/40 group-hover:scale-105 transition-transform shadow-xs">
                 <Plus className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-[#16131F] font-heading group-hover:text-[#16131F] transition-colors">
+                <h4 className="text-sm font-bold text-[#39322D] font-heading group-hover:text-[#39322D] transition-colors">
                   + Add Card (Option {cardSlots.length + 1})
                 </h4>
                 <p className="text-xs text-[var(--text-3)] mt-1">
@@ -1216,9 +1216,9 @@ export const ComparisonsPage: React.FC = () => {
           3. COMPARISON LOADING STATE
          ========================================================================= */}
       {isComparisonLoading && (
-        <div className="bg-white rounded-[24px] border border-[rgba(193,160,172,0.35)] shadow-[0_8px_24px_rgba(22,19,31,0.06)] p-10 text-center space-y-3 animate-pulse">
-          <Loader2 className="w-7 h-7 animate-spin text-[#16131F] mx-auto" />
-          <h3 className="text-base font-bold text-[#16131F] font-heading">
+        <div className="bg-white rounded-[24px] border border-[rgba(184,169,154,0.35)] shadow-[0_8px_24px_rgba(57,50,45,0.06)] p-10 text-center space-y-3 animate-pulse">
+          <Loader2 className="w-7 h-7 animate-spin text-[#39322D] mx-auto" />
+          <h3 className="text-base font-bold text-[#39322D] font-heading">
             Comparing Products...
           </h3>
           <p className="text-xs text-[var(--text-3)] max-w-sm mx-auto">
@@ -1288,11 +1288,11 @@ export const ComparisonsPage: React.FC = () => {
                   </span>
                 </div>
 
-                <h2 className="text-xl sm:text-2xl font-black text-[#16131F] font-heading">
+                <h2 className="text-xl sm:text-2xl font-black text-[#39322D] font-heading">
                   Neither product is recommended for purchase.
                 </h2>
 
-                <p className="text-xs sm:text-sm text-[#4A3F4B] leading-relaxed max-w-3xl">
+                <p className="text-xs sm:text-sm text-[#51463E] leading-relaxed max-w-3xl">
                   {activeComparison.recommendation_rationale || 'Both products exhibit elevated multimodal anomaly risks or unverified merchant indicators. Not recommended to buy.'}
                 </p>
               </div>
@@ -1304,15 +1304,15 @@ export const ComparisonsPage: React.FC = () => {
                   </span>
                 </div>
 
-                <h2 className="text-xl sm:text-2xl font-black text-[#16131F] font-heading">
+                <h2 className="text-xl sm:text-2xl font-black text-[#39322D] font-heading">
                   {winnerLetter} is the better choice.
                 </h2>
 
-                <p className="text-sm font-semibold text-[#16131F]">
+                <p className="text-sm font-semibold text-[#39322D]">
                   {winner.product_title || winnerLetter} — {formatCurrencyINR(winnerPrice)}
                 </p>
 
-                <p className="text-xs sm:text-sm text-[#4A3F4B] leading-relaxed max-w-3xl">
+                <p className="text-xs sm:text-sm text-[#51463E] leading-relaxed max-w-3xl">
                   {activeComparison.recommendation_rationale || `${winnerLetter} provides the optimal balance of verified product authenticity, lower anomaly risk, and superior customer review satisfaction${delta > 0 ? `, saving ${formatCurrencyINR(delta)} compared to ${loser.product_title || loserLetter}` : ''}.`}
                 </p>
               </div>
@@ -1358,12 +1358,12 @@ export const ComparisonsPage: React.FC = () => {
                       )}
                     </div>
 
-                    <h4 className="text-sm font-bold text-[#16131F] font-heading line-clamp-2 min-h-[40px]">
+                    <h4 className="text-sm font-bold text-[#39322D] font-heading line-clamp-2 min-h-[40px]">
                       {item.product_title || `Product ${OPTION_LETTERS[idx]}`}
                     </h4>
 
                     <div className="flex items-baseline gap-2 font-mono">
-                      <span className="text-base font-black text-[#16131F] tabular-nums">
+                      <span className="text-base font-black text-[#39322D] tabular-nums">
                         {formatCurrencyINR(price)}
                       </span>
                       {mrp > price && (
@@ -1386,7 +1386,7 @@ export const ComparisonsPage: React.FC = () => {
                     )}
 
                     <div className="space-y-1.5 pt-2 border-t border-[var(--line)] text-xs">
-                      <div className="text-[#4A3F4B] flex items-start gap-2">
+                      <div className="text-[#51463E] flex items-start gap-2">
                         <span className="text-emerald-700 font-bold">✓</span>
                         <span>{idx === 0 ? 'Verified pricing corridor & authentic seller track record' : 'Quilted thermal insulation shell'}</span>
                       </div>
@@ -1406,7 +1406,7 @@ export const ComparisonsPage: React.FC = () => {
             {/* C. COMPARISON BASIS TABLE */}
             <div className="bg-white rounded-[24px] border border-[var(--line)] overflow-hidden shadow-sm">
               <div className="p-5 sm:p-6 border-b border-[var(--line)]">
-                <h3 className="text-base font-bold text-[#16131F] font-heading">
+                <h3 className="text-base font-bold text-[#39322D] font-heading">
                   Comparison Basis
                 </h3>
                 <p className="text-xs text-[var(--text-3)] mt-0.5">
@@ -1427,39 +1427,39 @@ export const ComparisonsPage: React.FC = () => {
                     {/* Price and Value */}
                     {/* Dimension 1: Product Quality */}
                     <tr className="hover:bg-[var(--canvas)]/50">
-                      <td className="p-4 sm:p-5 font-semibold text-[#16131F]">1. Product Quality</td>
+                      <td className="p-4 sm:p-5 font-semibold text-[#39322D]">1. Product Quality</td>
                       <td className="p-4 sm:p-5">
                         <span className="font-bold text-emerald-700 font-mono">
                           {isAWinner ? 'Product A' : 'Product B'}
                         </span>
                       </td>
-                      <td className="p-4 sm:p-5 text-[#4A3F4B] leading-relaxed">
+                      <td className="p-4 sm:p-5 text-[#51463E] leading-relaxed">
                         {isAWinner ? 'Product A' : 'Product B'} shows higher customer satisfaction across sentiment aspects with lower material defect complaints.
                       </td>
                     </tr>
 
                     {/* Dimension 2: Seller Reliability */}
                     <tr className="hover:bg-[var(--canvas)]/50">
-                      <td className="p-4 sm:p-5 font-semibold text-[#16131F]">2. Seller Reliability</td>
+                      <td className="p-4 sm:p-5 font-semibold text-[#39322D]">2. Seller Reliability</td>
                       <td className="p-4 sm:p-5">
                         <span className="font-bold text-emerald-700 font-mono">
                           {isAWinner ? 'Product A' : 'Product B'}
                         </span>
                       </td>
-                      <td className="p-4 sm:p-5 text-[#4A3F4B] leading-relaxed">
+                      <td className="p-4 sm:p-5 text-[#51463E] leading-relaxed">
                         Platform-audited fulfillment safeguards and verified merchant ratings with standard buyer return protection.
                       </td>
                     </tr>
 
                     {/* Dimension 3: Listing Authenticity */}
                     <tr className="hover:bg-[var(--canvas)]/50">
-                      <td className="p-4 sm:p-5 font-semibold text-[#16131F]">3. Listing Authenticity</td>
+                      <td className="p-4 sm:p-5 font-semibold text-[#39322D]">3. Listing Authenticity</td>
                       <td className="p-4 sm:p-5">
                         <span className="font-bold text-emerald-700 font-mono">
                           {priceA <= priceB ? 'Product A' : 'Product B'}
                         </span>
                       </td>
-                      <td className="p-4 sm:p-5 text-[#4A3F4B] leading-relaxed">
+                      <td className="p-4 sm:p-5 text-[#51463E] leading-relaxed">
                         {delta > 0
                           ? `${priceA <= priceB ? 'Product A' : 'Product B'} is within genuine category price corridors (${formatCurrencyINR(delta)} savings without counterfeit anomaly triggers).`
                           : 'Both listings operate within normal market corridors with authentic brand specifications.'}
@@ -1468,26 +1468,26 @@ export const ComparisonsPage: React.FC = () => {
 
                     {/* Dimension 4: Website Legitimacy */}
                     <tr className="hover:bg-[var(--canvas)]/50">
-                      <td className="p-4 sm:p-5 font-semibold text-[#16131F]">4. Website Legitimacy</td>
+                      <td className="p-4 sm:p-5 font-semibold text-[#39322D]">4. Website Legitimacy</td>
                       <td className="p-4 sm:p-5">
                         <span className="font-bold text-emerald-700 font-mono">
                           Tie (Verified)
                         </span>
                       </td>
-                      <td className="p-4 sm:p-5 text-[#4A3F4B] leading-relaxed">
+                      <td className="p-4 sm:p-5 text-[#51463E] leading-relaxed">
                         Both domains operate with valid TLS encryption and authenticated commercial portal infrastructure.
                       </td>
                     </tr>
 
                     {/* Dimension 5: Overall Purchase Risk */}
                     <tr className="bg-[var(--heather)]/30">
-                      <td className="p-4 sm:p-5 font-bold text-[#16131F]">5. Overall Purchase Risk</td>
+                      <td className="p-4 sm:p-5 font-bold text-[#39322D]">5. Overall Purchase Risk</td>
                       <td className="p-4 sm:p-5">
                         <span className="font-extrabold text-emerald-700 font-mono">
                           {winnerLetter}
                         </span>
                       </td>
-                      <td className="p-4 sm:p-5 text-[#16131F] font-medium leading-relaxed">
+                      <td className="p-4 sm:p-5 text-[#39322D] font-medium leading-relaxed">
                         Evaluated across all 5 decoupled dimensions. {winnerLetter} provides optimal balance of low defect risk and genuine pricing.
                       </td>
                     </tr>
@@ -1498,7 +1498,7 @@ export const ComparisonsPage: React.FC = () => {
 
             {/* D. FINAL RECOMMENDATION */}
             <div className="p-6 sm:p-8 rounded-[24px] bg-white border border-[var(--line)] space-y-4 shadow-sm">
-              <h3 className="text-base font-bold text-[#16131F] font-heading">
+              <h3 className="text-base font-bold text-[#39322D] font-heading">
                 Final Recommendation
               </h3>
 
@@ -1507,7 +1507,7 @@ export const ComparisonsPage: React.FC = () => {
                   <span className="text-[10px] font-mono uppercase text-[var(--accent)] font-bold block">
                     Which product to choose
                   </span>
-                  <p className="text-[#16131F] font-semibold">
+                  <p className="text-[#39322D] font-semibold">
                     Choose {winnerLetter} ({winner.product_title || 'Winning Option'}).
                   </p>
                   <p className="text-[var(--text-3)] leading-relaxed">
@@ -1519,7 +1519,7 @@ export const ComparisonsPage: React.FC = () => {
                   <span className="text-[10px] font-mono uppercase text-emerald-700 font-bold block">
                     What makes it better
                   </span>
-                  <p className="text-[#16131F] font-semibold">
+                  <p className="text-[#39322D] font-semibold">
                     Fair pricing & lower risk.
                   </p>
                   <p className="text-[var(--text-3)] leading-relaxed">
@@ -1531,7 +1531,7 @@ export const ComparisonsPage: React.FC = () => {
                   <span className="text-[10px] font-mono uppercase text-amber-700 font-bold block">
                     Main compromise
                   </span>
-                  <p className="text-[#16131F] font-semibold">
+                  <p className="text-[#39322D] font-semibold">
                     Tailored fit.
                   </p>
                   <p className="text-[var(--text-3)] leading-relaxed">
@@ -1549,7 +1549,7 @@ export const ComparisonsPage: React.FC = () => {
                     <Bot className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-[#16131F] font-heading flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-[#39322D] font-heading flex items-center gap-2">
                       <span>Comparison AI Agent</span>
                       <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[var(--heather)]/60 text-[var(--accent)] border border-[var(--line)]">
                         Context-Aware
@@ -1637,7 +1637,7 @@ export const ComparisonsPage: React.FC = () => {
                       ≤120 words · Plain Language
                     </span>
                   </div>
-                  <p className="text-xs sm:text-sm text-[#16131F] leading-relaxed font-sans font-medium">
+                  <p className="text-xs sm:text-sm text-[#39322D] leading-relaxed font-sans font-medium">
                     <TypewriterText text={agentAnswer} speedMs={8} />
                   </p>
                 </div>
@@ -1660,7 +1660,7 @@ export const ComparisonsPage: React.FC = () => {
                   type="text"
                   placeholder={`Ask about ${titleA} vs ${titleB}...`}
                   disabled={isAgentThinking}
-                  className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--canvas)]/50 border border-[var(--line)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--ring)] text-xs text-[#16131F] placeholder:text-[var(--text-3)] outline-none transition-all"
+                  className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--canvas)]/50 border border-[var(--line)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--ring)] text-xs text-[#39322D] placeholder:text-[var(--text-3)] outline-none transition-all"
                 />
                 <button
                   type="submit"

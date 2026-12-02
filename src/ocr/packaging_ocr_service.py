@@ -259,6 +259,55 @@ class PackagingOCRPipelineService:
         }
 
 
+def _json_default(obj: Any) -> Any:
+    if hasattr(obj, "item"):
+        return obj.item()
+    raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
+
+
+def run_worker_loop():
+    import time as _time
+    t0 = _time.perf_counter()
+    service = PackagingOCRPipelineService()
+    init_ms = round((_time.perf_counter() - t0) * 1000, 2)
+    print(json.dumps({"worker_ready": True, "init_ms": init_ms}, ensure_ascii=False), flush=True)
+
+    is_first_inference = True
+    for raw_line in sys.stdin:
+        line = raw_line.strip()
+        if not line:
+            continue
+        req_id = None
+        try:
+            req = json.loads(line)
+            if isinstance(req, dict) and req.get("cmd") == "shutdown":
+                print(json.dumps({"id": req.get("id"), "ok": True, "shutdown": True}), flush=True)
+                break
+            req_id = req.get("id")
+            candidates = req.get("candidates") or []
+            result = service.inspect_candidates(
+                candidates=candidates,
+                category=req.get("category"),
+                engine_preference=req.get("engine") or "auto",
+                language_mode=req.get("lang") or "auto",
+                max_ocr_candidates=int(req.get("maxOcrCandidates") or req.get("max_ocr_candidates") or 3),
+            )
+            prov = result.get("ocr_engine_provenance")
+            if isinstance(prov, dict):
+                prov["worker_mode"] = "COLD_FIRST_INFERENCE" if is_first_inference else "PERSISTENT_WARM_WORKER"
+                prov["worker_cold_init_ms"] = init_ms if is_first_inference else 0.0
+            is_first_inference = False
+            print(
+                json.dumps({"id": req_id, "ok": True, "result": result}, ensure_ascii=False, default=_json_default),
+                flush=True,
+            )
+        except Exception as e:
+            print(
+                json.dumps({"id": req_id, "ok": False, "error": str(e)}, ensure_ascii=False),
+                flush=True,
+            )
+
+
 def main():
     parser = argparse.ArgumentParser(description="TrustSphere Packaging OCR Pipeline CLI")
     parser.add_argument("--images-json", type=str, help="Path to JSON file containing candidate list")
@@ -268,7 +317,12 @@ def main():
     parser.add_argument("--lang", type=str, default="auto", choices=["auto", "en", "hi", "mixed"])
     parser.add_argument("--explicit-packaging", action="store_true")
     parser.add_argument("--max-ocr-candidates", type=int, default=3)
+    parser.add_argument("--worker", action="store_true", help="Run persistent NDJSON worker loop over stdin/stdout")
     args = parser.parse_args()
+
+    if args.worker:
+        run_worker_loop()
+        return
 
     service = PackagingOCRPipelineService()
     candidates: List[Dict[str, Any]] = []
@@ -288,11 +342,6 @@ def main():
         language_mode=args.lang,
         max_ocr_candidates=args.max_ocr_candidates,
     )
-    def _json_default(obj: Any) -> Any:
-        if hasattr(obj, "item"):
-            return obj.item()
-        raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
-
     print(json.dumps(result, ensure_ascii=False, indent=2, default=_json_default))
 
 

@@ -31,12 +31,17 @@ export interface BestMatchingReference {
   variant?: string;
   category?: string;
   view_angle?: string;
+  reference_status?: string;
+  source_url?: string | null;
+  source_name?: string | null;
+  local_image_path?: string | null;
   source_authority: string;
   image_sha256: string;
 }
 
 export interface VisualAlignmentAssessment {
   verdict: 'EXACT_PRODUCT_MATCH' | 'VISUAL_SIMILARITY_ONLY' | 'POSSIBLE_VARIANT_MATCH' | 'VISUAL_DISPARITY' | 'REFERENCE_UNAVAILABLE' | 'NO_PRODUCT_IMAGE' | 'EXACT_VISUAL_ALIGNMENT' | 'VARIANT_OR_PACKAGING_REVISION_SUSPECTED' | 'CRITICAL_VISUAL_DISPARITY';
+  identity_verification_status?: 'VERIFIED_EXACT_MATCH' | 'POSSIBLE_VARIANT' | 'UNVERIFIED_VISUAL_SIMILARITY_ONLY' | 'IDENTITY_MISMATCH' | 'REFERENCE_UNAVAILABLE' | 'FALLBACK_UNVERIFIED';
   max_cosine_similarity: number | null;
   mismatch_detected: boolean;
   verdict_explanation?: string;
@@ -269,13 +274,18 @@ export class NeuralVisionService {
       embedding_sample: [0, 0, 0, 0, 0],
       visual_alignment: {
         verdict: 'POSSIBLE_VARIANT_MATCH',
+        identity_verification_status: 'FALLBACK_UNVERIFIED',
         max_cosine_similarity: 0.75,
         mismatch_detected: false,
         best_matching_reference: {
           sku: expectedSku || 'CATALOG-FALLBACK-01',
-          brand: 'Generic',
+          brand: 'UNVERIFIED',
           title: 'Reference Catalog Metadata Fallback',
           view_angle: 'FRONTAL',
+          reference_status: 'REFERENCE_UNAVAILABLE',
+          source_url: null,
+          source_name: 'Header Metadata Fallback (No Visual Catalog Match)',
+          local_image_path: null,
           source_authority: 'HEADER_FALLBACK_INDEX',
           image_sha256: '0000000000000000000000000000000000000000000000000000000000000000',
         },

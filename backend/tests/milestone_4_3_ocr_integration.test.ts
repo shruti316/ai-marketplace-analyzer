@@ -12,6 +12,7 @@ import fs from 'fs';
 import path from 'path';
 import { neuralOcrService } from '../src/modules/investigate/neural_ocr_service';
 import { investigationOrchestrator } from '../src/modules/investigate/investigation_orchestrator';
+import { closeApplicationPool } from '../src/config/database';
 
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
 const BENCH_IMG_DIR = path.join(PROJECT_ROOT, 'data/ocr_benchmark_images');
@@ -322,7 +323,12 @@ print(json.dumps({"d1": d1, "d2": d2}))
   console.log('=============================================================================');
 }
 
-runMilestone43Tests().catch((err) => {
-  console.error('[FATAL M4.3 TEST ERROR]', err);
-  process.exit(1);
-});
+runMilestone43Tests()
+  .catch((err) => {
+    console.error('[FATAL M4.3 TEST ERROR]', err);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    neuralOcrService.shutdownWorker();
+    await closeApplicationPool();
+  });

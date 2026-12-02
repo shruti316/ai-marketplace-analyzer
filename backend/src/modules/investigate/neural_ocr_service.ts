@@ -11,7 +11,7 @@
  * - Strict Zero-Penalty invariant and counterfeit_probability = null.
  */
 
-import { spawn } from 'child_process';
+import { ChildProcessWithoutNullStreams, spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -203,9 +203,156 @@ export class NeuralOCRService {
     return candidates;
   }
 
+  private workerProc: ChildProcessWithoutNullStreams | null = null;
+  private workerReady: boolean = false;
+  private workerWarmed: boolean = false;
+  private workerReadyWaiters: Array<{ resolve: () => void; reject: (err: Error) => void }> = [];
+  private workerPending: Map<string, { resolve: (res: PackagingOCRResult) => void; reject: (err: Error) => void }> = new Map();
+  private workerStdoutBuf: string = '';
+  private workerReqSeq: number = 0;
+  private workerIdleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * Shuts down the persistent warm OCR Python worker if running.
+   */
+  public shutdownWorker(): void {
+    if (this.workerIdleTimer) {
+      clearTimeout(this.workerIdleTimer);
+      this.workerIdleTimer = null;
+    }
+    if (this.workerProc) {
+      try {
+        this.workerProc.stdin?.destroy();
+        this.workerProc.stdout?.destroy();
+        this.workerProc.stderr?.destroy();
+        this.workerProc.kill('SIGTERM');
+      } catch {
+        // best effort
+      }
+      this.workerProc = null;
+      this.workerReady = false;
+      this.workerWarmed = false;
+    }
+  }
+
+  private scheduleWorkerIdleShutdown(): void {
+    if (this.workerIdleTimer) clearTimeout(this.workerIdleTimer);
+    if (this.workerPending.size > 0 || !this.workerProc) return;
+    this.workerIdleTimer = setTimeout(() => {
+      if (this.workerPending.size === 0) {
+        this.shutdownWorker();
+      }
+    }, 15000);
+    this.workerIdleTimer.unref();
+  }
+
+  private unrefWorkerHandles(): void {
+    if (!this.workerProc) return;
+    try {
+      this.workerProc.unref();
+      (this.workerProc.stdin as any)?.unref?.();
+      (this.workerProc.stdout as any)?.unref?.();
+      (this.workerProc.stderr as any)?.unref?.();
+    } catch {
+      // best effort
+    }
+  }
+
+  private ensureWarmWorker(initTimeoutMs: number = 18000): Promise<void> {
+    if (this.workerProc && this.workerReady) {
+      return Promise.resolve();
+    }
+
+    if (!this.workerProc) {
+      const pythonPath = NeuralOCRService.resolvePythonPath();
+      const scriptPath = NeuralOCRService.resolveScriptPath();
+      const proc = spawn(pythonPath, [scriptPath, '--worker'], {
+        env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      this.workerProc = proc;
+      this.workerReady = false;
+      this.workerStdoutBuf = '';
+
+      proc.stdout.on('data', (chunk) => {
+        this.workerStdoutBuf += chunk.toString('utf-8');
+        let idx = this.workerStdoutBuf.indexOf('\n');
+        while (idx !== -1) {
+          const line = this.workerStdoutBuf.slice(0, idx).trim();
+          this.workerStdoutBuf = this.workerStdoutBuf.slice(idx + 1);
+          idx = this.workerStdoutBuf.indexOf('\n');
+          if (!line) continue;
+          try {
+            const msg = JSON.parse(line);
+            if (msg.worker_ready) {
+              this.workerReady = true;
+              const waiters = this.workerReadyWaiters.splice(0);
+              waiters.forEach((w) => w.resolve());
+              continue;
+            }
+            if (msg.id && this.workerPending.has(msg.id)) {
+              const handler = this.workerPending.get(msg.id)!;
+              this.workerPending.delete(msg.id);
+              if (this.workerPending.size === 0) {
+                this.unrefWorkerHandles();
+                this.scheduleWorkerIdleShutdown();
+              }
+              if (msg.ok && msg.result) {
+                handler.resolve(msg.result as PackagingOCRResult);
+              } else {
+                handler.reject(new Error(msg.error || 'WORKER_INFERENCE_ERROR'));
+              }
+            }
+          } catch {
+            // ignore non-JSON diagnostic noise
+          }
+        }
+      });
+
+      proc.on('error', (err) => {
+        const waiters = this.workerReadyWaiters.splice(0);
+        waiters.forEach((w) => w.reject(new Error(`SPAWN_ERROR: ${err.message}`)));
+        this.workerPending.forEach((p) => p.reject(new Error(`SPAWN_ERROR: ${err.message}`)));
+        this.workerPending.clear();
+        this.workerProc = null;
+        this.workerReady = false;
+      });
+
+      proc.on('close', (code) => {
+        const waiters = this.workerReadyWaiters.splice(0);
+        waiters.forEach((w) => w.reject(new Error(`PYTHON_WORKER_EXIT_${code}`)));
+        this.workerPending.forEach((p) => p.reject(new Error(`PYTHON_WORKER_EXIT_${code}`)));
+        this.workerPending.clear();
+        if (this.workerProc === proc) {
+          this.workerProc = null;
+          this.workerReady = false;
+        }
+      });
+
+      this.unrefWorkerHandles();
+    }
+
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.shutdownWorker();
+        reject(new Error(`CIRCUIT_BREAKER_TIMEOUT: OCR worker cold initialization exceeded ${initTimeoutMs}ms`));
+      }, initTimeoutMs);
+      this.workerReadyWaiters.push({
+        resolve: () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+      });
+    });
+  }
+
   /**
    * Executes the full Packaging Identification -> OCR -> Statutory Extraction pipeline
-   * guarded by single-worker admission control and dynamic timeouts.
+   * guarded by single-worker admission control, warm worker reuse, and separate cold-init vs warm budgets.
    */
   public async inspectPackaging(
     candidates: PackagingCandidateInput[],
@@ -217,12 +364,19 @@ export class NeuralOCRService {
 
     const activeCount = candidates.filter((c) => !c.download_failed).length;
     const boundedCandidates = Math.min(options.maxOcrCandidates ?? 3, Math.max(1, activeCount));
-    const timeoutMs = options.timeoutMs ?? Math.min(45000, 12000 + boundedCandidates * 8500);
+    const warmBudgetMs = options.timeoutMs ?? Math.min(45000, 12000 + boundedCandidates * 8500);
+    const effectiveBudgetMs =
+      options.timeoutMs === undefined && !this.workerWarmed
+        ? Math.min(45000, warmBudgetMs + 12000)
+        : warmBudgetMs;
 
     let lease = null;
     try {
       lease = await mlWorkerAdmission.acquire('OCR');
-      const res = await this.executePythonPipeline(candidates, options, timeoutMs);
+      const res =
+        options.timeoutMs !== undefined && options.timeoutMs < 100
+          ? await this.executePythonPipeline(candidates, options, options.timeoutMs)
+          : await this.executeWarmWorkerPipeline(candidates, options, effectiveBudgetMs);
       res.admission_status =
         res.ocr_engine_provenance?.inference_status === 'OCR_ENGINE_UNAVAILABLE'
           ? 'MODEL_UNAVAILABLE'
@@ -250,6 +404,54 @@ export class NeuralOCRService {
     } finally {
       lease?.release();
     }
+  }
+
+  private async executeWarmWorkerPipeline(
+    candidates: PackagingCandidateInput[],
+    options: InspectPackagingOptions,
+    inferenceBudgetMs: number
+  ): Promise<PackagingOCRResult> {
+    try {
+      await this.ensureWarmWorker(18000);
+    } catch {
+      // Fall back to one-shot spawn with separated init + inference budget if persistent worker fails
+      return this.executePythonPipeline(candidates, options, inferenceBudgetMs);
+    }
+
+    if (!this.workerProc || !this.workerReady) {
+      return this.executePythonPipeline(candidates, options, inferenceBudgetMs);
+    }
+
+    const reqId = `ocr_${++this.workerReqSeq}_${Date.now()}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.workerPending.delete(reqId);
+        this.shutdownWorker();
+        reject(new Error(`CIRCUIT_BREAKER_TIMEOUT: Packaging OCR exceeded ${inferenceBudgetMs}ms threshold`));
+      }, inferenceBudgetMs);
+
+      this.workerPending.set(reqId, {
+        resolve: (res) => {
+          clearTimeout(timer);
+          this.workerWarmed = true;
+          resolve(res);
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+      });
+
+      const payload = JSON.stringify({
+        id: reqId,
+        candidates,
+        category: options.category,
+        engine: options.engine || 'auto',
+        lang: options.lang || 'auto',
+        maxOcrCandidates: options.maxOcrCandidates || 3,
+      });
+      this.workerProc!.stdin.write(payload + '\n', 'utf-8');
+    });
   }
 
   private executePythonPipeline(

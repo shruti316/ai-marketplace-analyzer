@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -56,11 +56,11 @@ export const PriceCorridorChart: React.FC<PriceCorridorChartProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
           <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)]">
             <span className="text-[10px] uppercase font-mono text-[var(--text-3)] font-bold">Observed Price</span>
-            <p className="text-sm font-bold text-[#16131F] mt-0.5">{obs ? formatInr(obs) : 'Unlisted'}</p>
+            <p className="text-sm font-bold text-[#39322D] mt-0.5">{obs ? formatInr(obs) : 'Unlisted'}</p>
           </div>
           <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)]">
             <span className="text-[10px] uppercase font-mono text-[var(--text-3)] font-bold">Claimed MRP</span>
-            <p className="text-sm font-bold text-[#16131F] mt-0.5">{mrp ? formatInr(mrp) : 'N/A'}</p>
+            <p className="text-sm font-bold text-[#39322D] mt-0.5">{mrp ? formatInr(mrp) : 'N/A'}</p>
           </div>
           <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)] col-span-2 sm:col-span-1">
             <span className="text-[10px] uppercase font-mono text-[var(--text-3)] font-bold">Discount</span>
@@ -120,7 +120,7 @@ export const PriceCorridorChart: React.FC<PriceCorridorChartProps> = ({
             </span>
           </div>
           <p className="text-[11px] text-[var(--text-3)] mt-0.5">
-            Peer listings in our catalogue for category: <strong className="text-[#16131F]">{categoryName}</strong>
+            Peer listings in our catalogue for category: <strong className="text-[#39322D]">{categoryName}</strong>
           </p>
         </div>
 
@@ -139,16 +139,16 @@ export const PriceCorridorChart: React.FC<PriceCorridorChartProps> = ({
       <div className="h-64 w-full relative">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={data} margin={{ top: 25, right: 30, left: 0, bottom: 15 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(193,160,172,0.3)" vertical={false} />
+            <CartesianGrid strokeDasharray="3 3" stroke="rgba(184,169,154,0.3)" vertical={false} />
 
             <XAxis
               dataKey="price"
               type="number"
               domain={[minRange, maxRange]}
               tickFormatter={formatInr}
-              tick={{ fill: '#6F5B68', fontSize: 10, fontFamily: 'monospace' }}
-              axisLine={{ stroke: 'rgba(193,160,172,0.35)' }}
-              tickLine={{ stroke: 'rgba(193,160,172,0.35)' }}
+              tick={{ fill: '#82776E', fontSize: 10, fontFamily: 'monospace' }}
+              axisLine={{ stroke: 'rgba(184,169,154,0.35)' }}
+              tickLine={{ stroke: 'rgba(184,169,154,0.35)' }}
             />
 
             <YAxis hide domain={[0, 120]} />
@@ -160,7 +160,7 @@ export const PriceCorridorChart: React.FC<PriceCorridorChartProps> = ({
               }}
               labelFormatter={(label: any) => `Price: ${formatInr(Number(label))}`}
               contentStyle={{
-                backgroundColor: '#16131F',
+                backgroundColor: '#39322D',
                 border: '1px solid rgba(255,255,255,0.1)',
                 borderRadius: '8px',
                 fontSize: '11px',
@@ -171,13 +171,13 @@ export const PriceCorridorChart: React.FC<PriceCorridorChartProps> = ({
             {/* Q1 Corridor Floor */}
             <ReferenceLine
               x={q1}
-              stroke="#0B5B3B"
+              stroke="#35543E"
               strokeDasharray="3 3"
               strokeWidth={1.5}
               label={{
                 value: `Q1: ${formatInr(q1)}`,
                 position: 'insideTopLeft',
-                fill: '#0B5B3B',
+                fill: '#35543E',
                 fontSize: 10,
                 fontFamily: 'monospace',
               }}
@@ -186,13 +186,13 @@ export const PriceCorridorChart: React.FC<PriceCorridorChartProps> = ({
             {/* Q3 Corridor Ceiling */}
             <ReferenceLine
               x={q3}
-              stroke="#0B5B3B"
+              stroke="#35543E"
               strokeDasharray="3 3"
               strokeWidth={1.5}
               label={{
                 value: `Q3: ${formatInr(q3)}`,
                 position: 'insideTopRight',
-                fill: '#0B5B3B',
+                fill: '#35543E',
                 fontSize: 10,
                 fontFamily: 'monospace',
               }}
@@ -202,13 +202,13 @@ export const PriceCorridorChart: React.FC<PriceCorridorChartProps> = ({
             {mrp > 0 && (
               <ReferenceLine
                 x={mrp}
-                stroke="#6B2D5C"
+                stroke="#7A5448"
                 strokeDasharray="4 4"
                 strokeWidth={2}
                 label={{
                   value: `Claimed MRP: ${formatInr(mrp)}`,
                   position: 'top',
-                  fill: '#6B2D5C',
+                  fill: '#7A5448',
                   fontSize: 10,
                   fontWeight: 700,
                   fontFamily: 'monospace',
@@ -225,7 +225,7 @@ export const PriceCorridorChart: React.FC<PriceCorridorChartProps> = ({
               label={{
                 value: `Median: ${formatInr(med)}`,
                 position: 'insideTopLeft',
-                fill: '#0B5B3B',
+                fill: '#35543E',
                 fontSize: 10,
                 fontFamily: 'monospace',
               }}
@@ -241,7 +241,7 @@ export const PriceCorridorChart: React.FC<PriceCorridorChartProps> = ({
                 label={{
                   value: `Anomaly: ${formatInr(fake)}`,
                   position: 'insideTopRight',
-                  fill: '#8C1D2B',
+                  fill: '#8E3D31',
                   fontSize: 10,
                   fontFamily: 'monospace',
                 }}
@@ -253,7 +253,7 @@ export const PriceCorridorChart: React.FC<PriceCorridorChartProps> = ({
               x={obs}
               y={obsDensity}
               r={7}
-              fill="#6B2D5C"
+              fill="#7A5448"
               stroke="#FFFFFF"
               strokeWidth={2}
             />

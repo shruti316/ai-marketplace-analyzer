@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { Sidebar } from './Sidebar';
@@ -14,6 +14,10 @@ export const AppLayout: React.FC = () => {
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(() => {
     return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('cmdk') === 'true';
   });
+
+  const handleCloseDrawer = useCallback(() => {
+    setIsMobileDrawerOpen(false);
+  }, []);
 
   useEffect(() => {
     localStorage.setItem('sidebar_collapsed', String(isCollapsed));
@@ -32,7 +36,7 @@ export const AppLayout: React.FC = () => {
   }, []);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#F8EDF2] text-[#16131F]">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#F8F4EE] text-[#39322D]">
       {/* Sonner Toast Notifications */}
       <Toaster
         position="top-right"
@@ -43,8 +47,10 @@ export const AppLayout: React.FC = () => {
           style: {
             borderRadius: '16px',
             fontFamily: 'inherit',
-            boxShadow: '0 12px 32px rgba(22, 19, 31, 0.12)',
-            border: '1px solid rgba(193, 160, 172, 0.35)',
+            background: '#FFFCF8',
+            color: '#39322D',
+            boxShadow: '0 10px 28px rgba(57, 50, 45, 0.08)',
+            border: '1px solid #E8DED3',
           },
         }}
       />
@@ -61,10 +67,10 @@ export const AppLayout: React.FC = () => {
         onToggleCollapse={() => setIsCollapsed((prev) => !prev)}
       />
 
-      {/* Mobile Drawer */}
+      {/* Mobile & Tablet Drawer */}
       <MobileDrawer
         isOpen={isMobileDrawerOpen}
-        onClose={() => setIsMobileDrawerOpen(false)}
+        onClose={handleCloseDrawer}
       />
 
       {/* Main Workspace Area */}

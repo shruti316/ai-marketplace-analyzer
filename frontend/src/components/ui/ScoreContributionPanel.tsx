@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { motion } from 'framer-motion';
 import { TrendingUp, Camera, FileCheck, MessageSquare, Info, ShieldCheck, Globe, AlertTriangle } from 'lucide-react';
 import { ProductIntelligenceReport, ModalityContribution } from '../../services/investigateService';
@@ -190,7 +190,7 @@ export const ScoreContributionPanel: React.FC<ScoreContributionPanelProps> = ({
 
   return (
     <div
-      className={`glow-card rounded-[24px] p-6 sm:p-7 border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] bg-white space-y-5 ${className}`}
+      className={`glow-card rounded-[24px] p-6 sm:p-7 border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)] bg-white space-y-5 ${className}`}
       role="region"
       aria-label="Score Contribution Breakdown"
     >
@@ -247,7 +247,7 @@ export const ScoreContributionPanel: React.FC<ScoreContributionPanelProps> = ({
               onMouseLeave={() => onHoverModality?.(null)}
               animate={{
                 scale: isHighlighted ? 1.02 : 1,
-                borderColor: isHighlighted ? 'rgba(107, 45, 92, 0.45)' : 'rgba(193, 160, 172, 0.35)',
+                borderColor: isHighlighted ? 'rgba(107, 45, 92, 0.45)' : 'rgba(184, 169, 154, 0.35)',
               }}
               className={`p-4 rounded-2xl border transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between ${
                 isHighlighted
@@ -305,7 +305,7 @@ export const ScoreContributionPanel: React.FC<ScoreContributionPanelProps> = ({
                           ? 'bg-gradient-to-r from-[var(--ok)] to-[var(--ok-ink)]'
                           : isNegative
                           ? 'bg-gradient-to-r from-[var(--bad)] to-[var(--bad-ink)]'
-                          : 'bg-[#C1A0AC]'
+                          : 'bg-[#B8A99A]'
                       }`}
                     />
                   </div>

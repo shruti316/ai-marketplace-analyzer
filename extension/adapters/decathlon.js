@@ -122,36 +122,37 @@
         ratingCount = parseNumber(countEl.textContent) || 0;
       }
 
-      // Reviews (BazaarVoice / Decathlon Native Reviews)
+      // Reviews (Decathlon SvelteKit PDP Review Cards & Legacy BazaarVoice Containers)
       const reviews = [];
+      const seenReviewKeys = new Set();
       const reviewBlocks = document.querySelectorAll(
-        '.bv-content-summary-body-text, div.review__item, .customer-review-text, div[class*="review-card"], div[class*="reviewItem"], .bv-content-item'
+        '#reviews article, section#reviews [data-test-id*="review-card"], section#reviews [data-test-id*="review-item"], .bv-content-summary-body-text, div.review__item, .customer-review-text, div[class*="review-card"], div[class*="reviewItem"], .bv-content-item'
       );
 
       for (const block of reviewBlocks) {
         let star = 5;
-        const starEl = block.querySelector('.bv-rating-ratio, [class*="rating"], [class*="star"]');
+        const starEl = block.querySelector('.bv-rating-ratio, [class*="rating"], [class*="star"], [aria-label*="out of 5"]');
         if (starEl) {
-          const num = parseNumber(starEl.textContent);
+          const num = parseNumber(starEl.getAttribute('aria-label') || starEl.textContent);
           if (num && num >= 1 && num <= 5) star = Math.round(num);
         }
 
         let reviewTitle = '';
-        const titleEl = block.querySelector('.bv-content-title, .review-title, [class*="title"]');
+        const titleEl = block.querySelector('.bv-content-title, .review-title, h3, h4, [class*="title"]');
         if (titleEl) {
           reviewTitle = titleEl.textContent.trim();
         }
 
         let text = '';
-        const textEl = block.querySelector('.bv-content-summary-body-text, .review__item-body, .review-text, p[class*="comment"]') || block;
+        const textEl = block.querySelector('.bv-content-summary-body-text, .review__item-body, .review-text, p[class*="comment"], p') || block;
         if (textEl) {
           text = textEl.textContent.trim();
         }
 
         let date = '';
-        const dateEl = block.querySelector('.bv-content-datetime, .review-date, [class*="date"]');
+        const dateEl = block.querySelector('.bv-content-datetime, .review-date, time, [class*="date"]');
         if (dateEl) {
-          date = dateEl.textContent.trim();
+          date = dateEl.getAttribute('datetime') || dateEl.textContent.trim();
         }
 
         let author = 'Decathlon Athlete / Buyer';
@@ -161,8 +162,10 @@
         }
 
         const isVerified = Boolean(block.querySelector('[class*="verified"], [class*="certified"], .bv-badge-verified')) || /verified/i.test(block.textContent);
+        const dedupeKey = `${author}::${text}`.toLowerCase();
 
-        if (text && text.length > 3 && !/^(read more|verified|helpful)/i.test(text)) {
+        if (text && text.length > 3 && !/^(read more|verified|helpful)/i.test(text) && !seenReviewKeys.has(dedupeKey)) {
+          seenReviewKeys.add(dedupeKey);
           reviews.push({
             rating: star,
             title: reviewTitle || undefined,

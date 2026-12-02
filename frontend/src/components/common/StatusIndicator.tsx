@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { cn } from '../../lib/utils';
 
 export interface StatusIndicatorProps {
@@ -38,7 +38,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({ status, label,
         )}
         <span className={cn('relative inline-flex rounded-full h-2 w-2', dotColors[status])} />
       </span>
-      {label && <span className="text-[#4A3F4B]">{label}</span>}
+      {label && <span className="text-[#51463E]">{label}</span>}
     </div>
   );
 };

@@ -17,6 +17,7 @@ import fs from 'fs';
 import path from 'path';
 import { neuralVisionService } from '../src/modules/investigate/neural_vision_service';
 import { investigationOrchestrator } from '../src/modules/investigate/investigation_orchestrator';
+import { closeApplicationPool } from '../src/config/database';
 
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
 const REF_IMG_DIR = path.join(PROJECT_ROOT, 'data/reference_catalog_images');
@@ -323,7 +324,11 @@ async function runMilestone42RemediationTests() {
   console.log('=============================================================================');
 }
 
-runMilestone42RemediationTests().catch((err) => {
-  console.error('[FATAL TEST ERROR]', err);
-  process.exit(1);
-});
+runMilestone42RemediationTests()
+  .catch((err) => {
+    console.error('[FATAL TEST ERROR]', err);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await closeApplicationPool();
+  });

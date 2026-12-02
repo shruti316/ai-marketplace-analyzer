@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { useAuth } from '../../hooks/useAuth';
@@ -21,7 +21,7 @@ export const SettingsPage: React.FC = () => {
   return (
     <div className="space-y-6 max-w-4xl pb-12 animate-fadeIn">
       <div className="pb-2 border-b border-[var(--line)]">
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#16131F] font-heading">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#39322D] font-heading">
           Platform Settings
         </h1>
         <p className="text-xs text-[var(--text-3)] mt-1">
@@ -36,14 +36,14 @@ export const SettingsPage: React.FC = () => {
             <div className="flex items-center gap-3">
               <UserCheck className="w-5 h-5 text-[var(--accent)]" />
               <div>
-                <h3 className="text-sm font-semibold text-[#16131F] font-heading">User Account Profile</h3>
-                <p className="text-xs text-[var(--text-3)]">Authenticated session credentials stored in TiDB Cloud</p>
+                <h3 className="text-base font-semibold text-[#39322D] font-editorial">User Account Profile</h3>
+                <p className="text-xs text-[#82776E]">Authenticated session credentials in active database</p>
               </div>
             </div>
             <button
               onClick={() => refetch()}
               disabled={isFetching}
-              className="text-[var(--text-3)] hover:text-[#16131F] p-1.5 rounded-lg hover:bg-[#F8EDF2] transition-colors cursor-pointer"
+              className="text-[var(--text-3)] hover:text-[#39322D] p-1.5 rounded-lg hover:bg-[#F8F4EE] transition-colors cursor-pointer"
               title="Refresh profile from database"
             >
               <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin text-[var(--accent)]' : ''}`} />
@@ -53,7 +53,7 @@ export const SettingsPage: React.FC = () => {
           {isLoading && !activeUser ? (
             <div className="py-8 flex items-center justify-center gap-2 text-xs text-[var(--text-3)]">
               <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
-              <span>Loading account profile from TiDB database...</span>
+              <span>Loading account profile...</span>
             </div>
           ) : isError && !activeUser ? (
             <div className="py-4 text-xs text-rose-600 flex items-center justify-between">
@@ -66,11 +66,11 @@ export const SettingsPage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div>
                 <label className="text-[var(--text-3)] font-medium">Full Name</label>
-                <p className="font-semibold text-[#16131F] mt-0.5">{activeUser?.fullName || 'Consumer'}</p>
+                <p className="font-semibold text-[#39322D] mt-0.5">{activeUser?.fullName || 'Consumer'}</p>
               </div>
               <div>
                 <label className="text-[var(--text-3)] font-medium">Email Address</label>
-                <p className="font-semibold text-[#16131F] mt-0.5">{activeUser?.email || 'Not available'}</p>
+                <p className="font-semibold text-[#39322D] mt-0.5">{activeUser?.email || 'Not available'}</p>
               </div>
               <div>
                 <label className="text-[var(--text-3)] font-medium">Role Assignment</label>
@@ -95,12 +95,12 @@ export const SettingsPage: React.FC = () => {
           <div className="flex items-center gap-3 pb-3 border-b border-[var(--line)]">
             <ShieldCheck className="w-5 h-5 text-emerald-600" />
             <div>
-              <h3 className="text-sm font-semibold text-[#16131F] font-heading">Security & Token Policies</h3>
+              <h3 className="text-sm font-semibold text-[#39322D] font-heading">Security & Token Policies</h3>
               <p className="text-xs text-[var(--text-3)]">JWT lifecycle and credential isolation</p>
             </div>
           </div>
 
-          <div className="space-y-2 text-xs text-[#4A3F4B] leading-relaxed font-mono">
+          <div className="space-y-2 text-xs text-[#51463E] leading-relaxed font-mono">
             <div className="flex items-center gap-2">
               <Key className="w-4 h-4 text-[var(--accent)] shrink-0" />
               <span>Session tokens are signed with HMAC-SHA256 and expire in 24 hours.</span>
@@ -121,7 +121,7 @@ export const SettingsPage: React.FC = () => {
           <div className="flex items-center gap-3 pb-3 border-b border-[var(--line)]">
             <Bell className="w-5 h-5 text-[var(--accent)]" />
             <div>
-              <h3 className="text-sm font-semibold text-[#16131F] font-heading">Notification Preferences</h3>
+              <h3 className="text-sm font-semibold text-[#39322D] font-heading">Notification Preferences</h3>
               <p className="text-xs text-[var(--text-3)]">Configure real-time alerts for elevated anomalies</p>
             </div>
           </div>
@@ -129,15 +129,15 @@ export const SettingsPage: React.FC = () => {
           <div className="space-y-3 text-xs">
             <label className="flex items-center gap-3 cursor-pointer">
               <input type="checkbox" defaultChecked className="rounded bg-[var(--canvas)] border-[var(--line)] text-[var(--accent)] focus:ring-[var(--accent)]" />
-              <span className="text-[#4A3F4B]">Alert on Tier 3 Elevated Multimodal Anomalies</span>
+              <span className="text-[#51463E]">Alert on Tier 3 Elevated Multimodal Anomalies</span>
             </label>
             <label className="flex items-center gap-3 cursor-pointer">
               <input type="checkbox" defaultChecked className="rounded bg-[var(--canvas)] border-[var(--line)] text-[var(--accent)] focus:ring-[var(--accent)]" />
-              <span className="text-[#4A3F4B]">Flag cross-platform pricing discrepancies exceeding 35%</span>
+              <span className="text-[#51463E]">Flag cross-platform pricing discrepancies exceeding 35%</span>
             </label>
             <label className="flex items-center gap-3 cursor-pointer">
               <input type="checkbox" className="rounded bg-[var(--canvas)] border-[var(--line)] text-[var(--accent)] focus:ring-[var(--accent)]" />
-              <span className="text-[#4A3F4B]">Daily anomaly digest summary</span>
+              <span className="text-[#51463E]">Daily anomaly digest summary</span>
             </label>
           </div>
         </Card>

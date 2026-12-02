@@ -254,8 +254,12 @@ function fetchSingleHopPinned(
         port: target.url.port ? Number(target.url.port) : target.url.protocol === 'https:' ? 443 : 80,
         path: `${target.url.pathname}${target.url.search}`,
         method: 'GET',
-        lookup: (_hostname, _lookupOpts, cb) => {
-          cb(null, target.pinnedIp, target.family);
+        lookup: (_hostname, lookupOpts, cb) => {
+          if (lookupOpts && (lookupOpts as any).all) {
+            (cb as any)(null, [{ address: target.pinnedIp, family: target.family }]);
+          } else {
+            cb(null, target.pinnedIp, target.family);
+          }
         },
         headers: {
           Accept: 'image/jpeg,image/png,image/webp,image/*;q=0.8',

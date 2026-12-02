@@ -326,4 +326,105 @@ describe('Real Marketplace Review Extraction & Provenance Audit Suite', () => {
     assert.strictEqual(result.reviews_analyzed, 0);
     assert.ok(result.provenance_note.includes('anti-bot gate') || result.provenance_note.includes('blocked'));
   });
+
+  it('11. Multilingual Hindi/Hinglish & Unicode SHA-256 Deduplication + Count Ordering Invariant', async () => {
+    const hindiHash1 = reviewRetrieverService.computeReviewHash('यह जूता बिल्कुल नकली है, बहुत खराब क्वालिटी।');
+    const hindiHash2 = reviewRetrieverService.computeReviewHash('सोल बहुत आरामदायक है और डिजाइन शानदार है।');
+    assert.notStrictEqual(hindiHash1, hindiHash2, 'Distinct Hindi Devanagari reviews must produce distinct SHA-256 hashes');
+
+    const candidateReviews = [
+      { text: 'यह जूता बहुत आरामदायक है और सोल अच्छा है।', rating: 5, author: 'रमेश' },
+      { text: 'यह जूता बहुत आरामदायक है और सोल अच्छा है।', rating: 5, author: 'रमेश_copy' },
+      { text: 'Paisa vasool shoes, delivery on time and box intact.', rating: 5, author: 'Vikash' },
+      { text: 'Ghatiya stitching aur bilkul nakli maal bheja hai.', rating: 1, author: 'Suman' },
+    ];
+
+    const retrieved = await reviewRetrieverService.retrieveAndValidateReviews({
+      marketplace: 'Decathlon India',
+      productTitle: 'Running Shoes',
+      brand: 'DECATHLON',
+      inputReviews: candidateReviews,
+      claimedStarRating: 4.7,
+      ratingsCount: 4760,
+    });
+
+    assert.strictEqual(retrieved.reviews_retrieved, 4);
+    assert.strictEqual(retrieved.unique_reviews_count, 3);
+    assert.strictEqual(retrieved.reviews_quarantined, 1);
+    assert.strictEqual(retrieved.reviews_analyzed, 3);
+    assert.ok(retrieved.reviews_analyzed <= retrieved.reviews_eligible && retrieved.reviews_eligible <= retrieved.reviews_retrieved);
+
+    const nlp = reviewNlpEngine.analyzeReviews(retrieved.eligible_review_items, {
+      category: 'Footwear',
+      productTitle: 'Running Shoes',
+      claimedStarRating: 4.7,
+      ratingsCount: 4760,
+    });
+    assert.strictEqual(nlp.analysis_method, 'DETERMINISTIC_LEXICON_ABSA_V2_1');
+    assert.strictEqual(nlp.neural_model_status?.supervised_heads_trained, false);
+    assert.strictEqual(nlp.neural_model_status?.active_in_production, false);
+    assert.ok(nlp.suspicious_patterns.counterfeit_complaints_count >= 1, 'Must detect Hinglish fake complaint');
+    assert.ok(nlp.aspects.some(a => a.key === 'packaging_delivery' && a.mention_count > 0), 'Footwear ABSA must evaluate Delivery & Packaging');
+  });
+
+  it('12. Rating Count vs Written Review Count Separation & Myntra __myx Parsing', async () => {
+    const partialOnly = await reviewRetrieverService.retrieveAndValidateReviews({
+      marketplace: 'Amazon India',
+      productTitle: 'Test Running Shoes',
+      brand: 'Nike',
+      claimedStarRating: 4.4,
+      ratingsCount: 18000,
+    });
+    assert.strictEqual(partialOnly.status, 'PARTIAL');
+    assert.strictEqual(partialOnly.published_ratings_count, 18000);
+    assert.strictEqual(partialOnly.reviews_discovered, 0, 'Rating count 18000 must not be misrepresented as discovered written reviews');
+    assert.strictEqual(partialOnly.reviews_retrieved, 0);
+    assert.strictEqual(partialOnly.reviews_analyzed, 0);
+
+    const myntraHtml = `<script>window.__myx = ${JSON.stringify({
+      pdpData: {
+        id: 2484487,
+        name: 'Roadster Men Sneakers',
+        brand: { name: 'Roadster' },
+        price: { discounted: 1299, mrp: 2499 },
+        ratings: {
+          averageRating: 4.3,
+          totalCount: 920,
+          reviewInfo: {
+            topReviews: [
+              { review: 'Comfortable shoes for daily walking and great value.', userRating: 5, userName: 'Arjun', updatedAt: '2026-10-12' },
+              { review: 'Size fits tight near toe area after long wear.', userRating: 2, userName: 'Kiran', updatedAt: '2026-10-15' },
+            ],
+          },
+        },
+      },
+    })}</script>`;
+    const embedded = urlRetrieverService.parseEmbeddedState(myntraHtml);
+    assert.strictEqual(embedded.brand, 'Roadster');
+    assert.strictEqual(embedded.price, 1299);
+    assert.strictEqual(embedded.mrp, 2499);
+    assert.strictEqual(embedded.rating, 4.3);
+    assert.strictEqual(embedded.ratings_count, 920);
+    assert.strictEqual(embedded.reviews?.length, 2);
+  });
+
+  it('13. Sentence boundaries and post-negation do not flip "not good. not good" into positive sentiment', () => {
+    const neg = reviewNlpEngine.analyzeSentenceSentiment('not good. not good anduncomfortable');
+    assert.ok(neg.score < -0.15, `Expected negative score for repeated "not good", got ${neg.score}`);
+
+    const hinglishPostNeg = reviewNlpEngine.analyzeSentenceSentiment('fitting sahi nahi hai, paisa vasool nahi');
+    assert.ok(hinglishPostNeg.score < -0.15, `Expected negative score for Hindi post-negation, got ${hinglishPostNeg.score}`);
+
+    const reviewReport = reviewNlpEngine.analyzeReviews([
+      { review_text: 'not good. not good anduncomfortable', review_title: 'Not satisfied', source_type: 'LIVE_SCRAPED', rating: 2 },
+    ], { category: 'Footwear', productTitle: 'Women Running Shoes' });
+    assert.ok((reviewReport.overall_sentiment_score ?? 0) < -0.15, `Expected negative overall sentiment score, got ${reviewReport.overall_sentiment_score}`);
+    assert.strictEqual(reviewReport.sentiment_distribution.negative_percentage, 100);
+
+    const hindiCounterfeitReport = reviewNlpEngine.analyzeReviews([
+      { review_text: 'सोल 2 हफ्ते में खराब हो गया, पैसा बर्बाद और नकली लग रहा है।', source_type: 'MANUAL_USER_IMPORT' },
+    ], { category: 'Footwear', productTitle: 'Women Running Shoes' });
+    assert.strictEqual(hindiCounterfeitReport.suspicious_patterns.counterfeit_complaints_count, 1, 'Hindi counterfeit keyword नकली must be detected with Devanagari vowel signs preserved');
+    assert.ok((hindiCounterfeitReport.overall_sentiment_score ?? 0) < -0.30);
+  });
 });

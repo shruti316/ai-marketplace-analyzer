@@ -27,9 +27,9 @@ describe('Button Component', () => {
 
   it('applies variant classes correctly', () => {
     const { rerender } = render(<Button variant="primary">Primary</Button>);
-    expect(screen.getByRole('button')).toHaveClass('bg-[#16131F]');
+    expect(screen.getByRole('button')).toHaveClass('bg-[#39322D]');
 
     rerender(<Button variant="danger">Danger</Button>);
-    expect(screen.getByRole('button')).toHaveClass('bg-rose-600');
+    expect(screen.getByRole('button')).toHaveClass('bg-[#9B4A3C]');
   });
 });
