@@ -39,6 +39,8 @@ export const InvestigationWorkspacePage: React.FC = () => {
   const [attachedImageName, setAttachedImageName] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [buyerReviewImages, setBuyerReviewImages] = useState<Array<{ name: string; base64: string }>>([]);
+  const buyerFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // 3. Listing Parameters & Price Corridor state (Section 3)
   const [title, setTitle] = useState<string>('');
@@ -334,6 +336,26 @@ export const InvestigationWorkspacePage: React.FC = () => {
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  const handleBuyerPhotosSelected = async (files: FileList) => {
+    const valid = Array.from(files)
+      .filter((f) => f.type.startsWith('image/') && f.size <= 10 * 1024 * 1024)
+      .slice(0, Math.max(0, 6 - buyerReviewImages.length));
+    if (valid.length === 0) return;
+
+    const encoded = await Promise.all(
+      valid.map(
+        (file) =>
+          new Promise<{ name: string; base64: string }>((resolve, reject) => {
+            const r = new FileReader();
+            r.onload = () => resolve({ name: file.name, base64: r.result as string });
+            r.onerror = () => reject(new Error('Failed to read buyer photo'));
+            r.readAsDataURL(file);
+          })
+      )
+    );
+    setBuyerReviewImages((prev) => [...prev, ...encoded].slice(0, 6));
+  };
+
   // Calculate discount percentage
   const numPrice = Number(observedPrice) || 0;
   const numMrp = Number(mrp) || 0;
@@ -385,6 +407,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
       const payload: any = {
         url: url.trim() || undefined,
         image_base64: attachedImageBase64 || undefined,
+        buyer_review_images: buyerReviewImages.length > 0 ? buyerReviewImages.map((b) => b.base64) : undefined,
         image_url: extractedImageUrl || undefined,
         product_title: cleanTitle,
         brand: brand.trim() || undefined,
@@ -744,6 +767,51 @@ export const InvestigationWorkspacePage: React.FC = () => {
                 />
               </div>
             )}
+
+            <div className="pt-2 space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-2)]">
+                <span>Buyer Review Photos (Optional fallback, max 6)</span>
+                <button
+                  type="button"
+                  onClick={() => buyerFileInputRef.current?.click()}
+                  disabled={isAnalyzing || buyerReviewImages.length >= 6}
+                  className="text-[var(--accent)] underline cursor-pointer disabled:opacity-50"
+                >
+                  + Add buyer photos
+                </button>
+              </div>
+              <input
+                ref={buyerFileInputRef}
+                type="file"
+                multiple
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(e) => {
+                  if (e.target.files) handleBuyerPhotosSelected(e.target.files);
+                }}
+                className="hidden"
+              />
+              {buyerReviewImages.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {buyerReviewImages.map((bImg, idx) => (
+                    <div key={idx} className="relative group">
+                      <img
+                        src={bImg.base64}
+                        alt={`Buyer upload ${idx + 1}`}
+                        className="h-12 w-12 rounded-lg object-cover border border-[var(--line)]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setBuyerReviewImages((prev) => prev.filter((_, i) => i !== idx))}
+                        className="absolute -top-1.5 -right-1.5 p-0.5 rounded-full bg-white border border-[var(--line)] text-rose-600 shadow-xs"
+                        title="Remove buyer photo"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Section 3 (Right Column, 7 cols): Listing Parameters & Price Corridor */}

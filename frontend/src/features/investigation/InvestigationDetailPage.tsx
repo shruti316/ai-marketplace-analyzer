@@ -47,6 +47,7 @@ import { TrustScoreDial } from '../../components/ui/TrustScoreDial';
 import { ScoreContributionPanel } from '../../components/ui/ScoreContributionPanel';
 import { PriceCorridorChart } from '../../components/charts/PriceCorridorChart';
 import { OcrOverlayViewer } from '../../components/vision/OcrOverlayViewer';
+import { ListingVsBuyerPhotosCard } from '../../components/vision/ListingVsBuyerPhotosCard';
 import { AssistantDrawer } from '../assistant/AssistantDrawer';
 import {
   investigateService,
@@ -2254,6 +2255,9 @@ export const InvestigationDetailPage: React.FC = () => {
               );
             })()}
           </div>
+
+          {/* SECTION 6 SUB-BLOCK: LISTING VS BUYER PHOTOS */}
+          <ListingVsBuyerPhotosCard comparison={(s6 as any)?.listing_vs_buyer_photos} />
 
           {/* SECTION 6 SUB-BLOCK: PACKAGING IMAGE DETECTION & OCR EVIDENCE */}
           <div id="tech-ocr" className="space-y-3 scroll-mt-24">

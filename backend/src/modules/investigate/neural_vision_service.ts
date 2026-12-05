@@ -72,6 +72,45 @@ export interface QualityGateResult {
   provisional_thresholds?: Record<string, any> | null;
 }
 
+export interface ImageComparisonPair {
+  target_index: number;
+  target_image_url?: string | null;
+  best_listing_index: number | null;
+  best_listing_image_url?: string | null;
+  best_listing_blur_score?: number | null;
+  clip_similarity: number | null;
+  foreground_color_diff: number | null;
+  foreground_reliable: boolean;
+  color_status: 'ASSESSED' | 'UNASSESSED' | string;
+  target_blur_score?: number | null;
+  verdict: 'CONSISTENT' | 'DIFFERENT' | 'CANNOT TELL' | string;
+  reason: string;
+}
+
+export interface ImageSetComparisonResult {
+  status: 'ASSESSED' | 'UNASSESSED' | string;
+  pairs: ImageComparisonPair[];
+  summary: {
+    total: number;
+    consistent: number;
+    different: number;
+    cannot_tell: number;
+  };
+  thresholds_status: string;
+  provisional_thresholds?: Record<string, any> | null;
+  zero_penalty_applied: boolean;
+  note?: string;
+}
+
+export const UNASSESSED_IMAGE_SET_COMPARISON = (note: string): ImageSetComparisonResult => ({
+  status: 'UNASSESSED',
+  pairs: [],
+  summary: { total: 0, consistent: 0, different: 0, cannot_tell: 0 },
+  thresholds_status: 'PROVISIONAL_PENDING_USER_CALIBRATION',
+  zero_penalty_applied: true,
+  note,
+});
+
 export interface MeasuredImageQuality {
   width: number;
   height: number;
@@ -124,6 +163,94 @@ export class NeuralVisionService {
       if (fs.existsSync(c)) return c;
     }
     return path.resolve(process.cwd(), 'src/cv/clip_onnx_inference.py');
+  }
+
+  private static resolveComparatorScriptPath(): string {
+    const candidates = [
+      path.resolve(process.cwd(), 'src/cv/image_comparator.py'),
+      path.resolve(process.cwd(), '../src/cv/image_comparator.py'),
+      path.resolve(__dirname, '../../../../src/cv/image_comparator.py'),
+    ];
+    for (const c of candidates) {
+      if (fs.existsSync(c)) return c;
+    }
+    return path.resolve(process.cwd(), 'src/cv/image_comparator.py');
+  }
+
+  /**
+   * Compares two anonymized image sets (e.g. listing vs buyer review photos, or brand vs marketplace)
+   * using CLIP ViT-B/32 similarity + foreground CIELAB colour difference.
+   */
+  public async compareImageSets(params: {
+    listingImages: Array<{ image_base64?: string; image_url?: string | null }>;
+    targetImages: Array<{ image_base64?: string; image_url?: string | null }>;
+    buyerVariantKnown?: boolean;
+    timeoutMs?: number;
+  }): Promise<ImageSetComparisonResult> {
+    if (!params.listingImages.length || !params.targetImages.length) {
+      return UNASSESSED_IMAGE_SET_COMPARISON('Listing or comparison photos absent (UNASSESSED, zero penalty).');
+    }
+    const scriptPath = NeuralVisionService.resolveComparatorScriptPath();
+    if (!fs.existsSync(scriptPath)) {
+      return UNASSESSED_IMAGE_SET_COMPARISON('Image comparator script unavailable (UNASSESSED, zero penalty).');
+    }
+
+    const timeoutMs = params.timeoutMs ?? 20000;
+    let lease = null;
+    let tempJsonPath: string | null = null;
+    try {
+      lease = await mlWorkerAdmission.acquire('CLIP');
+      tempJsonPath = path.join(os.tmpdir(), `img_cmp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.json`);
+      fs.writeFileSync(
+        tempJsonPath,
+        JSON.stringify({
+          listing_images: params.listingImages,
+          target_images: params.targetImages,
+          buyer_variant_known: Boolean(params.buyerVariantKnown),
+        })
+      );
+
+      const pythonPath = NeuralVisionService.resolvePythonPath();
+      return await new Promise<ImageSetComparisonResult>((resolve) => {
+        const proc = spawn(pythonPath, [scriptPath, '--input-json', tempJsonPath!]);
+        let timedOut = false;
+        let stdout = '';
+        let stderr = '';
+        const timer = setTimeout(() => {
+          timedOut = true;
+          proc.kill('SIGTERM');
+          resolve(UNASSESSED_IMAGE_SET_COMPARISON(`Image comparison timed out after ${timeoutMs}ms (UNASSESSED).`));
+        }, timeoutMs);
+
+        proc.stdout.on('data', (c) => { stdout += c.toString(); });
+        proc.stderr.on('data', (c) => { stderr += c.toString(); });
+        proc.on('error', (err) => {
+          clearTimeout(timer);
+          resolve(UNASSESSED_IMAGE_SET_COMPARISON(`Comparator spawn failed: ${err.message}`));
+        });
+        proc.on('close', (code) => {
+          clearTimeout(timer);
+          if (timedOut) return;
+          if (code !== 0) {
+            resolve(UNASSESSED_IMAGE_SET_COMPARISON(`Comparator exited ${code}: ${stderr.trim() || 'UNASSESSED'}`));
+            return;
+          }
+          try {
+            const parsed = JSON.parse(stdout);
+            resolve(parsed as ImageSetComparisonResult);
+          } catch (e: any) {
+            resolve(UNASSESSED_IMAGE_SET_COMPARISON(`Comparator output parse error: ${e.message}`));
+          }
+        });
+      });
+    } catch (err: any) {
+      return UNASSESSED_IMAGE_SET_COMPARISON(err?.message || 'Image comparison admission unavailable (UNASSESSED).');
+    } finally {
+      lease?.release();
+      if (tempJsonPath && fs.existsSync(tempJsonPath)) {
+        try { fs.unlinkSync(tempJsonPath); } catch { /* ignore */ }
+      }
+    }
   }
 
   /**

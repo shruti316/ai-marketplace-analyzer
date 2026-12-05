@@ -138,6 +138,35 @@ export interface FiveDimensionTrustResult {
   };
 }
 
+export interface ImageComparisonPair {
+  target_index: number;
+  target_image_url?: string | null;
+  best_listing_index: number | null;
+  best_listing_image_url?: string | null;
+  best_listing_blur_score?: number | null;
+  clip_similarity: number | null;
+  foreground_color_diff: number | null;
+  foreground_reliable: boolean;
+  color_status: 'ASSESSED' | 'UNASSESSED' | string;
+  target_blur_score?: number | null;
+  verdict: 'CONSISTENT' | 'DIFFERENT' | 'CANNOT TELL' | string;
+  reason: string;
+}
+
+export interface ListingVsBuyerPhotosResult {
+  status: 'ASSESSED' | 'UNASSESSED' | string;
+  pairs: ImageComparisonPair[];
+  summary: {
+    total: number;
+    consistent: number;
+    different: number;
+    cannot_tell: number;
+  };
+  thresholds_status: string;
+  zero_penalty_applied: boolean;
+  note?: string;
+}
+
 export interface ProductIntelligenceReport {
   investigation_id: string;
   timestamp: string;
@@ -352,6 +381,7 @@ export interface ProductIntelligenceReport {
       evidence_provenance: string;
       verdict?: string;
     };
+    listing_vs_buyer_photos?: ListingVsBuyerPhotosResult | null;
   };
   section_7_price_comparison: {
     price_corridor_analysis: {
@@ -405,6 +435,7 @@ export interface ProductIntelligenceReport {
 export interface PipelineInvestigationPayload {
   url?: string;
   image_base64?: string;
+  buyer_review_images?: string[];
   product_title?: string;
   brand?: string;
   category?: string;

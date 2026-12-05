@@ -16,7 +16,13 @@ import { reviewNlpEngine, ReviewItem } from './review_nlp_engine';
 import { reviewRetrieverService, ReviewLifecycleStatus } from './review_retriever';
 import { decoupledTrustEngine, FiveDimensionTrustResult } from './decoupled_trust_engine';
 import { authenticReferenceCatalog } from './reference_catalog';
-import { neuralVisionService, NeuralVisionAnalysisResult, BestMatchingReference } from './neural_vision_service';
+import {
+  neuralVisionService,
+  NeuralVisionAnalysisResult,
+  BestMatchingReference,
+  ImageSetComparisonResult,
+  UNASSESSED_IMAGE_SET_COMPARISON,
+} from './neural_vision_service';
 import {
   evaluateListingPackagingConflicts,
   ListingPackagingConflicts,
@@ -459,6 +465,7 @@ export interface ProductIntelligenceReport {
       evidence_provenance: string;
       verdict?: string;
     };
+    listing_vs_buyer_photos?: ImageSetComparisonResult | null;
   };
   section_7_price_comparison: {
     price_corridor_analysis: {
@@ -796,6 +803,79 @@ export class InvestigationOrchestrator {
       ocrCandidates.push(...fetchedGallery);
     }
 
+    // Prepare Listing vs Buyer Review Photos (zero buyer names stored, SSRF-safe fetching, zero score impact)
+    const rawBuyerPhotoInputs = [
+      ...(Array.isArray(input.buyer_review_images) ? input.buyer_review_images : []),
+      ...(Array.isArray((input as any).review_images) ? (input as any).review_images : []),
+    ]
+      .filter((s): s is string => typeof s === 'string' && s.trim().length > 10)
+      .map((s) => s.trim())
+      .slice(0, 6);
+
+    const listingCompareInputs = ocrCandidates
+      .filter(
+        (c) =>
+          Boolean(c.image_base64) &&
+          (c.image_source === 'LISTING_MAIN_IMAGE' ||
+            c.image_source === 'MARKETPLACE_GALLERY' ||
+            c.image_source === 'USER_SUPPLIED_IMAGE')
+      )
+      .map((c) => ({
+        image_base64: c.image_base64!,
+        image_url: c.image_url || (c.image_base64!.startsWith('data:image/') ? c.image_base64! : `data:image/jpeg;base64,${c.image_base64}`),
+      }));
+
+    let buyerCompareInputs: Array<{ image_base64?: string; image_url?: string | null }> = [];
+    if (rawBuyerPhotoInputs.length > 0 && listingCompareInputs.length > 0) {
+      const buyerUrlInputs = rawBuyerPhotoInputs.filter((v) => /^https?:\/\//i.test(v));
+      const buyerB64Inputs = rawBuyerPhotoInputs.filter((v) => !/^https?:\/\//i.test(v));
+      const seenBuyerHashes = new Set<string>();
+
+      for (const b64 of buyerB64Inputs) {
+        try {
+          const rawB64 = b64.includes(',') ? b64.split(',')[1] : b64;
+          const h = crypto.createHash('sha256').update(Buffer.from(rawB64, 'base64')).digest('hex');
+          if (seenBuyerHashes.has(h)) continue;
+          seenBuyerHashes.add(h);
+          const previewDataUrl = b64.startsWith('data:image/') ? b64 : `data:image/jpeg;base64,${rawB64}`;
+          buyerCompareInputs.push({ image_base64: b64, image_url: previewDataUrl });
+        } catch {
+          // Skip malformed base64 cleanly without failing pipeline
+        }
+      }
+
+      if (buyerUrlInputs.length > 0) {
+        const { candidates: fetchedBuyer } = await neuralOcrService.prepareUrlCandidatesDetailed(
+          buyerUrlInputs,
+          'MARKETPLACE_GALLERY',
+          6,
+          { existingHashes: seenBuyerHashes }
+        );
+        for (const fc of fetchedBuyer) {
+          if (fc.image_base64) {
+            buyerCompareInputs.push({
+              image_base64: fc.image_base64,
+              image_url: fc.image_url || null,
+            });
+          }
+        }
+      }
+    }
+
+    const listingVsBuyerPhotos: ImageSetComparisonResult =
+      listingCompareInputs.length > 0 && buyerCompareInputs.length > 0
+        ? await neuralVisionService.compareImageSets({
+            listingImages: listingCompareInputs,
+            targetImages: buyerCompareInputs,
+            buyerVariantKnown: false,
+            timeoutMs: 20000,
+          })
+        : UNASSESSED_IMAGE_SET_COMPARISON(
+            buyerCompareInputs.length === 0 && rawBuyerPhotoInputs.length === 0
+              ? 'No buyer review photos provided or captured (UNASSESSED, zero penalty).'
+              : 'Listing product photos unavailable for pairwise comparison (UNASSESSED, zero penalty).'
+          );
+
     let packagingOcrResult: PackagingOCRResult | null = null;
     if (ocrCandidates.length > 0) {
       try {
@@ -958,6 +1038,7 @@ export class InvestigationOrchestrator {
             title_consistency_match: null,
           },
           modality_status_note: 'Vision analysis unavailable (unable to retrieve or inspect product image). Modality marked unavailable; confidence reduced.',
+          listing_vs_buyer_photos: listingVsBuyerPhotos,
         };
       } else {
         // PRESERVE ZERO-PENALTY INVARIANT: Honest NOT_PROVIDED state (unless supplementary packaging images were supplied)
@@ -982,6 +1063,7 @@ export class InvestigationOrchestrator {
           modality_status_note: packagingOcrResult?.ocr_executed_count
             ? 'Supplementary packaging images inspected via RapidOCR ONNX pipeline. Zero-penalty invariant active.'
             : 'No customer packaging image was uploaded. Visual quality & packaging OCR modalities remain neutral (zero penalty applied).',
+          listing_vs_buyer_photos: listingVsBuyerPhotos,
         };
       }
     } else {
@@ -1246,6 +1328,7 @@ export class InvestigationOrchestrator {
           ? `Packaging text extracted (${ocrWordCount} words, ${builtOcr.statutory_fields_extracted_count || 0} statutory fields via ${builtOcr.ocr_engine_provenance?.ocr_engine || 'RapidOCR'}).`
           : 'Product photo inspected (Mode B Forensics). Zero-penalty invariant applied (clean product photo without packaging text is not penalized).',
         image_comparison: visualComparison,
+        listing_vs_buyer_photos: listingVsBuyerPhotos,
       };
     }
 
