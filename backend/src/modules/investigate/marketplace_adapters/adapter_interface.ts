@@ -129,6 +129,7 @@ export interface ExtractedProductData {
   slug_identity_conflict?: string;
   main_image_url?: string;
   gallery_images: string[];
+  review_images?: string[];
   specs: Record<string, string>;
   variants?: Array<{ name: string; value: string; sku?: string }>;
   provenance_map?: Record<string, FieldProvenance<any>>;

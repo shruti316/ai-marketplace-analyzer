@@ -85,8 +85,14 @@ export const ListingVsBuyerPhotosCard: React.FC<ListingVsBuyerPhotosCardProps> =
                     className="p-4 rounded-xl bg-[#F8F4EE] border border-[#E8DED3] space-y-3 text-xs"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 font-mono text-[11px] text-[#39322D] font-semibold">
-                        <span>Buyer Photo #{pair.target_index + 1}</span>
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#39322D] font-semibold">
+                        <span>
+                          {pair.target_source === 'UPLOADED_PHOTO'
+                            ? `Uploaded Photo #${pair.target_index + 1}`
+                            : pair.target_source === 'URL_REVIEW_PHOTO'
+                            ? `Page Review Photo #${pair.target_index + 1}`
+                            : `Buyer Photo #${pair.target_index + 1}`}
+                        </span>
                         <span>·</span>
                         <span>
                           CLIP Sim:{' '}
@@ -132,7 +138,9 @@ export const ListingVsBuyerPhotosCard: React.FC<ListingVsBuyerPhotosCardProps> =
                         )}
                       </div>
                       <div className="rounded-lg bg-white border border-[#E8DED3] p-2 space-y-1.5">
-                        <div className="text-[10px] font-mono uppercase text-[#6F635B]">Buyer Review Photo</div>
+                        <div className="text-[10px] font-mono uppercase text-[#6F635B]">
+                          {pair.target_source === 'UPLOADED_PHOTO' ? 'Uploaded Photo' : 'Buyer Review Photo'}
+                        </div>
                         {pair.target_image_url ? (
                           <img
                             src={pair.target_image_url}

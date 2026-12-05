@@ -141,6 +141,7 @@ export interface FiveDimensionTrustResult {
 export interface ImageComparisonPair {
   target_index: number;
   target_image_url?: string | null;
+  target_source?: string | null;
   best_listing_index: number | null;
   best_listing_image_url?: string | null;
   best_listing_blur_score?: number | null;

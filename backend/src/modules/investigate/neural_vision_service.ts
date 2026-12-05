@@ -77,6 +77,7 @@ export interface QualityGateResult {
 export interface ImageComparisonPair {
   target_index: number;
   target_image_url?: string | null;
+  target_source?: string | null;
   best_listing_index: number | null;
   best_listing_image_url?: string | null;
   best_listing_blur_score?: number | null;
@@ -113,19 +114,24 @@ export const UNASSESSED_IMAGE_SET_COMPARISON = (note: string): ImageSetCompariso
   note,
 });
 
-/** Shared SSRF-safe helper to fetch/deduplicate anonymized listing & buyer photos (no buyer names) and run pairwise comparison. */
+/** Shared SSRF-safe helper to fetch/deduplicate anonymized listing & buyer/uploaded photos (no buyer names) and run pairwise comparison. */
 export async function compareListingAndBuyerPhotos(params: {
   preloadedListing?: Array<{ image_base64: string; image_url?: string | null }>;
   listingUrls?: string[];
-  buyerInputs?: string[];
+  buyerInputs?: Array<string | { value: string; target_source?: string }>;
   service?: NeuralVisionService;
 }): Promise<ImageSetComparisonResult> {
-  const cleanBuyerInputs = (params.buyerInputs || [])
-    .filter((v): v is string => typeof v === 'string' && v.trim().length > 10)
-    .map((v) => v.trim())
-    .slice(0, 6);
+  const normalizedTargets: Array<{ value: string; target_source?: string }> = [];
+  for (const rawItem of params.buyerInputs || []) {
+    if (typeof rawItem === 'string' && rawItem.trim().length > 10) {
+      normalizedTargets.push({ value: rawItem.trim() });
+    } else if (rawItem && typeof rawItem === 'object' && typeof rawItem.value === 'string' && rawItem.value.trim().length > 10) {
+      normalizedTargets.push({ value: rawItem.value.trim(), target_source: rawItem.target_source });
+    }
+    if (normalizedTargets.length >= 6) break;
+  }
 
-  if (cleanBuyerInputs.length === 0) {
+  if (normalizedTargets.length === 0) {
     return UNASSESSED_IMAGE_SET_COMPARISON('No buyer review photos provided or captured (UNASSESSED, zero penalty).');
   }
 
@@ -150,13 +156,16 @@ export async function compareListingAndBuyerPhotos(params: {
     return UNASSESSED_IMAGE_SET_COMPARISON('Listing product photos unavailable for pairwise comparison (UNASSESSED, zero penalty).');
   }
 
-  const buyerEntries: Array<{ image_base64: string; image_url?: string | null }> = [];
+  const buyerEntries: Array<{ image_base64: string; image_url?: string | null; target_source?: string }> = [];
   const seenHashes = new Set<string>();
+  const urlSourceMap = new Map<string, string | undefined>();
   const buyerUrls: string[] = [];
 
-  for (const raw of cleanBuyerInputs) {
+  for (const item of normalizedTargets) {
+    const raw = item.value;
     if (/^https?:\/\//i.test(raw)) {
       buyerUrls.push(raw);
+      urlSourceMap.set(raw, item.target_source);
       continue;
     }
     try {
@@ -167,6 +176,7 @@ export async function compareListingAndBuyerPhotos(params: {
       buyerEntries.push({
         image_base64: raw,
         image_url: raw.startsWith('data:image/') ? raw : `data:image/jpeg;base64,${b64Body}`,
+        target_source: item.target_source,
       });
     } catch {
       // Skip invalid base64 payload safely
@@ -177,7 +187,11 @@ export async function compareListingAndBuyerPhotos(params: {
     const { outcomes } = await safeFetchImageBatch(buyerUrls, { maxConcurrency: 4, existingHashes: seenHashes });
     for (const o of outcomes) {
       if (o.ok && o.buffer) {
-        buyerEntries.push({ image_base64: o.buffer.toString('base64'), image_url: o.url });
+        buyerEntries.push({
+          image_base64: o.buffer.toString('base64'),
+          image_url: o.url,
+          target_source: urlSourceMap.get(o.url),
+        });
       }
     }
   }
@@ -267,7 +281,7 @@ export class NeuralVisionService {
    */
   public async compareImageSets(params: {
     listingImages: Array<{ image_base64?: string; image_url?: string | null }>;
-    targetImages: Array<{ image_base64?: string; image_url?: string | null }>;
+    targetImages: Array<{ image_base64?: string; image_url?: string | null; target_source?: string }>;
     buyerVariantKnown?: boolean;
     timeoutMs?: number;
   }): Promise<ImageSetComparisonResult> {

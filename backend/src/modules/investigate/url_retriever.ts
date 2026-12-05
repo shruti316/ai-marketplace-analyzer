@@ -716,6 +716,7 @@ export class UrlRetrieverService {
         const resolvedFulfillment = embeddedStateData.fulfillment || domDetails.fulfillment || slugData.fulfillment_type || null;
 
         // Live review retrieval across JSON-LD, embedded hydration state, DOM cards, and public marketplace review endpoints
+        const extractedReviewImages = this.parseDomReviewImages(htmlChunk);
         let extractedReviews: NonNullable<ExtractedProductData['reviews']> = [];
         let reviewRetrievalStatus: ExtractedProductData['review_retrieval_status'] = 'UNAVAILABLE';
         let reviewRetrievalProvenance = 'NONE';
@@ -947,6 +948,7 @@ export class UrlRetrieverService {
           raw_url: canonicalUrl || activeUrl.toString(),
           main_image_url: resolvedImage,
           gallery_images: resolvedGallery,
+          review_images: extractedReviewImages,
           seller_name: resolvedSeller,
           fulfillment_type: resolvedFulfillment,
           extraction_provenance: (priceExtractionSource === 'JSON_LD' || priceExtractionSource === 'EMBEDDED_STATE')
@@ -2294,6 +2296,68 @@ export class UrlRetrieverService {
     }
 
     return reviews.slice(0, 25);
+  }
+
+  /**
+   * Extracts anonymized customer review photo URLs (max 6) from SSR HTML (Amazon, Flipkart, generic review tiles).
+   * Never attaches reviewer names or user identifiers to photo URLs.
+   */
+  public parseDomReviewImages(htmlChunk: string): string[] {
+    if (!htmlChunk || typeof htmlChunk !== 'string') return [];
+    const seen = new Set<string>();
+
+    const normalizeAndAdd = (rawUrl: string | undefined) => {
+      if (!rawUrl || seen.size >= 6) return;
+      const clean = rawUrl.trim().replace(/&amp;/g, '&');
+      const lower = clean.toLowerCase();
+      if (
+        !/^https?:\/\//i.test(clean) ||
+        lower.includes('avatar') ||
+        lower.includes('profile') ||
+        lower.includes('sprite') ||
+        lower.includes('pixel') ||
+        lower.includes('transparent') ||
+        lower.includes('icon') ||
+        lower.includes('.svg')
+      ) {
+        return;
+      }
+      const upgraded = clean
+        .replace(/\._[A-Z0-9_,]+_?\./, '._SL1000_.')
+        .replace(/\/image\/\d+\/\d+\//, '/image/832/832/');
+      seen.add(upgraded);
+    };
+
+    const extractImgsFromBlock = (block: string) => {
+      for (const m of block.matchAll(/<img[^>]*?(?:data-src|src)=["'](https?:\/\/[^"']+)["']/gi)) {
+        if (seen.size >= 6) break;
+        normalizeAndAdd(m[1]);
+      }
+    };
+
+    // 1. Amazon customer review containers & review-image tiles
+    const amzTiles = htmlChunk.match(/<[^>]+(?:data-hook=["']review-image-tile["']|class=["'][^"']*review-image-tile-section[^"']*["'])[^>]*>[\s\S]{0,1200}/gi) || [];
+    for (const tile of amzTiles) extractImgsFromBlock(tile);
+    const amazonBlocks = htmlChunk.split(/data-hook=["']review["']|<div[^>]+id=["']customer_review-[^"']+["']/i);
+    for (let i = 1; i < amazonBlocks.length && seen.size < 6; i++) {
+      extractImgsFromBlock(amazonBlocks[i].slice(0, 4500));
+    }
+
+    // 2. Flipkart customer review containers
+    const fkBlocks = htmlChunk.split(/<div[^>]*?class=["'][^"']*?(?:_27M-vq|_2wzgFH|EPCmJX|_16PBlm|RcXBOT|_2nMSwS|_1PBCrt)[^"']*?["']/i);
+    for (let i = 1; i < fkBlocks.length && seen.size < 6; i++) {
+      extractImgsFromBlock(fkBlocks[i].slice(0, 4500));
+    }
+
+    // 3. Embedded JSON review photo URLs (only when clearly keyed as reviewImages / reviewPhotos)
+    for (const m of htmlChunk.matchAll(/"(?:reviewImages|reviewPhotos|buyerImages)"\s*:\s*\[([^\]]{0,2000})\]/gi)) {
+      for (const u of m[1].matchAll(/"(https?:\/\/[^"]+)"/g)) {
+        if (seen.size >= 6) break;
+        normalizeAndAdd(u[1]);
+      }
+    }
+
+    return Array.from(seen).slice(0, 6);
   }
 }
 

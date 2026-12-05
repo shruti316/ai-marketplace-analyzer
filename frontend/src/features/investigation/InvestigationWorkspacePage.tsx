@@ -52,8 +52,9 @@ export const InvestigationWorkspacePage: React.FC = () => {
   const [extractedImageUrl, setExtractedImageUrl] = useState<string | null>(null);
   const [priceNotFound, setPriceNotFound] = useState<boolean>(false);
 
-  // Background Auto-Extracted Reviews (evaluated in dedicated review stage)
+  // Background Auto-Extracted Reviews & Review Photos (evaluated in dedicated stages)
   const [extractedReviews, setExtractedReviews] = useState<any[]>([]);
+  const [retrievedReviewImages, setRetrievedReviewImages] = useState<string[]>([]);
 
   // Pipeline Analysis Execution State
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(searchParams.get('analyzing') === 'true');
@@ -80,6 +81,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
     setMrp('');
     setExtractedImageUrl(null);
     setExtractedReviews([]);
+    setRetrievedReviewImages([]);
 
     const trimmed = newUrl.trim().toLowerCase();
     if (trimmed.includes('amazon.in')) {
@@ -145,6 +147,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
     setMrp('');
     setExtractedImageUrl(null);
     setExtractedReviews([]);
+    setRetrievedReviewImages([]);
     setPriceVerificationStatus(null);
     setPriceDiagnosticsNote(null);
 
@@ -279,6 +282,8 @@ export const InvestigationWorkspacePage: React.FC = () => {
       } else {
         setExtractedReviews([]);
       }
+      const revImgs = Array.isArray((res as any).review_images) ? (res as any).review_images : [];
+      setRetrievedReviewImages(revImgs.slice(0, 6));
 
       if (priceVal && Number(priceVal) > 0) {
         setObservedPrice(priceVal);
@@ -404,10 +409,15 @@ export const InvestigationWorkspacePage: React.FC = () => {
         };
       });
 
+      const mergedBuyerPhotos = [
+        ...retrievedReviewImages,
+        ...buyerReviewImages.map((b) => b.base64),
+      ].slice(0, 6);
+
       const payload: any = {
         url: url.trim() || undefined,
         image_base64: attachedImageBase64 || undefined,
-        buyer_review_images: buyerReviewImages.length > 0 ? buyerReviewImages.map((b) => b.base64) : undefined,
+        buyer_review_images: mergedBuyerPhotos.length > 0 ? mergedBuyerPhotos : undefined,
         image_url: extractedImageUrl || undefined,
         product_title: cleanTitle,
         brand: brand.trim() || undefined,
@@ -790,6 +800,11 @@ export const InvestigationWorkspacePage: React.FC = () => {
                 }}
                 className="hidden"
               />
+              {retrievedReviewImages.length > 0 && (
+                <div className="text-[10px] font-mono text-[var(--ok-ink)] bg-[var(--ok-bg)] border border-[var(--ok)]/20 rounded-lg px-2.5 py-1">
+                  Auto-retrieved {retrievedReviewImages.length} buyer review photo(s) from URL page for visual comparison.
+                </div>
+              )}
               {buyerReviewImages.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                   {buyerReviewImages.map((bImg, idx) => (

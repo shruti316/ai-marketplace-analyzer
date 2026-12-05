@@ -240,6 +240,7 @@ def compare_image_sets(
             pairs.append({
                 "target_index": t_idx,
                 "target_image_url": t_item.get("image_url"),
+                "target_source": t_item.get("target_source"),
                 "best_listing_index": None,
                 "best_listing_image_url": None,
                 "clip_similarity": None,
@@ -258,6 +259,7 @@ def compare_image_sets(
             pairs.append({
                 "target_index": t_idx,
                 "target_image_url": t_item.get("image_url"),
+                "target_source": t_item.get("target_source"),
                 "best_listing_index": None,
                 "best_listing_image_url": None,
                 "clip_similarity": None,
@@ -334,6 +336,7 @@ def compare_image_sets(
         pairs.append({
             "target_index": t_idx,
             "target_image_url": t_item.get("image_url"),
+            "target_source": t_item.get("target_source"),
             "best_listing_index": best_listing["index"] if best_listing else None,
             "best_listing_image_url": best_listing["image_url"] if best_listing else None,
             "best_listing_blur_score": best_listing["quality_gate"].get("blur_score_fixed_800") if best_listing else None,

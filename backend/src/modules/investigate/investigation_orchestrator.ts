@@ -803,23 +803,50 @@ export class InvestigationOrchestrator {
       ocrCandidates.push(...fetchedGallery);
     }
 
-    // Prepare Listing vs Buyer Review Photos (zero buyer names stored, SSRF-safe fetching, zero score impact)
-    const listingCompareInputs = ocrCandidates
+    // Prepare Listing vs Buyer/Review/Uploaded Photos (zero buyer names stored, SSRF-safe fetching, zero score impact)
+    const scrapedListingCompareInputs = ocrCandidates
       .filter(
         (c) =>
           Boolean(c.image_base64) &&
-          (c.image_source === 'LISTING_MAIN_IMAGE' ||
-            c.image_source === 'MARKETPLACE_GALLERY' ||
-            c.image_source === 'USER_SUPPLIED_IMAGE')
+          (c.image_source === 'LISTING_MAIN_IMAGE' || c.image_source === 'MARKETPLACE_GALLERY')
       )
       .map((c) => ({ image_base64: c.image_base64!, image_url: c.image_url }));
 
+    const allListingCompareInputs =
+      scrapedListingCompareInputs.length > 0
+        ? scrapedListingCompareInputs
+        : ocrCandidates
+            .filter((c) => Boolean(c.image_base64) && c.image_source === 'USER_SUPPLIED_IMAGE')
+            .map((c) => ({ image_base64: c.image_base64!, image_url: c.image_url }));
+
+    // If user pasted a URL AND uploaded a photo alongside it, ensure scraped main_image_url is fetched if missing
+    const extraMainUrlToFetch =
+      scrapedListingCompareInputs.length === 0 && extractedData.main_image_url && /^https?:\/\//i.test(extractedData.main_image_url)
+        ? [extractedData.main_image_url]
+        : [];
+
+    const combinedBuyerAndUrlTargets: Array<{ value: string; target_source?: string }> = [
+      ...(Array.isArray(input.buyer_review_images)
+        ? input.buyer_review_images.map((v) => ({ value: v, target_source: /^https?:\/\//i.test(v) ? 'URL_REVIEW_PHOTO' : 'BUYER_REVIEW_PHOTO' }))
+        : []),
+      ...(Array.isArray((input as any).review_images)
+        ? (input as any).review_images.map((v: string) => ({ value: v, target_source: 'URL_REVIEW_PHOTO' }))
+        : []),
+      ...(Array.isArray(extractedData.review_images)
+        ? extractedData.review_images.map((v) => ({ value: v, target_source: 'URL_REVIEW_PHOTO' }))
+        : []),
+      ...(input.url && input.image_base64
+        ? [{ value: input.image_base64, target_source: 'UPLOADED_PHOTO' }]
+        : []),
+    ];
+
     const listingVsBuyerPhotos: ImageSetComparisonResult = await compareListingAndBuyerPhotos({
-      preloadedListing: listingCompareInputs,
-      buyerInputs: [
-        ...(Array.isArray(input.buyer_review_images) ? input.buyer_review_images : []),
-        ...(Array.isArray((input as any).review_images) ? (input as any).review_images : []),
-      ],
+      preloadedListing:
+        extraMainUrlToFetch.length > 0
+          ? scrapedListingCompareInputs
+          : allListingCompareInputs,
+      listingUrls: extraMainUrlToFetch,
+      buyerInputs: combinedBuyerAndUrlTargets,
       service: neuralVisionService,
     });
 

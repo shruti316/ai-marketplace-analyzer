@@ -4,6 +4,7 @@ import path from 'path';
 import vm from 'vm';
 import { ingestPayloadSchema } from '../src/modules/ingest/ingest.schemas';
 import { compareListingAndBuyerPhotos } from '../src/modules/investigate/neural_vision_service';
+import { urlRetrieverService } from '../src/modules/investigate/url_retriever';
 
 function runAdapterScript(
   relPath: string,
@@ -78,7 +79,26 @@ async function run() {
   assert.strictEqual(emptyCmp.status, 'UNASSESSED');
   assert.strictEqual(emptyCmp.zero_penalty_applied, true);
 
-  console.log('PASS: Amazon & Flipkart extension review_images extraction, ingest schema, and UNASSESSED comparison verified.');
+  // 5. URL-paste SSR review image extraction retrieves Amazon/Flipkart photos cleanly (zero buyer names)
+  const ssrAmz = urlRetrieverService.parseDomReviewImages(`
+    <div data-hook="review">
+      <span class="a-profile-name">Private Buyer Name</span>
+      <img data-hook="review-image-tile" src="https://m.media-amazon.com/images/I/81amzreview._SY88.jpg" />
+      <img src="https://m.media-amazon.com/images/S/amazon-avatars-global/avatar.png" />
+    </div>
+  `);
+  assert.deepStrictEqual(ssrAmz, ['https://m.media-amazon.com/images/I/81amzreview._SL1000_.jpg']);
+  assert(!JSON.stringify(ssrAmz).includes('Private Buyer Name'));
+
+  const ssrFk = urlRetrieverService.parseDomReviewImages(`
+    <div class="_27M-vq">
+      <p class="_2sc7ZR">Another Buyer</p>
+      <img src="https://rukminim2.flixcart.com/image/128/128/xif0q/bottle/1/2/3.jpg?q=70" />
+    </div>
+  `);
+  assert.deepStrictEqual(ssrFk, ['https://rukminim2.flixcart.com/image/832/832/xif0q/bottle/1/2/3.jpg?q=70']);
+
+  console.log('PASS: Amazon & Flipkart extension + SSR URL-paste review_images extraction, ingest schema, and UNASSESSED comparison verified.');
 }
 
 run().catch((err) => {
