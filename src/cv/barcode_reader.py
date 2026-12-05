@@ -115,30 +115,58 @@ def detect_barcodes_and_qr(img_bytes: Optional[bytes]) -> Dict[str, Any]:
         try:
             bd = barcode_det.BarcodeDetector()
             candidates: List[Tuple[str, str, Optional[np.ndarray]]] = []
-            for mat in (bgr, gray):
+
+            def _try_barcode_pass(mat: np.ndarray, scale: float, pad_x: int, pad_y: int) -> None:
                 ok, infos, types, pts = bd.detectAndDecodeWithType(mat)
-                if infos:
-                    for idx, code in enumerate(infos):
-                        code_str = (code or "").strip()
-                        raw_type = types[idx] if types and idx < len(types) else ""
-                        pt = pts[idx] if pts is not None and idx < len(pts) else None
-                        # OpenCV localizer sometimes clips 1D guard bars slightly; retry decodeWithType with 20% horizontal padding.
-                        if not code_str and pt is not None:
-                            box = np.asarray(pt, dtype=np.float32).reshape(-1, 2)
-                            cx, cy = box.mean(axis=0)
-                            padded = box.copy()
-                            padded[:, 0] = cx + (box[:, 0] - cx) * 1.25
-                            padded[:, 1] = cy + (box[:, 1] - cy) * 1.10
-                            padded[:, 0] = np.clip(padded[:, 0], 0, width - 1)
-                            padded[:, 1] = np.clip(padded[:, 1], 0, height - 1)
-                            ok_p, p_infos, p_types = bd.decodeWithType(mat, padded.reshape(1, -1, 2))
-                            if ok_p and p_infos and (p_infos[0] or "").strip():
-                                code_str = p_infos[0].strip()
-                                raw_type = p_types[0] if p_types else raw_type
-                                pt = padded
-                        if not code_str:
-                            continue
-                        candidates.append((code_str, str(raw_type), pt))
+                if not infos:
+                    return
+                mh, mw = mat.shape[:2]
+                for idx, code in enumerate(infos):
+                    code_str = (code or "").strip()
+                    raw_type = types[idx] if types and idx < len(types) else ""
+                    pt = pts[idx] if pts is not None and idx < len(pts) else None
+                    if not code_str and pt is not None:
+                        box = np.asarray(pt, dtype=np.float32).reshape(-1, 2)
+                        cx, cy = box.mean(axis=0)
+                        padded = box.copy()
+                        padded[:, 0] = np.clip(cx + (box[:, 0] - cx) * 1.25, 0, mw - 1)
+                        padded[:, 1] = np.clip(cy + (box[:, 1] - cy) * 1.10, 0, mh - 1)
+                        ok_p, p_infos, p_types = bd.decodeWithType(mat, padded.reshape(1, -1, 2))
+                        if ok_p and p_infos and (p_infos[0] or "").strip():
+                            code_str = p_infos[0].strip()
+                            raw_type = p_types[0] if p_types else raw_type
+                            pt = padded
+                    if not code_str:
+                        continue
+                    mapped_pt = None
+                    if pt is not None:
+                        mapped_pt = np.asarray(pt, dtype=np.float32).reshape(-1, 2).copy()
+                        mapped_pt[:, 0] = (mapped_pt[:, 0] - pad_x) / scale
+                        mapped_pt[:, 1] = (mapped_pt[:, 1] - pad_y) / scale
+                    candidates.append((code_str, str(raw_type), mapped_pt))
+
+            # Build progressive passes: native -> gray -> quiet-zone + CLAHE contrast -> upscaled quiet-zone pass
+            clahe_gray = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8)).apply(gray)
+            qz_x = max(80, int(round(width * 0.20)))
+            qz_y = max(120, int(round(height * 0.40)))
+            clahe_qz = cv2.copyMakeBorder(clahe_gray, qz_y, qz_y, qz_x, qz_x, cv2.BORDER_CONSTANT, value=255)
+
+            passes: List[Tuple[np.ndarray, float, int, int]] = [
+                (bgr, 1.0, 0, 0),
+                (gray, 1.0, 0, 0),
+                (clahe_qz, 1.0, qz_x, qz_y),
+            ]
+            if max(width, height) < 1600:
+                up_scale = 2.0
+                up_gray = cv2.resize(clahe_gray, None, fx=up_scale, fy=up_scale, interpolation=cv2.INTER_CUBIC)
+                up_gray = cv2.GaussianBlur(up_gray, (3, 3), 0.7)
+                uqz_x = max(80, int(round(up_gray.shape[1] * 0.15)))
+                uqz_y = max(120, int(round(up_gray.shape[0] * 0.25)))
+                up_qz = cv2.copyMakeBorder(up_gray, uqz_y, uqz_y, uqz_x, uqz_x, cv2.BORDER_CONSTANT, value=255)
+                passes.append((up_qz, up_scale, uqz_x, uqz_y))
+
+            for mat, sc, px, py in passes:
+                _try_barcode_pass(mat, sc, px, py)
                 if candidates:
                     break
 
