@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -49,6 +49,9 @@ class OCRLineResult:
     bbox: List[float]  # [x, y, w, h]
     polygon: List[List[float]]
     script_detected: str  # 'Latin' | 'Devanagari' | 'Mixed'
+    line_id: Optional[str] = None
+    norm_bbox: Optional[List[float]] = None
+    norm_polygon: Optional[List[List[float]]] = None
 
 
 @dataclass
@@ -399,7 +402,12 @@ class DualScriptRapidOCREngine:
             best_lines = self._recover_vertical_strip_rois(proc_img, best_lines, vert_idxs, language_mode=language_mode)
         ori_ms = (time.perf_counter() - t_ori0) * 1000.0
 
-        # Rescale bounding boxes back to original image coordinates if upscaled
+        # Map rotated full-image box/polygon coordinates back to upright proc_img coordinates before unscaling
+        proc_h, proc_w = proc_img.shape[:2]
+        if best_angle != 0 and best_lines:
+            best_lines = self._invert_full_image_rotation(best_lines, best_angle, proc_w, proc_h)
+
+        # Rescale bounding boxes back to original EXIF-transposed image coordinates if upscaled/downscaled
         if scale != 1.0:
             for l in best_lines:
                 l.bbox = [round(v / scale, 1) for v in l.bbox]
@@ -417,6 +425,58 @@ class DualScriptRapidOCREngine:
             "orientation_passes": ori_passes,
         }
         return best_lines, best_angle, ops, stage_summary
+
+    @staticmethod
+    def invert_rotation_point(rx: float, ry: float, angle: int, proc_w: int, proc_h: int) -> Tuple[float, float]:
+        """Maps a point from cv2.rotate(..., angle) image back to upright (proc_w x proc_h) coordinates."""
+        if angle == 90:
+            return (float(ry), float(proc_h - 1 - rx))
+        if angle == 180:
+            return (float(proc_w - 1 - rx), float(proc_h - 1 - ry))
+        if angle == 270:
+            return (float(proc_w - 1 - ry), float(rx))
+        return (float(rx), float(ry))
+
+    @classmethod
+    def _invert_full_image_rotation(
+        cls,
+        lines: List[OCRLineResult],
+        angle: int,
+        proc_w: int,
+        proc_h: int,
+    ) -> List[OCRLineResult]:
+        if angle == 0 or not lines:
+            return lines
+        mapped: List[OCRLineResult] = []
+        for ln in lines:
+            pts = ln.polygon if ln.polygon else [
+                [ln.bbox[0], ln.bbox[1]],
+                [ln.bbox[0] + ln.bbox[2], ln.bbox[1]],
+                [ln.bbox[0] + ln.bbox[2], ln.bbox[1] + ln.bbox[3]],
+                [ln.bbox[0], ln.bbox[1] + ln.bbox[3]],
+            ]
+            new_poly: List[List[float]] = []
+            for rx, ry in pts:
+                ox, oy = cls.invert_rotation_point(rx, ry, angle, proc_w, proc_h)
+                new_poly.append([round(ox, 1), round(oy, 1)])
+            xs = [p[0] for p in new_poly]
+            ys = [p[1] for p in new_poly]
+            new_bbox = [
+                round(min(xs), 1),
+                round(min(ys), 1),
+                round(max(xs) - min(xs), 1),
+                round(max(ys) - min(ys), 1),
+            ]
+            mapped.append(
+                OCRLineResult(
+                    text=ln.text,
+                    confidence=ln.confidence,
+                    bbox=new_bbox,
+                    polygon=new_poly,
+                    script_detected=ln.script_detected,
+                )
+            )
+        return mapped
 
     @staticmethod
     def _sort_lines_spatial_rows(lines: List[OCRLineResult]) -> List[OCRLineResult]:
@@ -579,6 +639,29 @@ class DualScriptRapidOCREngine:
             )
         return lines, ops
 
+    @staticmethod
+    def _attach_line_geometry(lines: List[OCRLineResult], img_w: int, img_h: int) -> None:
+        w = max(1.0, float(img_w))
+        h = max(1.0, float(img_h))
+        for idx, ln in enumerate(lines):
+            ln.line_id = f"ocr_{idx}"
+            if ln.bbox and len(ln.bbox) == 4:
+                bx, by, bw, bh = ln.bbox
+                ln.norm_bbox = [
+                    round(max(0.0, min(1.0, bx / w)), 5),
+                    round(max(0.0, min(1.0, by / h)), 5),
+                    round(max(0.0, min(1.0, bw / w)), 5),
+                    round(max(0.0, min(1.0, bh / h)), 5),
+                ]
+            if ln.polygon:
+                ln.norm_polygon = [
+                    [
+                        round(max(0.0, min(1.0, pt[0] / w)), 5),
+                        round(max(0.0, min(1.0, pt[1] / h)), 5),
+                    ]
+                    for pt in ln.polygon
+                ]
+
     def recognize_bytes(
         self,
         img_bytes: bytes,
@@ -587,13 +670,16 @@ class DualScriptRapidOCREngine:
         preprocess: bool = True,
         try_rotations: bool = True,
     ) -> Dict[str, Any]:
-        """Executes physical OCR on image bytes with full provenance and zero synthetic fabrication."""
+        """Executes physical OCR on image bytes with EXIF uprighting, full provenance and zero synthetic fabrication."""
         t0 = time.perf_counter()
         sha256 = hashlib.sha256(img_bytes).hexdigest()
 
         try:
             t_dec0 = time.perf_counter()
-            pil_img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+            opened = Image.open(io.BytesIO(img_bytes))
+            exif_tag = opened.getexif().get(274, 1) if hasattr(opened, "getexif") else 1
+            pil_img = ImageOps.exif_transpose(opened).convert("RGB")
+            orig_w, orig_h = pil_img.size
             bgr_img = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
             decode_ms = (time.perf_counter() - t_dec0) * 1000.0
         except Exception as e:
@@ -612,6 +698,7 @@ class DualScriptRapidOCREngine:
             )
             return {
                 "source_image_sha256": sha256,
+                "image_dimensions": None,
                 "raw_text": "",
                 "lines": [],
                 "word_count": 0,
@@ -636,6 +723,7 @@ class DualScriptRapidOCREngine:
             )
             return {
                 "source_image_sha256": sha256,
+                "image_dimensions": [orig_w, orig_h],
                 "raw_text": "",
                 "lines": [],
                 "word_count": 0,
@@ -652,6 +740,9 @@ class DualScriptRapidOCREngine:
                 lines, rot_deg, ops, stage_ms = self._run_rapidocr(
                     bgr_img, language_mode=language_mode, preprocess=preprocess, try_rotations=try_rotations
                 )
+                if exif_tag != 1:
+                    ops = [f"EXIF_TRANSPOSE_{exif_tag}"] + list(ops)
+                self._attach_line_geometry(lines, orig_w, orig_h)
                 elapsed = (time.perf_counter() - t0) * 1000
                 stage_ms["decode_ms"] = round(decode_ms, 2)
                 raw_text = "\n".join(l.text for l in lines)
@@ -679,6 +770,7 @@ class DualScriptRapidOCREngine:
                 )
                 return {
                     "source_image_sha256": sha256,
+                    "image_dimensions": [orig_w, orig_h],
                     "raw_text": raw_text,
                     "lines": [asdict(l) for l in lines],
                     "word_count": len(raw_text.split()),
@@ -695,6 +787,9 @@ class DualScriptRapidOCREngine:
         if self._winocr_available and engine_preference != "rapidocr":
             try:
                 lines, ops = self._run_winrt(bgr_img, preprocess=preprocess)
+                if exif_tag != 1:
+                    ops = [f"EXIF_TRANSPOSE_{exif_tag}"] + list(ops)
+                self._attach_line_geometry(lines, orig_w, orig_h)
                 elapsed = (time.perf_counter() - t0) * 1000
                 raw_text = "\n".join(l.text for l in lines)
                 mean_conf = float(np.mean([l.confidence for l in lines])) if lines else 0.0
@@ -713,6 +808,7 @@ class DualScriptRapidOCREngine:
                 )
                 return {
                     "source_image_sha256": sha256,
+                    "image_dimensions": [orig_w, orig_h],
                     "raw_text": raw_text,
                     "lines": [asdict(l) for l in lines],
                     "word_count": len(raw_text.split()),
@@ -739,6 +835,7 @@ class DualScriptRapidOCREngine:
         )
         return {
             "source_image_sha256": sha256,
+            "image_dimensions": [orig_w, orig_h],
             "raw_text": "",
             "lines": [],
             "word_count": 0,

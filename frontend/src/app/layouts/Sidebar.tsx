@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
   ScanSearch,
+  ScanEye,
   GitCompare,
   Sparkles,
   Settings,
@@ -26,6 +27,7 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { name: 'Dashboard', to: '/dashboard', icon: LayoutDashboard },
   { name: 'Scanner', to: '/scanner', icon: ScanSearch },
+  { name: 'Vision Lab', to: '/vision-lab', icon: ScanEye },
   { name: 'Comparisons', to: '/comparisons', icon: GitCompare },
   { name: 'AI Assistant', to: '/assistant', icon: Sparkles },
   { name: 'Settings', to: '/settings', icon: Settings },

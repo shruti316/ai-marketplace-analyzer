@@ -46,6 +46,7 @@ import { VerdictBadge } from '../../components/ui/VerdictBadge';
 import { TrustScoreDial } from '../../components/ui/TrustScoreDial';
 import { ScoreContributionPanel } from '../../components/ui/ScoreContributionPanel';
 import { PriceCorridorChart } from '../../components/charts/PriceCorridorChart';
+import { OcrOverlayViewer } from '../../components/vision/OcrOverlayViewer';
 import { AssistantDrawer } from '../assistant/AssistantDrawer';
 import {
   investigateService,
@@ -2355,6 +2356,15 @@ export const InvestigationDetailPage: React.FC = () => {
                             {ocr.detected_text}
                           </pre>
                         </details>
+                      )}
+
+                      {(ocr.ocr_lines?.length ?? 0) > 0 && (ocr.primary_packaging_image?.image_url || s1.primary_image_url) && (
+                        <OcrOverlayViewer
+                          imageSrc={ocr.primary_packaging_image?.image_url || s1.primary_image_url!}
+                          lines={ocr.ocr_lines}
+                          imageDimensions={ocr.ocr_image_dimensions}
+                          statutoryFields={fieldsMap}
+                        />
                       )}
                     </>
                   )}

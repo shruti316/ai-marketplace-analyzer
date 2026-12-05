@@ -11,6 +11,7 @@ import {
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { investigateService, ImageInspectionResult } from '../../services/investigateService';
+import { OcrOverlayViewer } from '../../components/vision/OcrOverlayViewer';
 
 export interface ImageUploadTabProps {
   onStartInvestigation?: (file: File) => void;
@@ -327,6 +328,15 @@ export const ImageUploadTab: React.FC<ImageUploadTabProps> = () => {
                   </div>
                 )}
               </div>
+
+              {previewUrl && (inspectionResult.ocr_findings.lines?.length ?? 0) > 0 && (
+                <OcrOverlayViewer
+                  imageSrc={previewUrl}
+                  lines={inspectionResult.ocr_findings.lines || []}
+                  imageDimensions={inspectionResult.ocr_findings.image_dimensions}
+                  statutoryFields={inspectionResult.ocr_findings.statutory_fields}
+                />
+              )}
 
               {/* Warnings List */}
               {(inspectionResult.warnings ?? []).length > 0 && (

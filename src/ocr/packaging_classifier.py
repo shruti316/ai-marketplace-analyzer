@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 
 PACKAGING_URL_HINTS = re.compile(
@@ -305,6 +305,7 @@ class PackagingImageClassifier:
                 fmt = (opened.format or "").upper()
                 if fmt not in ALLOWED_PIL_FORMATS:
                     raise ValueError(f"UNSUPPORTED_IMAGE_FORMAT:{fmt or 'UNKNOWN'}")
+                opened = ImageOps.exif_transpose(opened)
                 w, h = opened.size
                 if w <= 0 or h <= 0 or w * h > MAX_IMAGE_PIXELS_GUARD or max(w, h) > MAX_IMAGE_SIDE_PX:
                     raise Image.DecompressionBombError(f"DECOMPRESSION_BOMB_OR_OVERSIZED:{w}x{h}")

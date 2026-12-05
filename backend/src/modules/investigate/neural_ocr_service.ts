@@ -24,6 +24,17 @@ export type PackagingIdentificationStatus =
   | 'PACKAGING_IMAGE_UNCERTAIN'
   | 'IMAGE_DOWNLOAD_FAILED';
 
+export interface OcrBoundingLine {
+  line_id?: string;
+  text: string;
+  confidence: number;
+  bbox: [number, number, number, number];
+  polygon: number[][];
+  norm_bbox?: [number, number, number, number];
+  norm_polygon?: number[][];
+  script_detected?: string;
+}
+
 export interface PackagingCandidateInput {
   image_path?: string;
   image_base64?: string;

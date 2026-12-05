@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import onnxruntime as ort
-from PIL import Image
+from PIL import Image, ImageOps
 import io
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -105,14 +105,14 @@ class ClipVisionInferenceEngine:
     @staticmethod
     def _decode_pil_image(img_input: Any) -> Image.Image:
         if isinstance(img_input, (bytes, bytearray)):
-            return Image.open(io.BytesIO(img_input)).convert("RGB")
+            return ImageOps.exif_transpose(Image.open(io.BytesIO(img_input))).convert("RGB")
         if isinstance(img_input, str):
             if img_input.startswith("data:image") or (len(img_input) > 200 and not os.path.exists(img_input)):
                 if "," in img_input:
                     img_input = img_input.split(",", 1)[1]
                 data = base64.b64decode(img_input)
-                return Image.open(io.BytesIO(data)).convert("RGB")
-            return Image.open(img_input).convert("RGB")
+                return ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+            return ImageOps.exif_transpose(Image.open(img_input)).convert("RGB")
         if isinstance(img_input, Image.Image):
             return img_input.convert("RGB")
         if isinstance(img_input, np.ndarray):

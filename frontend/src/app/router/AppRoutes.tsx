@@ -15,6 +15,7 @@ import { AnnotationStudioPage } from '../../features/annotations/AnnotationStudi
 import { ModelInsightsPage } from '../../features/model-insights/ModelInsightsPage';
 import { AssistantPage } from '../../features/assistant/AssistantPage';
 import { SettingsPage } from '../../features/settings/SettingsPage';
+import { VisionLabPage } from '../../features/vision/VisionLabPage';
 import { useAuth } from '../../hooks/useAuth';
 import { Loader2 } from 'lucide-react';
 
@@ -48,6 +49,7 @@ export const AppRoutes: React.FC = () => {
         <Route element={<AppLayout />}>
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/scanner" element={<InvestigationWorkspacePage />} />
+          <Route path="/vision-lab" element={<VisionLabPage />} />
           <Route path="/investigate" element={<InvestigationWorkspacePage />} />
           <Route path="/investigate/:id" element={<InvestigationDetailPage />} />
           <Route path="/products" element={<ProductIntelligencePage />} />

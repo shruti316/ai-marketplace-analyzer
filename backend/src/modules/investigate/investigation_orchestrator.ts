@@ -355,6 +355,17 @@ export interface ProductIntelligenceReport {
       } | null;
       statutory_fields?: Record<string, any>;
       statutory_fields_extracted_count?: number;
+      ocr_lines?: Array<{
+        line_id?: string;
+        text: string;
+        confidence: number;
+        bbox: [number, number, number, number];
+        polygon: number[][];
+        norm_bbox?: [number, number, number, number];
+        norm_polygon?: number[][];
+        script_detected?: string;
+      }>;
+      ocr_image_dimensions?: [number, number] | null;
       zero_penalty_applied?: boolean;
       counterfeit_probability?: null;
       legal_disclaimer?: string;
@@ -845,6 +856,20 @@ export class InvestigationOrchestrator {
         referenceTimestampIso: nowIso,
       });
 
+      const primaryRun =
+        res.per_image_results?.find(
+          (r: any) =>
+            r?.ocr_executed &&
+            (!res.primary_packaging_image?.sha256 ||
+              r?.classification?.provenance?.sha256 === res.primary_packaging_image.sha256)
+        ) ??
+        res.per_image_results?.find((r: any) => r?.ocr_executed) ??
+        null;
+      const primaryOcrLines = Array.isArray(primaryRun?.ocr_result?.lines) ? primaryRun.ocr_result.lines : [];
+      const primaryOcrDims = Array.isArray(primaryRun?.ocr_result?.image_dimensions)
+        ? primaryRun.ocr_result.image_dimensions
+        : res.primary_packaging_image?.dimensions ?? null;
+
       return {
         contract_version: res.contract_version || '4.4.0-ocr-v1',
         compliance_status: res.compliance_status,
@@ -869,6 +894,8 @@ export class InvestigationOrchestrator {
         ocr_engine_provenance: res.ocr_engine_provenance,
         statutory_fields: res.fields,
         statutory_fields_extracted_count: res.statutory_fields_extracted_count,
+        ocr_lines: primaryOcrLines,
+        ocr_image_dimensions: primaryOcrDims,
         zero_penalty_applied: true,
         counterfeit_probability: null,
         calibration_metadata: res.calibration_metadata || {

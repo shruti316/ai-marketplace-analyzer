@@ -771,6 +771,10 @@ export class InvestigateService {
         brand_alignment_status: brandAlignmentStatus,
         word_count: wordCount,
         mean_confidence: meanConf,
+        image_dimensions: ocrImgRun?.ocr_result?.image_dimensions ?? (width && height ? [width, height] : null),
+        lines: Array.isArray(ocrImgRun?.ocr_result?.lines) ? ocrImgRun.ocr_result.lines : [],
+        statutory_fields: ocrRes.fields ?? null,
+        ocr_engine_provenance: ocrRes.ocr_engine_provenance ?? null,
       };
     } else {
       ocrFindings = {
@@ -784,6 +788,10 @@ export class InvestigateService {
         brand_alignment_status: 'UNASSESSED',
         word_count: null,
         mean_confidence: null,
+        image_dimensions: width && height ? [width, height] : null,
+        lines: [],
+        statutory_fields: null,
+        ocr_engine_provenance: ocrRes?.ocr_engine_provenance ?? null,
       };
     }
 

@@ -456,6 +456,17 @@ export interface ImageQualityFindings {
   transparency_detected?: boolean;
 }
 
+export interface OcrBoundingLine {
+  line_id?: string;
+  text: string;
+  confidence: number;
+  bbox: [number, number, number, number];
+  polygon?: number[][];
+  norm_bbox?: [number, number, number, number];
+  norm_polygon?: number[][];
+  script_detected?: string;
+}
+
 export interface ImageOcrFindings {
   status?: 'ASSESSED' | 'UNASSESSED' | string;
   engine_status?: string;
@@ -469,6 +480,9 @@ export interface ImageOcrFindings {
   brand_alignment_status: string;
   brand_confidence?: number | null;
   words?: Array<{ text: string; confidence?: number }>;
+  image_dimensions?: [number, number] | null;
+  lines?: OcrBoundingLine[];
+  statutory_fields?: Record<string, any> | null;
 }
 
 export interface ImageInspectionResult {
