@@ -6,6 +6,7 @@ import { investigateService, ImageInspectionResult } from '../../services/invest
 import { OcrOverlayViewer } from '../../components/vision/OcrOverlayViewer';
 import { QualityGatePanel } from '../../components/vision/QualityGatePanel';
 import { ListingPackagingCheckPanel } from '../../components/vision/ListingPackagingCheckPanel';
+import { BarcodeQrPanel } from '../../components/vision/BarcodeQrPanel';
 
 export const VisionLabPage: React.FC = () => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -240,6 +241,8 @@ export const VisionLabPage: React.FC = () => {
       </div>
 
       {result && <QualityGatePanel gate={result.quality_findings.quality_gate} />}
+
+      {result && <BarcodeQrPanel barcodeFindings={result.barcode_findings} />}
 
       {result && <ListingPackagingCheckPanel conflicts={result.ocr_findings.listing_conflicts} />}
 

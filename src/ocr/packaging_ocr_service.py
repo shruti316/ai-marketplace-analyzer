@@ -23,6 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.cv.barcode_reader import detect_barcodes_and_qr
 from src.ocr.packaging_classifier import PackagingImageClassifier
 from src.ocr.rapid_ocr_engine import DualScriptRapidOCREngine
 from src.ocr.statutory_label_extractor import StatutoryLabelExtractor
@@ -130,8 +131,10 @@ class PackagingOCRPipelineService:
             img_bytes = item["img_bytes"]
             ocr_out: Optional[Dict[str, Any]] = None
             statutory_out: Optional[Dict[str, Any]] = None
+            barcode_out: Optional[Dict[str, Any]] = None
 
             if idx in eligible_indices and img_bytes is not None:
+                barcode_out = detect_barcodes_and_qr(img_bytes)
                 ocr_out = self.ocr_engine.recognize_bytes(
                     img_bytes=img_bytes,
                     engine_preference=engine_preference,
@@ -161,6 +164,7 @@ class PackagingOCRPipelineService:
                 "ocr_skipped_due_to_budget": bool(clf.should_run_statutory_ocr and item["duplicate_of_index"] is None and idx not in eligible_indices),
                 "ocr_result": ocr_out,
                 "statutory_extraction": statutory_out,
+                "barcode_findings": barcode_out,
             })
 
         statuses = [r["classification"]["classification_status"] for r in per_image_results]
@@ -214,6 +218,21 @@ class PackagingOCRPipelineService:
         merged_count = sum(1 for f in merged_fields.values() if f.get("normalized_value") is not None) if merged_fields else 0
         worker_rss_mb = round(psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024), 2)
 
+        barcode_runs = [r.get("barcode_findings") for r in per_image_results if isinstance(r.get("barcode_findings"), dict)]
+        detected_barcode_runs = [b for b in barcode_runs if b.get("status") == "DETECTED"]
+        primary_barcode_findings = (
+            detected_barcode_runs[0]
+            if detected_barcode_runs
+            else (barcode_runs[0] if barcode_runs else {
+                "status": "UNASSESSED",
+                "counts": {"total": 0, "barcodes": 0, "qr_codes": 0, "ean13_valid": 0, "ean13_invalid": 0},
+                "items": [],
+                "image_dimensions": None,
+                "real_photo_validation_status": "UNTESTED_ON_USER_REAL_PHOTOS",
+                "zero_penalty_applied": True,
+            })
+        )
+
         if overall_pkg_status == "IMAGE_DOWNLOAD_FAILED":
             compliance_status = "IMAGE_DOWNLOAD_FAILED"
         elif any_ocr_failed and not combined_raw:
@@ -243,6 +262,7 @@ class PackagingOCRPipelineService:
             "statutory_fields_extracted_count": merged_count,
             "sku_or_model": sku_or_model,
             "fields": merged_fields,
+            "barcode_findings": primary_barcode_findings,
             "per_image_results": per_image_results,
             "calibration_metadata": {
                 "calibrated": False,

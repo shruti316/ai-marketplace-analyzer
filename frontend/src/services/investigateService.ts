@@ -524,6 +524,33 @@ export interface ImageOcrFindings {
   listing_conflicts?: ListingPackagingConflicts | null;
 }
 
+export interface BarcodeFindingItem {
+  code: string;
+  symbology: string;
+  is_qr: boolean;
+  ean13_checksum_valid: boolean | null;
+  checksum_valid: boolean | null;
+  polygon?: number[][];
+  bbox?: [number, number, number, number] | null;
+  norm_bbox?: [number, number, number, number] | null;
+}
+
+export interface BarcodeFindings {
+  status: 'DETECTED' | 'NONE_DETECTED' | 'UNASSESSED' | string;
+  counts: {
+    total: number;
+    barcodes: number;
+    qr_codes: number;
+    ean13_valid: number;
+    ean13_invalid: number;
+  };
+  items: BarcodeFindingItem[];
+  image_dimensions?: [number, number] | null;
+  real_photo_validation_status?: string;
+  zero_penalty_applied: boolean;
+  reason?: string;
+}
+
 export interface ImageInspectionResult {
   request_id: string;
   source?: string;
@@ -538,6 +565,7 @@ export interface ImageInspectionResult {
   };
   quality_findings: ImageQualityFindings;
   ocr_findings: ImageOcrFindings;
+  barcode_findings?: BarcodeFindings | null;
   zero_shot_findings?: Record<string, any>;
   clip_alignment?: Record<string, any>;
   evidence_records?: Array<{

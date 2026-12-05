@@ -92,6 +92,33 @@ export interface OCREngineProvenance {
   confidence_calibration_status?: string;
 }
 
+export interface BarcodeFindingItem {
+  code: string;
+  symbology: string;
+  is_qr: boolean;
+  ean13_checksum_valid: boolean | null;
+  checksum_valid: boolean | null;
+  polygon?: number[][];
+  bbox?: [number, number, number, number] | null;
+  norm_bbox?: [number, number, number, number] | null;
+}
+
+export interface BarcodeFindings {
+  status: 'DETECTED' | 'NONE_DETECTED' | 'UNASSESSED' | string;
+  counts: {
+    total: number;
+    barcodes: number;
+    qr_codes: number;
+    ean13_valid: number;
+    ean13_invalid: number;
+  };
+  items: BarcodeFindingItem[];
+  image_dimensions?: [number, number] | null;
+  real_photo_validation_status?: string;
+  zero_penalty_applied: boolean;
+  reason?: string;
+}
+
 export interface PackagingOCRResult {
   contract_version?: string;
   packaging_identification_status: PackagingIdentificationStatus;
@@ -118,6 +145,7 @@ export interface PackagingOCRResult {
   statutory_fields_extracted_count: number;
   sku_or_model?: string | null;
   fields: Record<string, StatutoryFieldEvidence>;
+  barcode_findings?: BarcodeFindings | null;
   per_image_results: any[];
   calibration_metadata?: {
     calibrated: boolean;
