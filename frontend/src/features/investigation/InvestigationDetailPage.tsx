@@ -1402,7 +1402,7 @@ export const InvestigationDetailPage: React.FC = () => {
           VIEW B: TECHNICAL VIEW (Forensic Intelligence Report — 9 Sections)
          ========================================================================= */}
       {viewMode === 'technical' && (
-        <div className="space-y-8 animate-fadeIn text-[#51463E]">
+        <div className="space-y-6 animate-fadeIn text-[#51463E]">
           {/* Sticky Technical Section Navigation pinned flush beneath the app header */}
           <div className="sticky -top-4 z-30 -mx-4 sm:-mx-6 px-4 sm:px-6 pt-2 pb-2 bg-[#F8F4EE]/98 backdrop-blur-md border-b border-[#E8DED3] shadow-[0_6px_18px_rgba(57,50,45,0.06)] no-print">
             <nav
@@ -1415,6 +1415,7 @@ export const InvestigationDetailPage: React.FC = () => {
                 { id: 'tech-pricing', label: 'Pricing' },
                 { id: 'tech-reviews', label: 'NLP & Reviews' },
                 { id: 'tech-visual', label: 'Computer Vision' },
+                { id: 'tech-buyer-photos', label: 'Buyer Photos' },
                 { id: 'tech-ocr', label: 'OCR Evidence' },
                 { id: 'tech-evidence', label: 'Final Verdict' },
               ].map((item) => {
@@ -2054,22 +2055,22 @@ export const InvestigationDetailPage: React.FC = () => {
               );
 
               return (
-                <div className="p-6 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs space-y-6">
+                <div className="p-5 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs space-y-5">
                   {/* Image-Led Editorial Layout */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                    {/* Prominent Investigated Listing Image */}
-                    <div className="lg:col-span-5 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] p-4 space-y-3">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                    {/* Compact Investigated Listing Image */}
+                    <div className="lg:col-span-4 rounded-2xl bg-[var(--canvas)] border border-[var(--line)] p-4 flex flex-col justify-between space-y-3">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-bold text-[#39322D] flex items-center gap-1.5">
                           <ShoppingBag className="w-4 h-4 text-[var(--accent)]" />
-                          <span>Listing Asset Inspected</span>
+                          <span>Listing Asset</span>
                         </span>
                         <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#FFFCF8] border border-[var(--line)] text-[#51463E] font-semibold">
                           {s6?.resolution_tier || 'UNASSESSED'}
                         </span>
                       </div>
 
-                      <div className="relative aspect-square max-h-[280px] w-full rounded-xl overflow-hidden bg-white border border-[var(--line)] flex items-center justify-center p-3">
+                      <div className="relative h-44 w-full rounded-xl overflow-hidden bg-white border border-[var(--line)] flex items-center justify-center p-2.5">
                         {hasListingImg ? (
                           <img
                             src={listingImgUrl}
@@ -2100,7 +2101,7 @@ export const InvestigationDetailPage: React.FC = () => {
                     </div>
 
                     {/* Concise Visual Findings, Telemetry Chart & Limitations */}
-                    <div className="lg:col-span-7 space-y-4">
+                    <div className="lg:col-span-8 space-y-3.5">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                         <div className="p-3.5 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
                           <span className="text-[10px] font-mono uppercase text-[var(--text-3)] font-semibold">Visual Category &amp; Quality</span>
@@ -2464,6 +2465,7 @@ export const InvestigationDetailPage: React.FC = () => {
                       )}
                     </div>
                   </div>
+                  <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="bg-[var(--canvas)]/60 text-[var(--text-3)] font-mono border-b border-[var(--line)]">
                       <tr>
@@ -2493,6 +2495,7 @@ export const InvestigationDetailPage: React.FC = () => {
                         ))}
                     </tbody>
                   </table>
+                  </div>
                   {missingItems.length > 0 && (
                     <div className="px-5 py-2.5 bg-[var(--canvas)]/40 border-t border-[var(--line)] text-[11px] text-[#51463E] flex flex-wrap items-center gap-1.5">
                       <span className="font-mono font-semibold text-[var(--text-3)] uppercase">Missing / Unavailable Evidence:</span>

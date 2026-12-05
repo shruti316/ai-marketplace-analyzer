@@ -448,13 +448,13 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       {/* 3. MAIN COMPACT BENTO WORKSPACE */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* LEFT 8 COLUMNS: Charts Row + Recent Product Scans */}
-        <div className="xl:col-span-8 space-y-5">
+      <div className="space-y-5">
+        {/* ROW 1: Activity Charts (8 cols) + Verdict Breakdown (4 cols) */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
           {/* Two Compact Recharts Cards side by side */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="xl:col-span-8 grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Investigation Activity Graph (7-day real counts) */}
-            <div className="bg-[#FFFCF8] rounded-[20px] border border-[#E8DED3] shadow-[0_4px_18px_rgba(57,50,45,0.04)] p-5 space-y-3">
+            <div className="bg-[#FFFCF8] rounded-[20px] border border-[#E8DED3] shadow-[0_4px_18px_rgba(57,50,45,0.04)] p-5 space-y-3 flex flex-col justify-between">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-base font-semibold text-[#39322D] font-editorial flex items-center gap-1.5">
@@ -571,8 +571,104 @@ export const DashboardPage: React.FC = () => {
             </div>
           </div>
 
+          {/* RIGHT 4 COLUMNS (ROW 1): Verdict Breakdown aligned flush with Activity & Distribution */}
+          <div className="xl:col-span-4 bg-[#FFFCF8] rounded-[20px] border border-[#E8DED3] shadow-[0_4px_18px_rgba(57,50,45,0.04)] p-5 space-y-3 flex flex-col justify-between">
+            <div>
+              <h3 className="text-base font-semibold text-[#39322D] font-editorial flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-[#5B7D65]" />
+                <span>Verdict Breakdown</span>
+              </h3>
+              <p className="text-[11px] text-[#82776E]">Risk classification across saved investigations</p>
+            </div>
+
+            {isLoadingScans ? (
+              <div className="h-32 rounded-xl animate-shimmer border border-[#E8DCD0]" />
+            ) : totalCount === 0 ? (
+              <div className="h-32 rounded-xl bg-[#F7F0E9]/70 border border-dashed border-[#E8DCD0] flex flex-col items-center justify-center p-4 text-center">
+                <ShieldCheck className="w-5 h-5 text-[#B8A99A] mb-1" />
+                <p className="text-xs font-semibold text-[#39322D]">No verdict data yet</p>
+                <p className="text-[11px] text-[#82776E]">Scans will automatically populate this chart.</p>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-3 my-auto">
+                <div className="h-32 w-32 relative shrink-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Tooltip
+                        formatter={(value: any, name: any) => [`${value} scans`, String(name)]}
+                        contentStyle={{
+                          backgroundColor: '#FFFCF8',
+                          borderColor: '#E8DED3',
+                          borderRadius: '10px',
+                          fontSize: '11px',
+                          color: '#39322D',
+                        }}
+                      />
+                      <Pie
+                        data={verdictPieData}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={38}
+                        outerRadius={hoveredPieIndex !== null ? 58 : 54}
+                        paddingAngle={3}
+                        cornerRadius={5}
+                        dataKey="value"
+                        onMouseEnter={(_, idx) => setHoveredPieIndex(idx)}
+                        onMouseLeave={() => setHoveredPieIndex(null)}
+                      >
+                        {verdictPieData.map((entry, idx) => (
+                          <Cell
+                            key={idx}
+                            fill={entry.color}
+                            stroke={hoveredPieIndex === idx ? '#39322D' : 'transparent'}
+                            strokeWidth={hoveredPieIndex === idx ? 1.5 : 0}
+                            className="cursor-pointer"
+                          />
+                        ))}
+                      </Pie>
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                    <span className="text-sm font-bold font-mono text-[#39322D] tabular-nums">
+                      {hoveredPieIndex !== null ? verdictPieData[hoveredPieIndex]?.value : totalCount}
+                    </span>
+                    <span className="text-[9px] font-mono uppercase text-[#82776E]">
+                      {hoveredPieIndex !== null ? `${verdictPieData[hoveredPieIndex]?.percentage}%` : 'Total'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex-1 space-y-1.5">
+                  {verdictPieData.map((item, idx) => (
+                    <div
+                      key={item.name}
+                      onMouseEnter={() => setHoveredPieIndex(idx)}
+                      onMouseLeave={() => setHoveredPieIndex(null)}
+                      className={cn(
+                        'flex items-center justify-between px-2 py-1 rounded-lg text-[11px] transition-colors cursor-pointer',
+                        hoveredPieIndex === idx ? 'bg-[#F7F0E9]' : ''
+                      )}
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                        <span className="text-[#51463E] truncate">{item.name}</span>
+                      </div>
+                      <span className="font-mono font-semibold text-[#39322D] shrink-0">
+                        {item.value} ({item.percentage}%)
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ROW 2: Recent Product Scans (8 cols) + Marketplace & Category Breakdown (4 cols) */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+          <div className="xl:col-span-8 flex flex-col">
           {/* Recent Product Scans */}
-          <div className="bg-[#FFFCF8] rounded-[20px] border border-[#E8DED3] shadow-[0_4px_18px_rgba(57,50,45,0.04)] overflow-hidden">
+          <div className="bg-[#FFFCF8] rounded-[20px] border border-[#E8DED3] shadow-[0_4px_18px_rgba(57,50,45,0.04)] overflow-hidden h-full">
             <div className="p-4 sm:p-5 border-b border-[#E8DCD0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-lg font-semibold text-[#39322D] font-editorial">Recent Product Scans</h3>
@@ -719,104 +815,10 @@ export const DashboardPage: React.FC = () => {
               </div>
             )}
           </div>
-        </div>
-
-        {/* RIGHT 4 COLUMNS: Verdicts Donut + Marketplace & Category Breakdown + AI Availability + Calendar */}
-        <div className="xl:col-span-4 space-y-5">
-          {/* Verdict Distribution */}
-          <div className="bg-[#FFFCF8] rounded-[20px] border border-[#E8DED3] shadow-[0_4px_18px_rgba(57,50,45,0.04)] p-5 space-y-3">
-            <div>
-              <h3 className="text-base font-semibold text-[#39322D] font-editorial flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-[#5B7D65]" />
-                <span>Verdict Breakdown</span>
-              </h3>
-              <p className="text-[11px] text-[#82776E]">Risk classification across saved investigations</p>
-            </div>
-
-            {isLoadingScans ? (
-              <div className="h-32 rounded-xl animate-shimmer border border-[#E8DCD0]" />
-            ) : totalCount === 0 ? (
-              <div className="h-32 rounded-xl bg-[#F7F0E9]/70 border border-dashed border-[#E8DCD0] flex flex-col items-center justify-center p-4 text-center">
-                <ShieldCheck className="w-5 h-5 text-[#B8A99A] mb-1" />
-                <p className="text-xs font-semibold text-[#39322D]">No verdict data yet</p>
-                <p className="text-[11px] text-[#82776E]">Scans will automatically populate this chart.</p>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between gap-3">
-                <div className="h-32 w-32 relative shrink-0">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Tooltip
-                        formatter={(value: any, name: any) => [`${value} scans`, String(name)]}
-                        contentStyle={{
-                          backgroundColor: '#FFFCF8',
-                          borderColor: '#E8DED3',
-                          borderRadius: '10px',
-                          fontSize: '11px',
-                          color: '#39322D',
-                        }}
-                      />
-                      <Pie
-                        data={verdictPieData}
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={38}
-                        outerRadius={hoveredPieIndex !== null ? 58 : 54}
-                        paddingAngle={3}
-                        cornerRadius={5}
-                        dataKey="value"
-                        onMouseEnter={(_, idx) => setHoveredPieIndex(idx)}
-                        onMouseLeave={() => setHoveredPieIndex(null)}
-                      >
-                        {verdictPieData.map((entry, idx) => (
-                          <Cell
-                            key={idx}
-                            fill={entry.color}
-                            stroke={hoveredPieIndex === idx ? '#39322D' : 'transparent'}
-                            strokeWidth={hoveredPieIndex === idx ? 1.5 : 0}
-                            className="cursor-pointer"
-                          />
-                        ))}
-                      </Pie>
-                    </PieChart>
-                  </ResponsiveContainer>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                    <span className="text-sm font-bold font-mono text-[#39322D] tabular-nums">
-                      {hoveredPieIndex !== null ? verdictPieData[hoveredPieIndex]?.value : totalCount}
-                    </span>
-                    <span className="text-[9px] font-mono uppercase text-[#82776E]">
-                      {hoveredPieIndex !== null ? `${verdictPieData[hoveredPieIndex]?.percentage}%` : 'Total'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex-1 space-y-1.5">
-                  {verdictPieData.map((item, idx) => (
-                    <div
-                      key={item.name}
-                      onMouseEnter={() => setHoveredPieIndex(idx)}
-                      onMouseLeave={() => setHoveredPieIndex(null)}
-                      className={cn(
-                        'flex items-center justify-between px-2 py-1 rounded-lg text-[11px] transition-colors cursor-pointer',
-                        hoveredPieIndex === idx ? 'bg-[#F7F0E9]' : ''
-                      )}
-                    >
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
-                        <span className="text-[#51463E] truncate">{item.name}</span>
-                      </div>
-                      <span className="font-mono font-semibold text-[#39322D] shrink-0">
-                        {item.value} ({item.percentage}%)
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
 
           {/* Marketplace & Category Breakdown (Horizontal Bar Charts) */}
-          <div className="bg-[#FFFCF8] rounded-[20px] border border-[#E8DED3] shadow-[0_4px_18px_rgba(57,50,45,0.05)] p-5 space-y-4">
+          <div className="xl:col-span-4 bg-[#FFFCF8] rounded-[20px] border border-[#E8DED3] shadow-[0_4px_18px_rgba(57,50,45,0.05)] p-5 space-y-4">
             <div>
               <h3 className="text-base font-semibold text-[#39322D] font-editorial">Marketplace &amp; Category Distribution</h3>
               <p className="text-[11px] text-[#82776E]">Real investigation volume by retail portal &amp; category</p>
@@ -896,9 +898,12 @@ export const DashboardPage: React.FC = () => {
               </div>
             )}
           </div>
+        </div>
 
+        {/* ROW 3: Balanced AI Service Availability + Scan Activity Calendar side-by-side */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           {/* Live AI Service Availability */}
-          <div className="bg-[#FFFCF8] rounded-[20px] border border-[#E8DED3] shadow-[0_4px_18px_rgba(57,50,45,0.04)] p-5 space-y-3">
+          <div className="lg:col-span-7 bg-[#FFFCF8] rounded-[20px] border border-[#E8DED3] shadow-[0_4px_18px_rgba(57,50,45,0.04)] p-5 space-y-3 flex flex-col justify-between">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold text-[#39322D] font-editorial flex items-center gap-1.5">
                 <Cpu className="w-4 h-4 text-[#7A5448]" />
@@ -916,26 +921,26 @@ export const DashboardPage: React.FC = () => {
               </span>
             </div>
 
-            <div className="space-y-2 text-xs">
-              <div className="flex items-center justify-between p-2 rounded-xl bg-[#F7F0E9]/70 border border-[#E8DED3]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#F7F0E9]/70 border border-[#E8DED3]">
                 <span className="text-[#51463E] font-medium">Review NLP (Lexicon ABSA)</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#DCE3D8] text-[#35543E] font-semibold">
                   {aiServices?.nlp_absa === 'active_lexicon' ? 'Active' : healthData ? 'Active' : 'Checking'}
                 </span>
               </div>
-              <div className="flex items-center justify-between p-2 rounded-xl bg-[#F7F0E9]/70 border border-[#E8DED3]">
+              <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#F7F0E9]/70 border border-[#E8DED3]">
                 <span className="text-[#51463E] font-medium">Vision (CLIP ViT-B/32 INT8)</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#DCE3D8] text-[#35543E] font-semibold">
                   {aiServices?.vision_clip === 'ready_onnx_int8' ? 'Ready (512-d)' : healthData ? 'Checked' : 'Checking'}
                 </span>
               </div>
-              <div className="flex items-center justify-between p-2 rounded-xl bg-[#F7F0E9]/70 border border-[#E8DED3]">
+              <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#F7F0E9]/70 border border-[#E8DED3]">
                 <span className="text-[#51463E] font-medium">Packaging OCR (RapidOCR)</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#DCE3D8] text-[#35543E] font-semibold">
                   {aiServices?.packaging_ocr === 'ready_rapidocr' ? 'Ready (EN/HI)' : healthData ? 'Checked' : 'Checking'}
                 </span>
               </div>
-              <div className="flex items-center justify-between p-2 rounded-xl bg-[#EADDE0]/70 border border-[#E8DCD0]">
+              <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#EADDE0]/70 border border-[#E8DCD0]">
                 <span className="text-[#82776E] font-medium">MuRIL Classifier Heads</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#F5E9D3] text-[#7F531D] font-semibold">
                   Untrained (Disabled)
@@ -945,7 +950,7 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           {/* Scan Activity Calendar */}
-          <div className="bg-[#FFFCF8] rounded-[20px] border border-[#E8DED3] shadow-[0_4px_18px_rgba(57,50,45,0.04)] p-5 space-y-3">
+          <div className="lg:col-span-5 bg-[#FFFCF8] rounded-[20px] border border-[#E8DED3] shadow-[0_4px_18px_rgba(57,50,45,0.04)] p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold text-[#39322D] font-editorial flex items-center gap-1.5">
                 <CalendarIcon className="w-4 h-4 text-[#7A5448]" />
