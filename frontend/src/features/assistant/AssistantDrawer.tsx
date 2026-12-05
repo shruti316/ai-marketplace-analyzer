@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+﻿import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Sparkles,
@@ -10,8 +10,8 @@ import {
 } from 'lucide-react';
 import { ProductTrustAssessment, UnifiedEvidenceItem } from '../../types/trust';
 import { Product } from '../../types/catalog';
-import { TypewriterText } from '../../components/ui/TypewriterText';
 import { investigateService, ProductIntelligenceReport } from '../../services/investigateService';
+import { buildCompactReportContext, FormattedMarkdownText } from '../../utils/assistantFormat';
 
 export interface AssistantDrawerProps {
   isOpen: boolean;
@@ -199,7 +199,10 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
     setIsTyping(true);
 
     try {
-      const canonicalId = product?.canonical_product_id || assessment?.canonical_product_id;
+      const canonicalId =
+        product?.canonical_product_id ||
+        assessment?.canonical_product_id ||
+        (report as any)?.canonical_product_id;
       const history = messages
         .filter((m) => !m.id.startsWith('welcome-'))
         .map((m) => ({
@@ -207,7 +210,10 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
           content: m.text,
         }));
 
-      const res = await investigateService.chatAssistant(text, canonicalId, history);
+      const res = await investigateService.chatAssistant(text, canonicalId, history, {
+        investigationId: report?.investigation_id,
+        reportContext: report ? buildCompactReportContext(report) : undefined,
+      });
       const assistantMsg: ChatMessage = {
         id: `assistant-${Date.now()}`,
         sender: 'assistant',
@@ -246,22 +252,22 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
     <div className="fixed inset-0 z-50 overflow-hidden flex justify-end" role="dialog" aria-modal="true">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-[#16131F]/30 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-[#39322D]/30 backdrop-blur-xs transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Drawer Container */}
-      <aside className="relative w-full max-w-lg bg-white text-[#16131F] flex flex-col h-full shadow-2xl z-10 border-l border-[var(--line)] animate-slideLeft">
+      <aside className="relative w-full max-w-lg bg-white text-[#39322D] flex flex-col h-full shadow-2xl z-10 border-l border-[var(--line)] animate-slideLeft">
         {/* Header */}
         <div className="h-16 px-5 border-b border-[var(--line)] bg-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="h-9 w-9 rounded-xl bg-[var(--accent)] text-white flex items-center justify-center shadow-xs">
-              <Sparkles className="w-5 h-5 text-[#F0D9E4]" />
+              <Sparkles className="w-5 h-5 text-[#EADDE0]" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-bold text-sm text-[#16131F] font-heading">TrustSphere Assistant</h3>
+                <h3 className="font-bold text-sm text-[#39322D] font-heading">TrustSphere Assistant</h3>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[var(--heather)]/60 text-[var(--accent)] font-semibold border border-[var(--line)]">
                   Grounded
                 </span>
@@ -274,7 +280,7 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
 
           <button
             onClick={onClose}
-            className="p-1.5 text-[var(--text-3)] hover:text-[#16131F] rounded-lg hover:bg-[var(--canvas)] transition-colors"
+            className="p-1.5 text-[var(--text-3)] hover:text-[#39322D] rounded-lg hover:bg-[var(--canvas)] transition-colors"
             aria-label="Close assistant panel"
           >
             <X className="w-5 h-5" />
@@ -303,15 +309,15 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
               <div
                 className={`max-w-[85%] rounded-[18px] p-4 text-xs leading-relaxed ${
                   msg.sender === 'user'
-                    ? 'bg-[#16131F] text-white rounded-tr-none shadow-xs'
-                    : 'bg-[var(--canvas)] border border-[var(--line)] text-[#16131F] rounded-tl-none shadow-xs'
+                    ? 'bg-[#39322D] text-white rounded-tr-none shadow-xs'
+                    : 'bg-[var(--canvas)] border border-[var(--line)] text-[#39322D] rounded-tl-none shadow-xs'
                 }`}
               >
-                <div className="whitespace-pre-line font-normal space-y-1">
-                  {msg.sender === 'assistant' && msg.id.startsWith('assistant-') ? (
-                    <TypewriterText text={msg.text} speedMs={8} />
+                <div className="font-normal space-y-1">
+                  {msg.sender === 'assistant' ? (
+                    <FormattedMarkdownText content={msg.text} />
                   ) : (
-                    msg.text
+                    <span className="whitespace-pre-line">{msg.text}</span>
                   )}
                 </div>
 
@@ -345,7 +351,7 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
               </div>
 
               {msg.sender === 'user' && (
-                <div className="h-8 w-8 rounded-xl bg-[#16131F] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+                <div className="h-8 w-8 rounded-xl bg-[#39322D] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
                   <UserIcon className="w-4 h-4" />
                 </div>
               )}
@@ -372,7 +378,7 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
               <button
                 key={idx}
                 onClick={() => handleSend(q)}
-                className="text-[11px] px-2.5 py-1 rounded-lg bg-[var(--canvas)] hover:bg-[var(--heather)]/50 text-[#4A3F4B] hover:text-[#16131F] border border-[var(--line)] hover:border-[var(--accent)]/30 transition-all text-left truncate max-w-full"
+                className="text-[11px] px-2.5 py-1 rounded-lg bg-[var(--canvas)] hover:bg-[var(--heather)]/50 text-[#51463E] hover:text-[#39322D] border border-[var(--line)] hover:border-[var(--accent)]/30 transition-all text-left truncate max-w-full"
               >
                 {q}
               </button>
@@ -394,12 +400,12 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               placeholder="Ask about this product's anomaly evidence or risk..."
-              className="flex-1 bg-[var(--canvas)] text-xs text-[#16131F] placeholder:text-[var(--text-3)] rounded-xl px-4 py-2.5 border border-[var(--line)] focus:border-[var(--accent)] outline-none transition-all"
+              className="flex-1 bg-[var(--canvas)] text-xs text-[#39322D] placeholder:text-[var(--text-3)] rounded-xl px-4 py-2.5 border border-[var(--line)] focus:border-[var(--accent)] outline-none transition-all"
             />
             <button
               type="submit"
               disabled={!inputText.trim()}
-              className="h-9 w-9 rounded-xl bg-[#16131F] hover:bg-[var(--accent)] text-white flex items-center justify-center transition-colors disabled:opacity-40"
+              className="h-9 w-9 rounded-xl bg-[#39322D] hover:bg-[var(--accent)] text-white flex items-center justify-center transition-colors disabled:opacity-40"
               aria-label="Send message"
             >
               <Send className="w-4 h-4" />

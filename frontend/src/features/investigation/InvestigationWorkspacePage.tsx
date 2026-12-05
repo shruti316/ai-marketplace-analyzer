@@ -1,5 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
+﻿import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Globe,
   UploadCloud,
@@ -15,6 +16,7 @@ import {
   Tag,
   ScanSearch,
   GitCompare,
+  Store,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { AnalysisStepper } from '../../components/ui/AnalysisStepper';
@@ -22,6 +24,7 @@ import { investigateService, ProductIntelligenceReport } from '../../services/in
 
 export const InvestigationWorkspacePage: React.FC = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const scannerFormRef = useRef<HTMLFormElement | null>(null);
@@ -41,10 +44,14 @@ export const InvestigationWorkspacePage: React.FC = () => {
   const [title, setTitle] = useState<string>('');
   const [brand, setBrand] = useState<string>('');
   const [category, setCategory] = useState<string>('');
+  const [sellerName, setSellerName] = useState<string>('');
   const [observedPrice, setObservedPrice] = useState<string>('');
   const [mrp, setMrp] = useState<string>('');
   const [extractedImageUrl, setExtractedImageUrl] = useState<string | null>(null);
   const [priceNotFound, setPriceNotFound] = useState<boolean>(false);
+
+  // Background Auto-Extracted Reviews (evaluated in dedicated review stage)
+  const [extractedReviews, setExtractedReviews] = useState<any[]>([]);
 
   // Pipeline Analysis Execution State
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(searchParams.get('analyzing') === 'true');
@@ -66,9 +73,11 @@ export const InvestigationWorkspacePage: React.FC = () => {
     setTitle('');
     setBrand('');
     setCategory('');
+    setSellerName('');
     setObservedPrice('');
     setMrp('');
     setExtractedImageUrl(null);
+    setExtractedReviews([]);
 
     const trimmed = newUrl.trim().toLowerCase();
     if (trimmed.includes('amazon.in')) {
@@ -77,12 +86,16 @@ export const InvestigationWorkspacePage: React.FC = () => {
       setDetectedPlatform('Flipkart');
     } else if (trimmed.includes('myntra.com')) {
       setDetectedPlatform('Myntra');
+    } else if (trimmed.includes('ajio.com')) {
+      setDetectedPlatform('AJIO');
     } else if (trimmed.includes('decathlon.in')) {
       setDetectedPlatform('Decathlon India');
     } else if (trimmed.includes('croma.com')) {
       setDetectedPlatform('Croma');
     } else if (trimmed.includes('adidas.co.in') || trimmed.includes('adidas.com')) {
       setDetectedPlatform('Adidas India');
+    } else if (trimmed.includes('sonatawatches.in')) {
+      setDetectedPlatform('Sonata Watches');
     } else if (trimmed.includes('nykaa.com') || trimmed.includes('nykaa.in') || trimmed.includes('nykaafashion')) {
       setDetectedPlatform('Nykaa');
     } else if (trimmed.includes('nike.com') || trimmed.includes('nike.in')) {
@@ -91,8 +104,6 @@ export const InvestigationWorkspacePage: React.FC = () => {
       setDetectedPlatform('Plum Goodness');
     } else if (trimmed.includes('tatacliq.com')) {
       setDetectedPlatform('Tata CLiQ');
-    } else if (trimmed.includes('ajio.com')) {
-      setDetectedPlatform('AJIO');
     } else if (trimmed.includes('purplle.com')) {
       setDetectedPlatform('Purplle');
     } else if (trimmed.includes('sugarcosmetics.com')) {
@@ -127,9 +138,11 @@ export const InvestigationWorkspacePage: React.FC = () => {
     setTitle('');
     setBrand('');
     setCategory('');
+    setSellerName('');
     setObservedPrice('');
     setMrp('');
     setExtractedImageUrl(null);
+    setExtractedReviews([]);
     setPriceVerificationStatus(null);
     setPriceDiagnosticsNote(null);
 
@@ -141,7 +154,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
         ? res.product?.title || ''
         : (res as any).suggested_title || '';
 
-      // Clean up title if it defaulted to a raw marketplace domain name, tracking ref, or bare numeric ID
+      // Clean up title if it defaulted to a raw marketplace domain name, tracking ref, bot block title, or bare numeric ID
       const lowerT = extractedTitle.toLowerCase().trim();
       if (
         !extractedTitle ||
@@ -149,7 +162,12 @@ export const InvestigationWorkspacePage: React.FC = () => {
         lowerT === 'amazon' ||
         lowerT.includes('flipkart.com') ||
         lowerT === 'flipkart' ||
+        lowerT.includes('buy products online at best price in india') ||
+        lowerT.includes('online shopping india') ||
+        lowerT.includes('page not found') ||
+        lowerT.includes('something went wrong') ||
         lowerT.includes('decathlon') ||
+        lowerT.includes('ajio') ||
         lowerT.startsWith('ref=') ||
         lowerT.startsWith('asc_df') ||
         /^\d+$/.test(extractedTitle.trim())
@@ -167,6 +185,9 @@ export const InvestigationWorkspacePage: React.FC = () => {
           } else if (trimmed.includes('flipkart')) {
             const m = path.match(/\/([^\/]+)\/p\//i);
             if (m) slug = m[1];
+          } else if (trimmed.includes('ajio.com')) {
+            const m = path.match(/\/p\/([^\/\?]+)/i);
+            if (m) slug = m[1].replace(/_\w+$/, '');
           }
           if (!slug) {
             const parts = path
@@ -211,6 +232,8 @@ export const InvestigationWorkspacePage: React.FC = () => {
         if (lowerUrl.includes('decathlon')) inferredBrand = 'Decathlon';
         else if (lowerUrl.includes('croma')) inferredBrand = 'Croma';
         else if (lowerUrl.includes('adidas')) inferredBrand = 'Adidas';
+        else if (lowerUrl.includes('ajio')) inferredBrand = 'AJIO';
+        else if (lowerUrl.includes('sonata')) inferredBrand = 'Sonata';
         else if (lowerUrl.includes('nykaa')) inferredBrand = 'Nykaa';
         else if (lowerUrl.includes('layasa')) inferredBrand = 'Layasa';
         else if (extractedTitle && !/^\d+$/.test(extractedTitle.split(' ')[0])) {
@@ -245,10 +268,19 @@ export const InvestigationWorkspacePage: React.FC = () => {
       setCategory(inferredCategory);
       setDetectedPlatform(platformName);
       if (imgUrl) setExtractedImageUrl(imgUrl);
+      const extractedSeller = (res as any).seller_name || (res as any).seller || '';
+      if (extractedSeller) setSellerName(extractedSeller);
+
+      const revs = (res as any).reviews || [];
+      if (Array.isArray(revs) && revs.length > 0) {
+        setExtractedReviews(revs);
+      } else {
+        setExtractedReviews([]);
+      }
 
       if (priceVal && Number(priceVal) > 0) {
         setObservedPrice(priceVal);
-        setMrp(mrpVal || String(Math.round(Number(priceVal) * 1.25)));
+        setMrp(mrpVal || '');
         setPriceNotFound(false);
         setAutoFillSuccessNote(`Detected: ${platformName} (Listing parameters & verified price auto-populated)`);
       } else {
@@ -333,6 +365,23 @@ export const InvestigationWorkspacePage: React.FC = () => {
     try {
       const cleanTitle = title.trim() || 'Product Listing Investigation';
 
+      const structuredExtracted = extractedReviews.map(r => {
+        if (typeof r === 'string') {
+          return {
+            review_text: r,
+            source_type: 'LIVE_SCRAPED',
+            source_marketplace: detectedPlatform || 'Flipkart',
+            validation_status: 'VERIFIED_CORRESPONDENCE',
+          };
+        }
+        return {
+          ...r,
+          source_type: r.source_type || 'LIVE_SCRAPED',
+          source_marketplace: r.source_marketplace || detectedPlatform || 'Flipkart',
+          validation_status: 'VERIFIED_CORRESPONDENCE',
+        };
+      });
+
       const payload: any = {
         url: url.trim() || undefined,
         image_base64: attachedImageBase64 || undefined,
@@ -340,35 +389,19 @@ export const InvestigationWorkspacePage: React.FC = () => {
         product_title: cleanTitle,
         brand: brand.trim() || undefined,
         category: category.trim() || undefined,
+        seller_name: sellerName.trim() || undefined,
         observed_price_inr: numPrice > 0 ? numPrice : undefined,
         mrp_inr: numMrp > 0 ? numMrp : undefined,
         marketplace: detectedPlatform || 'Flipkart',
+        reviews: structuredExtracted.length > 0 ? structuredExtracted : undefined,
       };
 
-      // Run real pipeline request concurrently
+      // Run real pipeline request concurrently (orchestrator already persists to DB when MySQL is active)
       const report: ProductIntelligenceReport = await investigateService.runPipeline(payload);
 
-      // Persist investigation to MySQL database so it appears on Dashboard & History
-      try {
-        await investigateService.saveInvestigation({
-          input_type: payload.url ? 'URL' : payload.image_base64 ? 'IMAGE' : 'ADHOC',
-          title: report.summary?.title || cleanTitle,
-          marketplace: report.summary?.marketplace || detectedPlatform || null,
-          listing_url: payload.url || null,
-          extracted_identifier: report.section_1_overview?.sku_identifier || null,
-          canonical_product_id: null,
-          overall_risk_tier: report.summary?.overall_risk_tier || 'LOW',
-          overall_risk_score: typeof report.summary?.overall_trust_score === 'number'
-            ? Number(((100 - report.summary.overall_trust_score) / 100).toFixed(2))
-            : 0.1,
-          verdict_summary: report.summary?.verdict_headline || null,
-          assessment_snapshot: report as any,
-          evidence_citations: report.section_4_multimodal_evidence?.defect_matrix || [],
-          status: 'COMPLETED',
-        });
-      } catch (saveErr) {
-        console.warn('Could not persist investigation record:', saveErr);
-      }
+      // Refresh dashboard & investigation history cache immediately so SPA navigation sees the new scan
+      await queryClient.invalidateQueries({ queryKey: ['dashboard-investigations'] });
+      await queryClient.invalidateQueries({ queryKey: ['investigations'] });
 
       // Enforce minimum 2.5s visible duration for the analysis theatre
       const elapsed = Date.now() - startTime;
@@ -403,7 +436,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
       {/* =========================================================================
           1. HERO BANNER: Multimodal Intelligence Platform
          ========================================================================= */}
-      <div className="relative rounded-[24px] bg-gradient-to-br from-[var(--heather)]/30 via-white to-[var(--canvas)]/60 border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] p-6 sm:p-8 overflow-hidden">
+      <div className="relative rounded-[24px] bg-gradient-to-br from-[var(--heather)]/30 via-white to-[var(--canvas)]/60 border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)] p-6 sm:p-8 overflow-hidden">
         <div className="relative z-10 space-y-3">
           {/* Badge */}
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[var(--line)] text-xs font-semibold text-[var(--accent)] shadow-xs">
@@ -471,7 +504,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
         {/* Card 2: Comparison Analysis (Switches to Comparison tab) */}
         <div
           onClick={() => navigate('/comparisons')}
-          className="p-6 rounded-[24px] bg-white border border-[var(--line)] hover:border-[var(--accent)]/50 hover:bg-[var(--canvas)]/30 shadow-[0_8px_24px_rgba(22,19,31,0.05)] cursor-pointer transition-all group relative overflow-hidden"
+          className="p-6 rounded-[24px] bg-white border border-[var(--line)] hover:border-[var(--accent)]/50 hover:bg-[var(--canvas)]/30 shadow-[0_8px_24px_rgba(57,50,45,0.05)] cursor-pointer transition-all group relative overflow-hidden"
         >
           <div className="flex items-center justify-between mb-3">
             <div className="p-3 rounded-2xl bg-[var(--canvas)]/50 text-[var(--text-3)] group-hover:text-[var(--accent)] group-hover:bg-[var(--heather)]/60 border border-[var(--line)] transition-colors">
@@ -502,7 +535,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
       <form
         ref={scannerFormRef}
         onSubmit={handleAnalyzeListing}
-        className="bg-white rounded-[24px] border border-[var(--line)] shadow-[0_8px_24px_rgba(22,19,31,0.05)] p-6 sm:p-8 space-y-6 scroll-mt-6"
+        className="bg-white rounded-[24px] border border-[var(--line)] shadow-[0_8px_24px_rgba(57,50,45,0.05)] p-6 sm:p-8 space-y-6 scroll-mt-6"
       >
         {/* Section 1: Product Listing URL with Auto-Fill Button */}
         <div className="space-y-2">
@@ -512,7 +545,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
               <span>1. Product Listing URL</span>
             </span>
             <span className="text-[11px] font-mono text-[var(--text-3)]">
-              Supported: Amazon · Flipkart · Myntra · Decathlon · Croma · Adidas & Webstores
+              Supported: Amazon · Flipkart · Myntra · AJIO · Decathlon · Croma · Adidas · Sonata & Webstores
             </span>
           </label>
 
@@ -524,8 +557,15 @@ export const InvestigationWorkspacePage: React.FC = () => {
               type="url"
               value={url}
               onChange={(e) => handleUrlChange(e.target.value)}
+              onPaste={(e) => {
+                const pasted = e.clipboardData.getData('text');
+                if (pasted && (pasted.startsWith('http://') || pasted.startsWith('https://'))) {
+                  handleUrlChange(pasted);
+                  setTimeout(() => handleAutoFill(pasted), 80);
+                }
+              }}
               disabled={isAnalyzing || isAutoFilling}
-              placeholder="Paste marketplace product link (e.g. Amazon, Flipkart, Myntra, Decathlon, Croma, Adidas, or webstore link)"
+              placeholder="Paste marketplace product link (e.g. Amazon, Flipkart, Myntra, AJIO, Decathlon, Croma, Adidas, Sonata)"
               className="w-full pl-11 pr-28 py-3.5 rounded-xl border border-[var(--line)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 outline-none text-xs sm:text-sm text-[var(--ink)] placeholder:text-[var(--text-3)] transition-all bg-[var(--canvas)]/50"
             />
             <button
@@ -576,9 +616,14 @@ export const InvestigationWorkspacePage: React.FC = () => {
                     ⚠ Price Mismatch Detected
                   </span>
                 )}
+                {priceVerificationStatus === 'USER_PROVIDED' && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-300 px-2.5 py-0.5 rounded-full" title="Entered manually by user">
+                    USER-PROVIDED (Manual Entry)
+                  </span>
+                )}
                 {priceVerificationStatus === 'UNVERIFIED' && (
                   <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-700 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full" title="Derived from URL parameters">
-                    Estimated / Unverified
+                    Unverified / Provisional
                   </span>
                 )}
               </div>
@@ -759,6 +804,25 @@ export const InvestigationWorkspacePage: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Seller / Merchant Name */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-mono text-[var(--text-3)] flex items-center gap-1">
+                      <Store className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>Seller / Merchant Name (Optional)</span>
+                    </label>
+                    <span className="text-[10px] text-[var(--text-3)] font-mono">Assessed under Merchant Governance</span>
+                  </div>
+                  <input
+                    type="text"
+                    value={sellerName}
+                    onChange={(e) => setSellerName(e.target.value)}
+                    disabled={isAnalyzing}
+                    placeholder="Seller / Merchant (e.g. RetailNet, Appario Retail, SuperComNet)"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--line)] focus:border-[var(--accent)] outline-none text-xs sm:text-sm text-[var(--ink)] bg-[var(--canvas)]/50 placeholder:text-[var(--text-3)]"
+                  />
+                </div>
+
                 {/* Price Corridor: Observed Price & Claimed MRP */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
@@ -770,6 +834,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
                       onChange={(e) => {
                         setObservedPrice(e.target.value);
                         setPriceNotFound(false);
+                        setPriceVerificationStatus('USER_PROVIDED');
                       }}
                       disabled={isAnalyzing}
                       placeholder="Observed Price (₹)"
@@ -792,11 +857,27 @@ export const InvestigationWorkspacePage: React.FC = () => {
                 {/* Real-time Calculated Discount & Corridor Indicator */}
                 <div className="p-3 rounded-xl bg-[var(--canvas)]/50 border border-[var(--line)] flex items-center justify-between text-xs font-mono">
                   <span className="text-[var(--text-3)]">Calculated Discount:</span>
-                  {discountPercent > 0 ? (
-                    <span className="font-bold text-[var(--ok-ink)] flex items-center gap-1.5">
-                      <span>{discountPercent}% OFF</span>
-                      <span>✓ (Normal Retail Corridor)</span>
+                  {numPrice > 0 && numMrp > 0 && numPrice > numMrp ? (
+                    <span className="font-bold text-rose-600 flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                      <span>Invalid Pricing: Selling Price (₹{numPrice.toLocaleString()}) exceeds MRP (₹{numMrp.toLocaleString()})</span>
                     </span>
+                  ) : numPrice > 0 && !numMrp ? (
+                    <span className="text-amber-700 font-semibold flex items-center gap-1">
+                      <span>MRP Unlisted: Discount unavailable</span>
+                    </span>
+                  ) : numPrice > 0 && numMrp > 0 && numPrice <= numMrp ? (
+                    discountPercent > 80 ? (
+                      <span className="font-bold text-amber-600 flex items-center gap-1.5">
+                        <span>{discountPercent}% OFF</span>
+                        <span>⚠ (Extreme Deep Discount)</span>
+                      </span>
+                    ) : (
+                      <span className="font-bold text-[var(--ok-ink)] flex items-center gap-1.5">
+                        <span>{discountPercent}% OFF</span>
+                        <span>✓ (Normal Retail Corridor)</span>
+                      </span>
+                    )
                   ) : (
                     <span className="text-[var(--text-3)]">Enter Price & MRP to compute corridor</span>
                   )}
@@ -805,8 +886,6 @@ export const InvestigationWorkspacePage: React.FC = () => {
             )}
           </div>
         </div>
-
-        {/* Validation Error Banner */}
         {validationError && (
           <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />

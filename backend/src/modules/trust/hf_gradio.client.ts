@@ -7,16 +7,16 @@ export interface HfImageInspectionResult {
   source: 'LIVE_HUGGINGFACE_ZEROGPU' | 'FALLBACK_HEURISTIC';
   processing_status: 'COMPLETED' | 'PARTIAL' | 'FAILED';
   image_metadata: {
-    width: number;
-    height: number;
-    aspect_ratio: number;
+    width: number | null;
+    height: number | null;
+    aspect_ratio: number | null;
   };
   quality_findings: {
     resolution_tier: string;
-    blur_score: number;
-    is_white_background: boolean;
-    contrast_std: number;
-    mean_brightness: number;
+    blur_score: number | null;
+    is_white_background: boolean | null;
+    contrast_std: number | null;
+    mean_brightness: number | null;
   };
   ocr_findings: {
     detected_text: string | null;
@@ -33,12 +33,12 @@ export interface HfImageInspectionResult {
     detected_brand_guess: string | null;
     brand_confidence: number | null;
     is_brand_confident: boolean;
-    title_image_consistent: boolean;
+    title_image_consistent: boolean | null;
     consistency_score: number | null;
     consistency_note: string | null;
   };
   clip_alignment: {
-    cosine_similarity: number;
+    cosine_similarity: number | null;
     visual_risk_tier: string;
     is_discordant: boolean;
     discrepancy_explanation: string | null;
@@ -269,7 +269,7 @@ export class HfGradioClient {
           image: imageBlob,
           listing_title: cleanTitle,
           claimed_brand: cleanBrand,
-          claimed_mrp: claimedMrp ? Number(claimedMrp) : 1499.0
+          claimed_mrp: claimedMrp !== undefined && claimedMrp !== null ? Number(claimedMrp) : null
         }),
         new Promise((_, reject) =>
           setTimeout(() => reject(new Error('ZeroGPU CLIP image inference timed out (60s limit)')), 60000)
@@ -291,7 +291,7 @@ export class HfGradioClient {
       const ocrRes: any = await Promise.race([
         client.predict('/ocr_analysis', {
           packaging_image: imageBlob,
-          claimed_mrp: claimedMrp ? Number(claimedMrp) : 250.0,
+          claimed_mrp: claimedMrp !== undefined && claimedMrp !== null ? Number(claimedMrp) : null,
           claimed_brand: cleanBrand
         }),
         new Promise((_, reject) =>
@@ -306,9 +306,10 @@ export class HfGradioClient {
       console.warn('[HfGradioClient] CPU packaging OCR inference failed:', ocrErr.message);
     }
 
-    // Adapt Gradio Vision response
-    const visualRiskTier = visionData[0]?.label || 'LOW';
-    const clipSimilarity = typeof visionData[1] === 'number' ? visionData[1] : 0.0;
+    // Adapt Gradio Vision response (preserve null / UNASSESSED when fields are absent)
+    const visualRiskTier = visionData[0]?.label || 'UNASSESSED';
+    const clipSimilarity =
+      typeof visionData[1] === 'number' && Number.isFinite(visionData[1]) ? visionData[1] : null;
     const zeroShot = visionData[2] || {};
     const quality = visionData[3] || {};
     const forensic = visionData[4] || {};
@@ -320,22 +321,36 @@ export class HfGradioClient {
     const zeroPenaltyStatus = typeof ocrData[3] === 'string' ? ocrData[3] : 'ACTIVE (Zero-Penalty Rule Preserved)';
 
     const wordCount = rawOcrText ? rawOcrText.split(/\s+/).filter(Boolean).length : 0;
+    const qWidth = typeof quality.width === 'number' && quality.width > 0 ? quality.width : null;
+    const qHeight = typeof quality.height === 'number' && quality.height > 0 ? quality.height : null;
+    const qAspect =
+      typeof quality.aspect_ratio === 'number' && quality.aspect_ratio > 0
+        ? quality.aspect_ratio
+        : qWidth && qHeight
+        ? Number((qWidth / qHeight).toFixed(3))
+        : null;
 
     return {
       request_id: `hf_insp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
       source: 'LIVE_HUGGINGFACE_ZEROGPU',
       processing_status: (visionData.length > 0 || ocrData.length > 0) ? 'COMPLETED' : 'FAILED',
       image_metadata: {
-        width: quality.width || 0,
-        height: quality.height || 0,
-        aspect_ratio: quality.aspect_ratio || 1.0
+        width: qWidth,
+        height: qHeight,
+        aspect_ratio: qAspect
       },
       quality_findings: {
-        resolution_tier: quality.resolution_tier || 'STANDARD',
-        blur_score: quality.blur_score || 0,
-        is_white_background: Boolean(quality.is_white_background),
-        contrast_std: quality.contrast_std || 0,
-        mean_brightness: quality.mean_brightness || 0
+        resolution_tier: quality.resolution_tier || 'UNASSESSED',
+        blur_score:
+          typeof quality.blur_score === 'number' && Number.isFinite(quality.blur_score) ? quality.blur_score : null,
+        is_white_background:
+          typeof quality.is_white_background === 'boolean' ? quality.is_white_background : null,
+        contrast_std:
+          typeof quality.contrast_std === 'number' && Number.isFinite(quality.contrast_std) ? quality.contrast_std : null,
+        mean_brightness:
+          typeof quality.mean_brightness === 'number' && Number.isFinite(quality.mean_brightness)
+            ? quality.mean_brightness
+            : null
       },
       ocr_findings: {
         detected_text: rawOcrText,
@@ -343,7 +358,7 @@ export class HfGradioClient {
         extracted_net_quantity: ocrIdentifiers.net_quantity ?? null,
         extracted_batch_code: ocrIdentifiers.batch_code ?? null,
         compliance_status: complianceLabel,
-        brand_alignment_status: ocrIdentifiers.brand_alignment_status || 'UNKNOWN',
+        brand_alignment_status: ocrIdentifiers.brand_alignment_status || 'UNASSESSED',
         word_count: wordCount
       },
       zero_shot_findings: {
@@ -352,7 +367,8 @@ export class HfGradioClient {
         detected_brand_guess: zeroShot.detected_brand ?? null,
         brand_confidence: zeroShot.brand_confidence ?? null,
         is_brand_confident: Boolean(zeroShot.is_brand_confident),
-        title_image_consistent: Boolean(zeroShot.title_image_consistent ?? true),
+        title_image_consistent:
+          typeof zeroShot.title_image_consistent === 'boolean' ? zeroShot.title_image_consistent : null,
         consistency_score: zeroShot.consistency_score ?? null,
         consistency_note: zeroShot.consistency_note ?? null
       },

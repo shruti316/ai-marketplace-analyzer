@@ -99,11 +99,7 @@ export class AdidasAdapter implements MarketplaceAdapter {
       fulfillment_type: 'Direct Factory Brand Fulfillment',
       main_image_url: undefined,
       gallery_images: [],
-      specs: {
-        'Brand Manufacturer': 'Adidas India Marketing Pvt Ltd',
-        'Authentication Status': '100% Genuine Direct Factory Dispatch',
-        'Article Number': sku,
-      },
+      specs: {},
       marketplace: 'Adidas India',
       raw_url: url.toString(),
       extraction_provenance: 'MARKETPLACE_SLUG_DERIVED',

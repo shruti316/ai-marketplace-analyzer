@@ -168,6 +168,8 @@ export interface ProductIntelligenceReport {
     reference_market_price?: any | null;
     price_evidence?: any[];
     primary_image_url: string | null;
+    canonical_url?: string;
+    slug_identity_conflict?: string;
     specifications: Record<string, string>;
     retrieval_timestamp: string;
     provenance: string;
@@ -220,8 +222,46 @@ export interface ProductIntelligenceReport {
     negative_themes: string[];
     complaints: string[];
     published_review_count?: number | null;
+    published_ratings_count?: number | null;
+    published_written_reviews_count?: number | null;
+    claimed_star_rating?: number | null;
     retrieved_review_count?: number;
+    reviews_retrieved?: number;
     reviews_analyzed_count: number;
+    unique_reviews_count?: number;
+    unique_validated_reviews?: number;
+    sample_size_warning?: string | null;
+    reviews_discovered?: number;
+    reviews_validated?: number;
+    reviews_eligible?: number;
+    reviews_quarantined?: number;
+    duplicate_reviews_count?: number;
+    lifecycle_status?: 'NOT_STARTED' | 'FETCHING_REVIEWS' | 'VALIDATING_REVIEWS' | 'ANALYZING' | 'COMPLETED' | 'PARTIAL' | 'NO_REVIEWS_FOUND' | 'BLOCKED' | 'QUARANTINED' | 'FAILED';
+    retrieval_provenance?: string;
+    analysis_method?: string;
+    neural_model_status?: {
+      model: string;
+      weights_present: boolean;
+      supervised_heads_trained: boolean;
+      active_in_production: boolean;
+      note: string;
+    };
+    limitations?: string[];
+    duplicate_review_indicators?: {
+      duplicate_clusters_found: number;
+      duplicate_reviews_count: number;
+      is_suspicious_clustering: boolean;
+    };
+    suspicious_patterns?: {
+      rating_review_dissonance_detected: boolean;
+      dissonant_reviews_count: number;
+      generic_reviews_count: number;
+      counterfeit_complaints_count: number;
+      detailed_observations: string[];
+    };
+    provenance_status?: string;
+    is_production_eligible?: boolean;
+    provenance_note?: string;
     sentiment_distribution?: {
       positive_percentage: number;
       neutral_percentage: number;
@@ -230,10 +270,15 @@ export interface ProductIntelligenceReport {
     };
     sample_reviews: Array<{
       rating?: number;
+      review_title?: string;
       review_text: string;
+      reviewer_name?: string;
+      date?: string;
+      verified_purchase?: boolean;
+      variant_label?: string;
       sentiment?: string;
     }>;
-    status: 'EVALUATED' | 'NO_REVIEWS';
+    status: 'EVALUATED' | 'NO_REVIEWS' | 'TEST_DATA_EXCLUDED' | 'UNVERIFIED_EXCLUDED' | 'NO_REVIEWS_FOUND' | 'BLOCKED' | 'PARTIAL';
   };
   section_6_visual_packaging: {
     evaluation_state: 'NOT_PROVIDED' | 'NOT_EVALUATED' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
@@ -256,10 +301,57 @@ export interface ProductIntelligenceReport {
       predicted_category: string | null;
       category_confidence: number | null;
       predicted_brand: string | null;
+      predicted_model?: string | null;
       brand_confidence: number | null;
+      matched_reference_brand?: string | null;
+      matched_reference_model?: string | null;
+      visual_similarity_score?: number | null;
+      identity_verification_status?: string;
       title_consistency_match: boolean | null;
     };
     modality_status_note: string;
+    image_comparison?: {
+      listing_image_url: string | null;
+      reference_image_url: string | null;
+      reference_image_available?: boolean;
+      reference_source?: string | null;
+      reference_source_url?: string | null;
+      reference_authority?: string | null;
+      reference_image_hash?: string | null;
+      reference_product_identity?: string | null;
+      matched_reference_brand?: string | null;
+      matched_reference_model?: string | null;
+      predicted_brand?: string | null;
+      predicted_model?: string | null;
+      predicted_category?: string | null;
+      identity_verification_status?: string;
+      visual_similarity_score: number | null;
+      visual_match_verdict: string;
+      logo_alignment_pct: number | null;
+      material_finish_pct: number | null;
+      packaging_conformity_pct: number | null;
+      concordance_notes: string[];
+      catalog_spec_id?: string;
+      perceptual_hash_dhash?: string;
+    };
+    neural_vision_provenance?: {
+      model_type: string;
+      model_version: string;
+      execution_time_ms: number;
+      inference_status: string;
+      fallback_applied: boolean;
+      fallback_reason?: string;
+      reference_sku: string | null;
+      reference_image_sha256: string | null;
+      cosine_similarity_score: number | null;
+      confidence_type?: string;
+      heuristic_decision_confidence?: number;
+      calibration_status?: string;
+      model_confidence: number;
+      counterfeit_probability: number | null;
+      evidence_provenance: string;
+      verdict?: string;
+    };
   };
   section_7_price_comparison: {
     price_corridor_analysis: {
@@ -351,42 +443,65 @@ export interface UrlResolutionResult {
 }
 
 export interface ImageQualityFindings {
-  blur_score: number;
-  mean_brightness: number;
-  contrast_std: number;
+  status?: 'ASSESSED' | 'UNASSESSED' | string;
+  blur_score: number | null;
+  is_sharp?: boolean | null;
+  mean_brightness: number | null;
+  contrast_std: number | null;
+  background_luminance?: number | null;
   resolution_tier: string;
-  quality_status: string;
-  is_suitable_for_inference: boolean;
-  is_white_background: boolean;
-  transparency_detected: boolean;
+  quality_status?: string;
+  is_suitable_for_inference?: boolean;
+  is_white_background: boolean | null;
+  transparency_detected?: boolean;
+}
+
+export interface OcrBoundingLine {
+  line_id?: string;
+  text: string;
+  confidence: number;
+  bbox: [number, number, number, number];
+  polygon?: number[][];
+  norm_bbox?: [number, number, number, number];
+  norm_polygon?: number[][];
+  script_detected?: string;
 }
 
 export interface ImageOcrFindings {
-  engine_status: string;
-  detected_text: string;
-  word_count: number;
+  status?: 'ASSESSED' | 'UNASSESSED' | string;
+  engine_status?: string;
+  detected_text: string | null;
+  word_count: number | null;
+  mean_confidence?: number | null;
   extracted_mrp: number | null;
   extracted_net_quantity: string | null;
   extracted_batch_code: string | null;
+  compliance_status?: string;
   brand_alignment_status: string;
-  brand_confidence: number;
-  words: Array<{ text: string; confidence?: number }>;
+  brand_confidence?: number | null;
+  words?: Array<{ text: string; confidence?: number }>;
+  image_dimensions?: [number, number] | null;
+  lines?: OcrBoundingLine[];
+  statutory_fields?: Record<string, any> | null;
 }
 
 export interface ImageInspectionResult {
   request_id: string;
-  processing_status: 'SUCCESS' | 'DEGRADED_OCR_UNAVAILABLE' | string;
+  source?: string;
+  processing_status: 'COMPLETED' | 'SUCCESS' | 'PARTIAL' | 'UNASSESSED' | 'DEGRADED_OCR_UNAVAILABLE' | string;
   image_metadata: {
-    format: string;
-    width: number;
-    height: number;
-    aspect_ratio: number;
-    channels: number;
-    size_bytes: number;
+    format?: string | null;
+    width: number | null;
+    height: number | null;
+    aspect_ratio: number | null;
+    channels?: number | null;
+    size_bytes?: number | null;
   };
   quality_findings: ImageQualityFindings;
   ocr_findings: ImageOcrFindings;
-  evidence_records: Array<{
+  zero_shot_findings?: Record<string, any>;
+  clip_alignment?: Record<string, any>;
+  evidence_records?: Array<{
     evidence_id: string;
     evidence_type: string;
     modality: string;
@@ -395,10 +510,12 @@ export interface ImageInspectionResult {
     metrics: Record<string, unknown>;
     is_anomaly: boolean;
   }>;
-  warnings: string[];
-  processing_metadata: {
+  warnings?: string[];
+  zero_penalty_applied?: boolean;
+  counterfeit_probability?: number | null;
+  processing_metadata?: {
     latency_ms: number;
-    cv_engine_version: string;
+    cv_engine_version?: string;
     timestamp: number;
   };
 }
@@ -540,18 +657,24 @@ export const investigateService = {
   },
 
   /**
-   * Queries the grounded conversational AI assistant with product context.
+   * Queries the grounded conversational AI assistant with full investigation & product context.
    */
   async chatAssistant(
     query: string,
     canonicalProductId?: string,
-    conversationHistory?: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>
+    conversationHistory?: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>,
+    options?: {
+      investigationId?: string;
+      reportContext?: Record<string, any>;
+    }
   ): Promise<AssistantChatResult> {
     const response = await apiClient.post<ApiResponse<AssistantChatResult>>(
       '/api/v1/assistant/chat',
       {
         query,
         canonical_product_id: canonicalProductId,
+        investigation_id: options?.investigationId,
+        report_context: options?.reportContext,
         conversation_history: conversationHistory,
       }
     );

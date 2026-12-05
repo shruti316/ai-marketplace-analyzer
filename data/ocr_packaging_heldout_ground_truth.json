@@ -1,0 +1,448 @@
+[
+  {
+    "id": "amul_butter_dotmatrix_mrp",
+    "image_path": "data/ocr_heldout_images/amul_butter_dotmatrix_mrp.jpg",
+    "category": "Dairy / Butter",
+    "condition_tags": [
+      "dot_matrix",
+      "multi_numeric",
+      "nutrition_dense"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "Ingredients: Butter, iodized salt, natural colour (annatto).\nAllergen Information: Contains milk.\nManufactured by:\nSabarkantha District Co-operative Milk Producers' Union Ltd.\nLic. No. 10012021000207\nMarketed by:\nGujarat Co-operative Milk Marketing Federation Ltd., Amul Dairy Road\nWebsite: www.amul.com\nLic. No. 10012021000071\ncustomercare@amul.coop\nGCMMF Ltd., Anand - 388001\nNutritional Information\n10 servings per container\nServing size 10 g\nEnergy (kcal) 724 4%\nNet Weight: 100 g\nBN:SAF2651\nMRP ₹ 63\nUSP ₹0.63/g",
+    "expected_fields": {
+      "mrp": "63.00",
+      "batch_number": "SAF2651",
+      "net_quantity": "100g",
+      "licence_registrations": "10012021000207",
+      "inclusive_of_taxes": true
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/126/201/0016/nutrition_en.63.full.jpg",
+    "source_sha256": "b210af6bde89ded06a40f978699fd9002bf36b133dd94d44336863792337885d",
+    "evaluated_image_sha256": "b210af6bde89ded06a40f978699fd9002bf36b133dd94d44336863792337885d",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "aashirvaad_millet_dotmatrix_glare",
+    "image_path": "data/ocr_heldout_images/aashirvaad_millet_dotmatrix_glare.jpg",
+    "category": "Packaged Food / Millet Mix",
+    "condition_tags": [
+      "dot_matrix",
+      "glare",
+      "multi_numeric"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "AASHIRVAAD\nFOR FEEDBACK/ COMPLAINT CONTACT:\nITC CARES AT P.O. BOX NO. 592,\nBENGALURU - 560005.\nitccares@itc.in\n1800 425 444 444\nNET WEIGHT : 80 g\nBATCH NO. 37A M2\nPKD. 14 MAR 23\nUSE BY. 10 AUG 23\nMRP ₹. 15.00\nIncl. of all taxes\n(Rs. per g) 0.19\nINGREDIENTS: JOWAR FLOUR (40%), NAVANE FLOUR (20%), BAJRA FLOUR (16.7%), RAGI FLOUR (16.7%) AND QUINOA FLOUR (6.6%)\nMay Contains Milk\nLIC. NO. 10016043001647\nMARKETED BY: ITC LIMITED",
+    "expected_fields": {
+      "mrp": "15.00",
+      "batch_number": "37AM2",
+      "net_quantity": "80g",
+      "mfg_or_pkd_date": "14 MAR 23",
+      "expiry_or_best_before": "10 AUG 23",
+      "licence_registrations": "10016043001647",
+      "inclusive_of_taxes": true
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/172/500/0899/ingredients_en.10.full.jpg",
+    "source_sha256": "db465fe628b1e4dd7e9f23f5191a0d155046016dcd884d59f67c2ba9988d483e",
+    "evaluated_image_sha256": "db465fe628b1e4dd7e9f23f5191a0d155046016dcd884d59f67c2ba9988d483e",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "tata_chakra_care_dotmatrix",
+    "image_path": "data/ocr_heldout_images/tata_chakra_care_dotmatrix.jpg",
+    "category": "Tea / Beverage",
+    "condition_tags": [
+      "dot_matrix",
+      "low_light"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "Ingredients: Tea (96.8%), Natural Flavours and Natural Flavouring Substances\n[Ginger, Cardamom, Tulsi, Brahmi, Licorice (Adhimadhuram)]\nStorage instructions: Once opened, transfer the contents into an airtight container and keep the lid tightly closed after each use.\nNET WEIGHT: 250 g\nBN 29EE137\nDate of Packaging 29/07/24\nUse By 28/07/25\nMRP ₹ 240 (Rs.0.96/g)\nIncl. of all taxes\nMkt by: Tata Consumer Products Limited, 1, Bishop Lefroy Road,\nKolkata, West Bengal - 700 020. Lic. No. 10014031001025",
+    "expected_fields": {
+      "mrp": "240.00",
+      "batch_number": "29EE137",
+      "net_quantity": "250g",
+      "mfg_or_pkd_date": "29/07/24",
+      "expiry_or_best_before": "28/07/25",
+      "licence_registrations": "10014031001025",
+      "inclusive_of_taxes": true
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/105/200/5604/ingredients_en.10.full.jpg",
+    "source_sha256": "d1ec055833eef8f238457c4d54a5f0475558ea894e0216da1fd36f3084447699",
+    "evaluated_image_sha256": "d1ec055833eef8f238457c4d54a5f0475558ea894e0216da1fd36f3084447699",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "tata_chakra_care_rot90_optical",
+    "image_path": "data/ocr_heldout_images/tata_chakra_care_rot90_optical.jpg",
+    "category": "Tea / Beverage",
+    "condition_tags": [
+      "rotated_90",
+      "dot_matrix"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": true,
+    "ground_truth_text": "Ingredients: Tea (96.8%), Natural Flavours and Natural Flavouring Substances\n[Ginger, Cardamom, Tulsi, Brahmi, Licorice (Adhimadhuram)]\nNET WEIGHT: 250 g\nBN 29EE137\nDate of Packaging 29/07/24\nUse By 28/07/25\nMRP ₹ 240 (Rs.0.96/g)\nIncl. of all taxes\nMkt by: Tata Consumer Products Limited, 1, Bishop Lefroy Road,\nKolkata, West Bengal - 700 020. Lic. No. 10014031001025",
+    "expected_fields": {
+      "mrp": "240.00",
+      "batch_number": "29EE137",
+      "net_quantity": "250g",
+      "mfg_or_pkd_date": "29/07/24",
+      "licence_registrations": "10014031001025"
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/105/200/5604/ingredients_en.10.full.jpg",
+    "source_sha256": "d1ec055833eef8f238457c4d54a5f0475558ea894e0216da1fd36f3084447699",
+    "evaluated_image_sha256": "0f73308fdfcb6feb29d2ddfb3f8e2d958f3794d163ad1b867e39077d39d1aaae",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "tata_agni_masala_mixed_orient",
+    "image_path": "data/ocr_heldout_images/tata_agni_masala_mixed_orient.jpg",
+    "category": "Tea / Beverage",
+    "condition_tags": [
+      "dot_matrix",
+      "mixed_orientation",
+      "crinkled_pouch"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "Lic. No. 10014031001025\nUse By 09/03/26\nDate of Packaging 10/03/25\n10AA21C\n65.00 (Rs.0.26/g)\nMRP ₹ Incl. of all taxes\nIngredients: Tea (98.5%), Natural Flavour\nCONSUMER CARE DETAILS: EXECUTIVE, TATA CONSUMER PRODUCTS LTD., KIRLOSKAR BUSINESS PARK, HEBBAL, BENGALURU - 560 024, KARNATAKA.\nEMAIL: care@tataconsumer.com",
+    "expected_fields": {
+      "mrp": "65.00",
+      "mfg_or_pkd_date": "10/03/25",
+      "expiry_or_best_before": "09/03/26",
+      "licence_registrations": "10014031001025",
+      "inclusive_of_taxes": true
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/105/200/5062/packaging_en.12.full.jpg",
+    "source_sha256": "e75e539703a8cd1bc55ce447c795dd0c54a4f4db40b24fee4fa539fee9ee672f",
+    "evaluated_image_sha256": "e75e539703a8cd1bc55ce447c795dd0c54a4f4db40b24fee4fa539fee9ee672f",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "cadbury_bournvita_stamp_glare",
+    "image_path": "data/ocr_heldout_images/cadbury_bournvita_stamp_glare.jpg",
+    "category": "Health Drink / Malt Food",
+    "condition_tags": [
+      "dot_matrix",
+      "glare",
+      "mrp_absent"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "CODE: W71125\nPKD.: 25/11/17\nB5\nMALT BASED FOOD\nINGREDIENTS: Malt Extract (51%*), Sugar, Cocoa Solids, Caramel, Liquid Glucose, Protein Isolate, Maltodextrin, Milk Solids, Vitamins, Emulsifiers (322, 471), Raising Agent (500(ii)), Minerals, Edible Salt.\nAllergen information: Contains Milk, Wheat, Barley, Sulfites.\nBEST BEFORE 9 MONTHS FROM PACKAGING",
+    "expected_fields": {
+      "batch_number": "W71125",
+      "mfg_or_pkd_date": "25/11/17"
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/123/301/8362/ingredients_en.14.full.jpg",
+    "source_sha256": "1f770f81dfc5b8c69a87579c936c13f65b591f90b11ac85003b016df807bbe36",
+    "evaluated_image_sha256": "1f770f81dfc5b8c69a87579c936c13f65b591f90b11ac85003b016df807bbe36",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "catch_blacksalt_clear_curved",
+    "image_path": "data/ocr_heldout_images/catch_blacksalt_clear_curved.jpg",
+    "category": "Spices / Salt",
+    "condition_tags": [
+      "curved_surface",
+      "clear_en",
+      "mrp_placeholder"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "Proprietary Food (12.1.1)\nNet Weight: 200g\nMfd. for/Regd. office: DHARAMPAL SATYAPAL FOODS LIMITED\nLic. No. 10019011006679\nPRODUCT OF INDIA\nCPCB Regn. No. : BO-13-000-07-AAHCD3526G-22\nFOR BATCH NO., MFD., USE BY, MRP ₹(Incl. of all taxes), Unit Sale Price ₹ See the bottom of the can",
+    "expected_fields": {
+      "net_quantity": "200g",
+      "licence_registrations": "10019011006679",
+      "inclusive_of_taxes": true
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/119/200/1207/packaging_en.28.full.jpg",
+    "source_sha256": "5620b54429c3485b311d5e68e19a1cadd77c3277e520928cd707bc9cf2b75a1e",
+    "evaluated_image_sha256": "5620b54429c3485b311d5e68e19a1cadd77c3277e520928cd707bc9cf2b75a1e",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "catch_blacksalt_blur_lowres",
+    "image_path": "data/ocr_heldout_images/catch_blacksalt_blur_lowres.jpg",
+    "category": "Spices / Salt",
+    "condition_tags": [
+      "blurred",
+      "curved_surface",
+      "mrp_placeholder"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "Net Weight 200g\nDHARAMPAL SATYAPAL FOODS LIMITED\nPRODUCT OF INDIA\nFOR BATCH NO., MFD., USE BY, MRP ₹(Incl. of all taxes), Unit Sale Price ₹ See the bottom of the can",
+    "expected_fields": {
+      "net_quantity": "200g",
+      "inclusive_of_taxes": true
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/119/200/1207/packaging_fr.25.full.jpg",
+    "source_sha256": "e9d120484f9ac6d8ca3df545983103f1d06705737dde472de5a20fde2864eb10",
+    "evaluated_image_sha256": "e9d120484f9ac6d8ca3df545983103f1d06705737dde472de5a20fde2864eb10",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "frooti_packaging_shadow",
+    "image_path": "data/ocr_heldout_images/frooti_packaging_shadow.jpg",
+    "category": "Beverage / Mango Drink",
+    "condition_tags": [
+      "shadow",
+      "multi_fssai"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "MOH EPICU AGRO PRODUCTS PVT. LTD.\nVILLAGE-MOHRA, G.T. ROAD, AMBALA - 133 001, (HARYANA).\nLic. No. 10012064000101\nUNDER LICENCE FROM\nParle Agro Pvt. Ltd., Off Western Express Highway, Sahar-Chakala Road, Parsiwarda, Andheri (East), Mumbai - 400099, Maharashtra.\nLic. No. 10013022002068\nCALL US: 1800 266 4448\nEMAIL US: CONSUMERCELL@PARLEAGRO.COM",
+    "expected_fields": {
+      "licence_registrations": "10012064000101"
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/257/900/0370/packaging_en.36.full.jpg",
+    "source_sha256": "47315489f25924f8d9ae073ebfb9415c42cf00a907bf70fdcfb8849d84fdafab",
+    "evaluated_image_sha256": "47315489f25924f8d9ae073ebfb9415c42cf00a907bf70fdcfb8849d84fdafab",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "parle_hideandseek_glare_foil",
+    "image_path": "data/ocr_heldout_images/parle_hideandseek_glare_foil.jpg",
+    "category": "Biscuits / Confectionery",
+    "condition_tags": [
+      "glare",
+      "low_contrast",
+      "metallic_foil"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "HIDE & SEEK BISCUITS\nINGREDIENTS : REFINED WHEAT FLOUR (MAIDA), SUGAR, CHOCO CHIPS (17.3%) [SUGAR, EDIBLE VEGETABLE FAT (HYDROGENATED OILS), COCOA SOLIDS, DEXTROSE, EMULSIFIER OF VEGETABLE ORIGIN (SOY LECITHIN) AND ARTIFICIAL FLAVOURING SUBSTANCES (VANILLA)], REFINED PALM OIL, CHOCOLATE (5.8%)\nCONTAINS : WHEAT, SOY",
+    "expected_fields": {},
+    "source_url": "https://images.openfoodfacts.org/images/products/890/171/910/0369/ingredients_en.21.full.jpg",
+    "source_sha256": "a3afb3c0b3cc2024d29ae355ca0899b910c9c7da5be3ca0e9ba599427020968e",
+    "evaluated_image_sha256": "a3afb3c0b3cc2024d29ae355ca0899b910c9c7da5be3ca0e9ba599427020968e",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "patanjali_divyajal_dark_lowcontrast",
+    "image_path": "data/ocr_heldout_images/patanjali_divyajal_dark_lowcontrast.jpg",
+    "category": "Beverage / Bottled Water",
+    "condition_tags": [
+      "low_contrast",
+      "curved_surface",
+      "low_resolution"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "INGREDIENTS: TREATED WATER,\nSALTS OF MAGNESIUM, CALCIUM AND POTASSIUM\nNutritional Facts (Typical Values Per 100mL)",
+    "expected_fields": {},
+    "source_url": "https://images.openfoodfacts.org/images/products/890/410/940/2012/ingredients_en.11.full.jpg",
+    "source_sha256": "83232f11bf807a4828a5895e115791c33a119364a7e133b861022f89f39922ef",
+    "evaluated_image_sha256": "83232f11bf807a4828a5895e115791c33a119364a7e133b861022f89f39922ef",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "baidyanath_noni_bilingual_hi_en",
+    "image_path": "data/ocr_heldout_images/baidyanath_noni_bilingual_hi_en.jpg",
+    "category": "Ayurvedic / Health Supplement",
+    "condition_tags": [
+      "mixed_en_hi",
+      "curved_surface",
+      "glare"
+    ],
+    "language": "mixed",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "Consume within one month after opening the bottle.\nComposition : Each 100 ml Contains : Ingredients : Noni (Morinda citrifolia, Fr.) Juice - 97 ml, Garcinia (Garcinia cambogia, Fr.) Juice - 1 ml, Ashwagandha (Withania somnifera, Rt.) Juice - 1 ml, Preservatives & Excipients (E-330 - Q.S., E-211 - Q.S., E-202 - Q.S., E-150d - Q.S.)\nसिध्दायु नोनी+ ज्यूस के फायदे :\nएंटी-ऑक्सीडेंट एवं रोग प्रतिरोधक क्षमता बढ़ाने में सहायक\nरेजुवेनेटर\nशरीर से विषाक्त पदार्थों को दूर करने में उपयोगी\nएंटी-इंफ्लेमेटरी\nवजन नियमित रखने में सहायक\nडायबिटीक्स के लिए सुरक्षित\nसेवन विधि :\n१५-३० मि.ली. नोनी+ ज्यूस को १००-१५० मि.ली. पानी में मिलाकर सुबह के समय खाली पेट सेवन करें।",
+    "expected_fields": {},
+    "source_url": "https://images.openfoodfacts.org/images/products/890/122/000/4804/ingredients_en.12.full.jpg",
+    "source_sha256": "218ac04e4f51ed0834277499f255aaba8717b9df6e430ed5e23a646ce5941f90",
+    "evaluated_image_sha256": "218ac04e4f51ed0834277499f255aaba8717b9df6e430ed5e23a646ce5941f90",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "everest_panipuri_bilingual_hi_en",
+    "image_path": "data/ocr_heldout_images/everest_panipuri_bilingual_hi_en.jpg",
+    "category": "Spices / Masala",
+    "condition_tags": [
+      "mixed_en_hi",
+      "clear_print",
+      "multi_numeric"
+    ],
+    "language": "mixed",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "1 लीटर पानी बनाने के लिए 2 बड़े चम्मच एवरेस्ट पानी पूरी मसाला डालें\nबूँदी से सजाएँ और बर्फ डालकर ठंडा ठंडा परोसें.\nपुरियों में भरने के लिए कटे हुए उबले आलू, उबला काबुली चना या भिगोई गई बूंदी के साथ परोसें.\nManufactured & Packed by Everest Food Products Pvt. Ltd.\n(E) 4/B, L.B.S. Marg, Vikhroli (W), Mumbai - 400083, Maharashtra.\nLic. No. 10012022000526\n(U) Survey No. 40, Gangadevi Road, Palgam - 396170, Tal: Umbergaon, Gujarat.\nLic. No. 10016021002125\nNUTRITIONAL INFORMATION\nServing per pack-10",
+    "expected_fields": {
+      "licence_registrations": "10012022000526"
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/178/603/0507/nutrition_en.28.full.jpg",
+    "source_sha256": "0b280914fd79196b664666b7164d6d6f68f33618d6ddc0a62a9487bd04c107f9",
+    "evaluated_image_sha256": "0b280914fd79196b664666b7164d6d6f68f33618d6ddc0a62a9487bd04c107f9",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "nimbu_bhujiya_bilingual_hi_en",
+    "image_path": "data/ocr_heldout_images/nimbu_bhujiya_bilingual_hi_en.jpg",
+    "category": "Packaged Snacks / Namkeen",
+    "condition_tags": [
+      "mixed_en_hi",
+      "pouch_crease"
+    ],
+    "language": "mixed",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "प्रधान\nनींबू भुजिया\nA PROPRIETARY FOOD\nREADY-TO-EAT SAVOURIES\nSUB CATEGORY 15.1\nINGREDIENTS : Potato, Edible Vegetable Oil (Palmolein), Gram Pulse Flour, Edible Starch, Rice Powder, Iodised Salt, Sugar Powder, Spices & Condiments (Lemon Powder (0.40%), Tomato Powder, Red Chilli Powder, Mango Powder, Cumin Powder, Coriander Powder, Onion Powder, Garlic Powder)\nNUTRITIONAL INFORMATION (APPROX.)\nEnergy 536.7 kcal",
+    "expected_fields": {},
+    "source_url": "https://images.openfoodfacts.org/images/products/890/606/505/6162/ingredients_en.7.full.jpg",
+    "source_sha256": "53376015db03a8548f2b8ff227aa31e4dae4cc6040ade8a2a4859cd2852aa4c3",
+    "evaluated_image_sha256": "53376015db03a8548f2b8ff227aa31e4dae4cc6040ade8a2a4859cd2852aa4c3",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "sanjay_namkeen_rot_bilingual",
+    "image_path": "data/ocr_heldout_images/sanjay_namkeen_rot_bilingual.jpg",
+    "category": "Packaged Snacks / Namkeen",
+    "condition_tags": [
+      "mixed_en_hi",
+      "mixed_orientation",
+      "glare"
+    ],
+    "language": "mixed",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "संजय नमकीन\nसीतापुर की प्रसिद्ध नमकीन\nManufactured By:\nFABCON AGRO PVT. LTD.\nGATA NO. 536, 538, 539, 540, 542 & 544, VILLAGE PALIA, PARGANA MAHONA, TEHSIL-BAKSHI KA TALAB, LUCKNOW (U.P.) -226 203\nCustomer care No.: 09415047116, 09838549672\nEmail: info@fabconagro.com Website: www.fabconagro.com\nBATCH NO. PNB-18 PKD. ON 05/06/2026 USE BY 04/10/2026 0.18/g\nLic. No. 10016051001872",
+    "expected_fields": {
+      "batch_number": "PNB-18",
+      "mfg_or_pkd_date": "05/06/2026",
+      "expiry_or_best_before": "04/10/2026",
+      "licence_registrations": "10016051001872"
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/606/505/6162/packaging_en.15.full.jpg",
+    "source_sha256": "3524ac336159c3948939ef144ee13f18b409157a0ef5c4152e2aae8c42c2a79d",
+    "evaluated_image_sha256": "3524ac336159c3948939ef144ee13f18b409157a0ef5c4152e2aae8c42c2a79d",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "rambandhu_papad_hindi",
+    "image_path": "data/ocr_heldout_images/rambandhu_papad_hindi.jpg",
+    "category": "Spices / Masala",
+    "condition_tags": [
+      "hindi_dominant",
+      "glare",
+      "curved_surface"
+    ],
+    "language": "hi",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "राम बंधु\nहिंग युक्त\nपापड़ मसाला\nनया पैक दमदार टेस्ट\nआधे दाम में पापड़ बने!\nझकास, झटपट घर ही घर में!!",
+    "expected_fields": {},
+    "source_url": "https://images.openfoodfacts.org/images/products/890/355/319/0414/front_en.4.full.jpg",
+    "source_sha256": "8b4395af483254728d1958f3378e68f0a4dba1c70a5264a8e22ec0786166c417",
+    "evaluated_image_sha256": "8b4395af483254728d1958f3378e68f0a4dba1c70a5264a8e22ec0786166c417",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "kolhapuri_darbar_hindi_bilingual",
+    "image_path": "data/ocr_heldout_images/kolhapuri_darbar_hindi_bilingual.jpg",
+    "category": "Spices / Instant Mix",
+    "condition_tags": [
+      "hindi_dominant",
+      "mixed_en_hi",
+      "glare"
+    ],
+    "language": "mixed",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "कोल्हापूरी दरबार\n...क्योंकि स्वाद मायने रखता है!\nचिकन ६५ मिक्स\nChicken 65 Mix\nINSTANT COOK",
+    "expected_fields": {},
+    "source_url": "https://images.openfoodfacts.org/images/products/890/614/344/0128/front_en.4.full.jpg",
+    "source_sha256": "1312c8fa74ede3c88c4bf5f0a51518e5e0495b49eb994e2dcacb2f7db9a7fe0e",
+    "evaluated_image_sha256": "1312c8fa74ede3c88c4bf5f0a51518e5e0495b49eb994e2dcacb2f7db9a7fe0e",
+    "acquisition_date": "2026-12-01",
+    "license": "Open Food Facts (CC-BY-SA 3.0 / ODbL)"
+  },
+  {
+    "id": "neg_ctrl_apple_airpods",
+    "image_path": "data/reference_catalog_images/apple_airpods_pro_2.jpg",
+    "category": "Audio",
+    "condition_tags": [
+      "negative_control",
+      "ordinary_product_photo"
+    ],
+    "language": "en",
+    "is_packaging_image": false,
+    "is_optical_transform": false,
+    "ground_truth_text": "",
+    "expected_fields": {},
+    "source_url": "https://m.media-amazon.com/images/I/61SUj2aKoEL._SX679_.jpg",
+    "source_sha256": "6c7625b3a7b2723af549d40c9e11be8d8815f367924664b69f2d034ccc2b51bf",
+    "evaluated_image_sha256": "6c7625b3a7b2723af549d40c9e11be8d8815f367924664b69f2d034ccc2b51bf",
+    "acquisition_date": "2026-12-01",
+    "license": "Public Product Image (Negative Control from M4.2 Verified Reference Catalog)"
+  },
+  {
+    "id": "neg_ctrl_puma_shoes",
+    "image_path": "data/reference_catalog_images/puma_smash_v2_blk.jpg",
+    "category": "Footwear",
+    "condition_tags": [
+      "negative_control",
+      "ordinary_product_photo"
+    ],
+    "language": "en",
+    "is_packaging_image": false,
+    "is_optical_transform": false,
+    "ground_truth_text": "",
+    "expected_fields": {},
+    "source_url": "https://m.media-amazon.com/images/I/71D9ImsvEtL._SY695_.jpg",
+    "source_sha256": "f40635bb6c6763e41b2314b6da9f460b29b9a7554379ca3a0f07744aa9fde4e9",
+    "evaluated_image_sha256": "f40635bb6c6763e41b2314b6da9f460b29b9a7554379ca3a0f07744aa9fde4e9",
+    "acquisition_date": "2026-12-01",
+    "license": "Public Product Image (Negative Control from M4.2 Verified Reference Catalog)"
+  },
+  {
+    "id": "neg_ctrl_britex_watch",
+    "image_path": "data/reference_catalog_images/britex_bt9026.jpg",
+    "category": "Watches",
+    "condition_tags": [
+      "negative_control",
+      "ordinary_product_photo"
+    ],
+    "language": "en",
+    "is_packaging_image": false,
+    "is_optical_transform": false,
+    "ground_truth_text": "",
+    "expected_fields": {},
+    "source_url": "http://www.flipkart.com/britex-bt9026-bluetec-bucherer-analog-watch-boys-men/p/itmehgphzht8k3xb?pid=WATEHGPH59F9K9HX",
+    "source_sha256": "aae471f47be7ce62dc2405505542b5c4a2f7f1228a7ee4f2ac690376351fe417",
+    "evaluated_image_sha256": "aae471f47be7ce62dc2405505542b5c4a2f7f1228a7ee4f2ac690376351fe417",
+    "acquisition_date": "2026-12-01",
+    "license": "Public Product Image (Negative Control from M4.2 Verified Reference Catalog)"
+  }
+]

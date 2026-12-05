@@ -1,0 +1,274 @@
+[
+  {
+    "id": "rem_patanjali_soap_bilingual_mrp_batch",
+    "image_path": "data/ocr_remediation_dev_images/rem_patanjali_soap_bilingual_mrp_batch.jpg",
+    "category": "cosmetics",
+    "condition_tags": [
+      "mixed_en_hi",
+      "dot_matrix",
+      "columnar_layout",
+      "blurred"
+    ],
+    "language": "mixed",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "Mfg.Lic.No.: Uttra/Ayu-181/2009\nNet weight (शुद्ध भार) : 75g\nBatch No. (बैच संख्या) : ALN1\nMfg. Date (उत्पादन की तिथि) : 01/17\nM.R.P. ₹ 35/-\n(Inclusive of all taxes)\nअधिकतम खुदरा मूल्य (सभी कर सहित)\nBEST BEFORE 24 MONTHS FROM THE DATE OF MFG.\nFor external use only\nKeep in a cool, dark and dry place\nMfd. by:\nPATANJALI AYURVED LTD.\nUnit-III, Village-Padartha, Laksar Road, Haridwar-249404, Uttarakhand, INDIA\nCustomer Care Toll Free No.: 18001804108\nAYURVEDIC PROPRIETARY MEDICINE\nComposition: Each 10g contains\nचंदन का तेल Santalum album\nघृतकुमारी स्वरस Aloe barbadensis\nभारत में निर्मित Made in Bharat",
+    "expected_fields": {
+      "mrp": "35.00",
+      "batch_number": "ALN1",
+      "net_quantity": "75g",
+      "mfg_or_pkd_date": "01/17",
+      "manufacturer": "PATANJALI AYURVED LTD.",
+      "licence_registrations": "Uttra/Ayu-181/2009",
+      "inclusive_of_taxes": true
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/410/940/0667/front_en.4.full.jpg",
+    "sha256": "8defcbe033d06378390f001b97656cd2fe8b08fa8b592c0d31066026c123d956"
+  },
+  {
+    "id": "rem_dabur_hingoli_hindi_curved",
+    "image_path": "data/ocr_remediation_dev_images/rem_dabur_hingoli_hindi_curved.jpg",
+    "category": "Ayurvedic / Digestive",
+    "condition_tags": [
+      "hindi_dominant",
+      "curved_surface",
+      "glare"
+    ],
+    "language": "hi",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "डाबर\nहींगोली\nहींग टेबलेट्स\nहींग के साथ आयुर्वेद की शक्ति\nगैस पर असर ज़बरदस्त",
+    "expected_fields": {},
+    "source_url": "https://images.openfoodfacts.org/images/products/000/008/900/3138/front_fr.3.full.jpg",
+    "sha256": "98db45ba560dd41634ca7c518102859311553e7d03fae52b1924bd34d810ca13"
+  },
+  {
+    "id": "rem_patanjali_coconutoil_tilted_bilingual",
+    "image_path": "data/ocr_remediation_dev_images/rem_patanjali_coconutoil_tilted_bilingual.jpg",
+    "category": "Cosmetics / Oil",
+    "condition_tags": [
+      "mixed_en_hi",
+      "tilted",
+      "curved_surface"
+    ],
+    "language": "mixed",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "पतंजलि\nनारियल तेल\nCoconut Oil\n200 ml (183 g)\nPatanjali Ayurved",
+    "expected_fields": {
+      "net_quantity": "200 ml"
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/410/940/0421/front_gu.5.full.jpg",
+    "sha256": "3ad403f9f1944f6c516494af5d387fcca3556ffbb108254de3254af5b1d27833"
+  },
+  {
+    "id": "rem_mdh_masala_bilingual_hi_en",
+    "image_path": "data/ocr_remediation_dev_images/rem_mdh_masala_bilingual_hi_en.jpg",
+    "category": "Spices / Masala",
+    "condition_tags": [
+      "mixed_en_hi",
+      "clear_print"
+    ],
+    "language": "mixed",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "MDH\nMEAT KA MASALA\n(MUTTON MASALA)\nMIXED MASALA POWDER\nमीट का मसाला",
+    "expected_fields": {},
+    "source_url": "https://images.openfoodfacts.org/images/products/890/216/700/0140/front_en.8.full.jpg",
+    "sha256": "b223bd51edcd67d39a8f8bd3939a140c499d321b38a77a69668f633a2c58516f"
+  },
+  {
+    "id": "rem_britannia_nutrichoice_back_full",
+    "image_path": "data/ocr_remediation_dev_images/rem_britannia_nutrichoice_back_full.jpg",
+    "category": "Food / Biscuits",
+    "condition_tags": [
+      "multi_numeric",
+      "nutrition_dense",
+      "partially_obscured"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "For feedback - Contact: Executive, Consumer Care Cell,\nPh.: (Toll Free) 1-800-4254449/1-800-30004530 @ Britannia Industries Ltd., Prestige Shantiniketan, Tower C, Whitefield, Bangalore-560048, Karnataka. E-mail: feedback@britindia.com\nBISCUITS NET WEIGHT 4 N x 50 g = 200 g\nMRP. ₹ (INCL., OF ALL TAXES)",
+    "expected_fields": {
+      "net_quantity": "50 g",
+      "inclusive_of_taxes": true
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/106/300/1022/nutrition_en.6.full.jpg",
+    "sha256": "5334b478c5ff77d4f0f5de8c3191a8dac3aa54699f5f3777975dd4145dcbe5f3"
+  },
+  {
+    "id": "rem_amul_paneer_dark_lowlight",
+    "image_path": "data/ocr_remediation_dev_images/rem_amul_paneer_dark_lowlight.jpg",
+    "category": "Dairy / Paneer",
+    "condition_tags": [
+      "low_light",
+      "glare",
+      "multi_fssai"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "Ingredients: Milk solids, iodized salt, microbial rennet, active culture.\nAllergen Information: Contains milk.\nNet Weight : 250 g\nManufactured by: Kheda Satellite Dairy (A Unit of Kaira Dist. Co-op. Milk Producers' Union Ltd.), Jibhaipura, Nadiad-Ahmedabad Road, Mehmedabad, Dist.: Kheda, Gujarat - 387 130. Lic. No. 10020021005504\nMarketed by: Gujarat Co-operative Milk Marketing Federation Ltd., Anand - 388 001, Gujarat, India. Website: www.amul.com\nLic. No. 10012021000071",
+    "expected_fields": {
+      "net_quantity": "250 g",
+      "manufacturer": "Kheda Satellite Dairy",
+      "licence_registrations": "10020021005504"
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/126/200/0000/ingredients_en.7.full.jpg",
+    "sha256": "4ec742cd142f3ca2fa645489206aff0e5d1a51a6a003a03f23ea052e64e343ee"
+  },
+  {
+    "id": "rem_maggi_bottle_mixed_orient_side",
+    "image_path": "data/ocr_remediation_dev_images/rem_maggi_bottle_mixed_orient_side.jpg",
+    "category": "Food / Sauce",
+    "condition_tags": [
+      "mixed_orientation",
+      "curved_surface",
+      "nutrition_dense"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "If a serve is 1Tbsp (9g)\nNUTRITION INFORMATION Per 100g Per Serve %GDA Per Serve\nEnergy (kcal) 127 11 1%\nSodium (mg) 789.6 71.1 3%\nAPPROXIMATE VALUES NUTRITIONAL COMPASS\n44121519/LC00145157(0)/00",
+    "expected_fields": {},
+    "source_url": "https://images.openfoodfacts.org/images/products/000/008/900/9710/nutrition_en.15.full.jpg",
+    "sha256": "7e17f0c43449806398769db85d90fdec47774c898d3096844d49a3c565153456"
+  },
+  {
+    "id": "rem_hul_tea_back_clear",
+    "image_path": "data/ocr_remediation_dev_images/rem_hul_tea_back_clear.jpg",
+    "category": "Tea / Beverage",
+    "condition_tags": [
+      "clear_en",
+      "barcode_present"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "Tea is tasted and carefully selected by experts in the unique Brooke Bond Tea Excellence Centre to give you that perfect tea experience.\nHindustan Unilever Limited\n12m 69766664\n8 901030 404603",
+    "expected_fields": {},
+    "source_url": "https://images.openfoodfacts.org/images/products/890/103/040/4603/packaging_en.7.full.jpg",
+    "sha256": "6fa57d99bc0d510b0377a68185ac84d157d53a2db5ca1b1e7b8a0361cc96a241"
+  },
+  {
+    "id": "rem_sunfeast_popz_front_mrp",
+    "image_path": "data/ocr_remediation_dev_images/rem_sunfeast_popz_front_mrp.jpg",
+    "category": "Packaged Snacks",
+    "condition_tags": [
+      "front_pack_mrp",
+      "clear_en"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "POPZ\nHAZELNUT CRUNCH\nMultigrain\nMUNCHIE FILLS\n₹10/-",
+    "expected_fields": {
+      "mrp": "10.00"
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/151/292/5206/front_en.4.full.jpg",
+    "sha256": "d9ce87df0a5fb907a96401d28173730607c596bb76d35ee3722173f2e5074cfe"
+  },
+  {
+    "id": "rem_amul_paneer_rot90_optical",
+    "image_path": "data/ocr_remediation_dev_images/rem_amul_paneer_rot90_optical.jpg",
+    "category": "Dairy / Paneer",
+    "condition_tags": [
+      "rotated_90",
+      "low_light"
+    ],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": true,
+    "ground_truth_text": "Ingredients: Milk solids, iodized salt, microbial rennet, active culture.\nAllergen Information: Contains milk.\nNet Weight : 250 g\nManufactured by: Kheda Satellite Dairy\nLic. No. 10020021005504\nLic. No. 10012021000071",
+    "expected_fields": {
+      "net_quantity": "250 g",
+      "licence_registrations": "10020021005504"
+    },
+    "source_url": "https://images.openfoodfacts.org/images/products/890/126/200/0000/ingredients_en.7.full.jpg",
+    "sha256": "55af3ac726d83cfced93bfbdacafb6d69431b10f4be3cd6ac00512d798ec2f37"
+  },
+  {
+    "id": "rem_neg_tag_heuer_dial",
+    "image_path": "data/reference_catalog_images/tag_heuer_cau1116_ba0858.jpg",
+    "category": "Watches",
+    "condition_tags": [
+      "negative_control",
+      "watch_dial",
+      "bezel_numbers"
+    ],
+    "language": "en",
+    "is_packaging_image": false,
+    "is_optical_transform": false,
+    "ground_truth_text": "",
+    "expected_fields": {},
+    "source_url": "M4.2 Authentic Reference Catalog",
+    "sha256": "53042b125768c9676c71a22b8753d4b286eeec3fda8e2750974a53684ed5ab83"
+  },
+  {
+    "id": "rem_neg_quartz_strap_dial",
+    "image_path": "data/reference_catalog_images/quartz_15265662_strap.jpg",
+    "category": "Watches",
+    "condition_tags": [
+      "negative_control",
+      "watch_dial",
+      "clock_numerals"
+    ],
+    "language": "en",
+    "is_packaging_image": false,
+    "is_optical_transform": false,
+    "ground_truth_text": "",
+    "expected_fields": {},
+    "source_url": "M4.2 Authentic Reference Catalog",
+    "sha256": "e3bccdaa87413f1695220f2fd1bd6496ae6946f8de16044ebf638467fb1ceade"
+  },
+  {
+    "id": "rem_neg_times_dial",
+    "image_path": "data/reference_catalog_images/times_280tms280.jpg",
+    "category": "Watches",
+    "condition_tags": [
+      "negative_control",
+      "watch_dial"
+    ],
+    "language": "en",
+    "is_packaging_image": false,
+    "is_optical_transform": false,
+    "ground_truth_text": "",
+    "expected_fields": {},
+    "source_url": "M4.2 Authentic Reference Catalog",
+    "sha256": "0890b23ce34d2d86bd7bdeb0c8c532bb0389e110430bb89b392a1b1d4cc755d4"
+  },
+  {
+    "id": "rem_neg_noise_smartwatch_screen",
+    "image_path": "data/reference_catalog_images/noise_colorfit_pulse.jpg",
+    "category": "Wearables",
+    "condition_tags": [
+      "negative_control",
+      "screen_display",
+      "smartwatch"
+    ],
+    "language": "en",
+    "is_packaging_image": false,
+    "is_optical_transform": false,
+    "ground_truth_text": "",
+    "expected_fields": {},
+    "source_url": "M4.2 Authentic Reference Catalog",
+    "sha256": "445de4605c552a67441a2413b761986dcc2858d144e396e80e8d39e6c5b42aad"
+  },
+  {
+    "id": "rem_neg_sony_headphones_studio",
+    "image_path": "data/reference_catalog_images/sony_wh_ch520_blk.jpg",
+    "category": "Audio",
+    "condition_tags": [
+      "negative_control",
+      "studio_hardware"
+    ],
+    "language": "en",
+    "is_packaging_image": false,
+    "is_optical_transform": false,
+    "ground_truth_text": "",
+    "expected_fields": {},
+    "source_url": "M4.2 Authentic Reference Catalog",
+    "sha256": "f2e000315a9b8a5086355c89e6e49f48317dd18709b9eaab4ffc75b1c0ce9e68"
+  }
+]

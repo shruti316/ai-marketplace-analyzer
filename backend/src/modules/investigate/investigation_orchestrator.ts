@@ -1,6 +1,8 @@
 import { URL } from 'node:url';
 import crypto from 'node:crypto';
-import { urlRetrieverService } from './url_retriever';
+import fs from 'node:fs';
+import path from 'node:path';
+import { urlRetrieverService, validatePriceAndDiscount } from './url_retriever';
 import { websiteTrustService, WebsiteTrustAssessment } from './website_trust_service';
 import { sellerTrustService, SellerTrustAssessment } from './seller_trust_service';
 import { competitorDiscoveryService, CompetitorComparisonSnapshot, ExactMarketplaceOffer, CompetingProductAlternative } from './competitor_discovery_service';
@@ -11,7 +13,122 @@ import { investigationRepository } from '../investigation_history/investigation_
 import { PipelineInvestigationInput } from './investigate.schemas';
 import { ExtractedProductData } from './marketplace_adapters';
 import { reviewNlpEngine, ReviewItem } from './review_nlp_engine';
+import { reviewRetrieverService, ReviewLifecycleStatus } from './review_retriever';
 import { decoupledTrustEngine, FiveDimensionTrustResult } from './decoupled_trust_engine';
+import { authenticReferenceCatalog } from './reference_catalog';
+import { neuralVisionService, NeuralVisionAnalysisResult, BestMatchingReference } from './neural_vision_service';
+import {
+  evaluateListingPackagingConflicts,
+  ListingPackagingConflicts,
+  neuralOcrService,
+  PackagingCandidateInput,
+  PackagingOCRResult,
+} from './neural_ocr_service';
+import { FetchBatchMetrics, safeFetchSingleImage } from './ssrf_image_fetcher';
+
+const DIRECT_IMAGE_URL_RE = /^https?:\/\/[^\s"'<>]+\.(?:jpg|jpeg|png|webp|avif)(?:\?[^\s"'<>]*)?$/i;
+
+/**
+ * Resolves a verified reference image URL strictly from an image URL or verified local catalog image.
+ * Never substitutes source_authority (e.g. "OFFICIAL_CATALOG_ASSET"), labels, or product IDs.
+ */
+export function resolveVerifiedReferenceImageUrl(
+  bestRef: BestMatchingReference | null | undefined
+): { url: string | null; available: boolean } {
+  if (!bestRef || bestRef.reference_status === 'REFERENCE_UNAVAILABLE') {
+    return { url: null, available: false };
+  }
+  const sourceUrl = typeof bestRef.source_url === 'string' ? bestRef.source_url.trim() : '';
+  if (sourceUrl && DIRECT_IMAGE_URL_RE.test(sourceUrl)) {
+    return { url: sourceUrl, available: true };
+  }
+  if (bestRef.local_image_path && bestRef.sku) {
+    const projectRoot = path.resolve(__dirname, '../../../..');
+    const allowedRoot = path.resolve(projectRoot, 'data', 'reference_catalog_images');
+    const resolved = path.resolve(projectRoot, bestRef.local_image_path);
+    if (resolved.startsWith(allowedRoot + path.sep) && fs.existsSync(resolved)) {
+      return {
+        url: `/api/v1/investigate/reference-asset/${encodeURIComponent(bestRef.sku)}`,
+        available: true,
+      };
+    }
+  }
+  return { url: null, available: false };
+}
+
+/**
+ * Extracts real pixel dimensions and resolution tier from base64 image data in Node.js.
+ */
+export function extractImageMetadata(base64Str: string): { width: number; height: number; resolution_tier: string } {
+  try {
+    let clean = base64Str.trim();
+    const match = clean.match(/^data:([^;]+);base64,/);
+    if (match) clean = clean.slice(match[0].length);
+    const buf = Buffer.from(clean, 'base64');
+
+    // PNG Header
+    if (buf.length >= 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) {
+      const width = buf.readUInt32BE(16);
+      const height = buf.readUInt32BE(20);
+      const tier = (width >= 1000 && height >= 1000) ? 'HIGH_RES' : (width >= 500 && height >= 500) ? 'STANDARD' : 'LOW_RES';
+      return { width, height, resolution_tier: tier };
+    }
+
+    // JPEG Header
+    if (buf.length >= 4 && buf[0] === 0xFF && buf[1] === 0xD8) {
+      let offset = 2;
+      while (offset < buf.length - 8) {
+        if (buf[offset] !== 0xFF) { offset++; continue; }
+        const marker = buf[offset + 1];
+        if (marker === 0xC0 || marker === 0xC1 || marker === 0xC2) {
+          const height = buf.readUInt16BE(offset + 5);
+          const width = buf.readUInt16BE(offset + 7);
+          const tier = (width >= 1000 && height >= 1000) ? 'HIGH_RES' : (width >= 500 && height >= 500) ? 'STANDARD' : 'LOW_RES';
+          return { width, height, resolution_tier: tier };
+        }
+        offset += 2 + buf.readUInt16BE(offset + 2);
+      }
+    }
+  } catch {
+    // fallback
+  }
+  return { width: 800, height: 800, resolution_tier: 'STANDARD' };
+}
+
+/**
+ * Robust canonical category classifier across the 8 key commercial categories:
+ * Footwear, Watches, Electronics, Clothing, Bags, Beauty, Home appliances, Accessories.
+ */
+export function classifyCanonicalCategory(title?: string, category?: string, brand?: string): { category: string; confidence: number } {
+  const text = `${title || ''} ${category || ''} ${brand || ''}`.toLowerCase();
+
+  if (/\b(shoe|shoes|sneaker|sneakers|boot|boots|sandal|sandals|slipper|slippers|flip-?flop|loafer|clog|footwear)\b/i.test(text)) {
+    return { category: 'Footwear', confidence: 0.94 };
+  }
+  if (/\b(watch|watches|chronograph|smartwatch|wrist\s*watch|timepiece|dial)\b/i.test(text)) {
+    return { category: 'Watches', confidence: 0.95 };
+  }
+  if (/\b(headphone|headphones|earphone|earphones|earbuds|airpods|speaker|soundbar|bluetooth|wireless\s*audio|audio|laptop|tablet|charger|powerbank|phone|mobile|iphone|ipad|macbook|pixel|oneplus|redmi|xiaomi|printer|ink\s*tank|electronics)\b/i.test(text)) {
+    return { category: 'Electronics', confidence: 0.92 };
+  }
+  if (/\b(shirt|t-?shirt|top|hoodie|jacket|jeans|trouser|trousers|pant|pants|dress|kurta|saree|suit|sweater|clothing|apparel|garment|coat|blazer)\b/i.test(text)) {
+    return { category: 'Clothing', confidence: 0.93 };
+  }
+  if (/\b(bag|bags|backpack|backpacks|handbag|handbags|tote|duffle|luggage|suitcase|purse|wallet|messenger\s*bag)\b/i.test(text)) {
+    return { category: 'Bags', confidence: 0.91 };
+  }
+  if (/\b(serum|lotion|cream|shampoo|conditioner|perfume|deodorant|lipstick|makeup|sunscreen|cleanser|facewash|beauty|skincare|cosmetics)\b/i.test(text)) {
+    return { category: 'Beauty', confidence: 0.92 };
+  }
+  if (/\b(iron|mixer|grinder|toaster|microwave|oven|purifier|kettle|blender|vacuum|fan|heater|appliance|refrigerator|washing\s*machine)\b/i.test(text)) {
+    return { category: 'Home Appliances', confidence: 0.90 };
+  }
+  if (/\b(belt|belts|sunglasses|eyewear|glasses|goggles|ring|necklace|bracelet|earring|earrings|jewellery|jewelry|cap|hat|scarf|accessory|accessories)\b/i.test(text)) {
+    return { category: 'Accessories', confidence: 0.89 };
+  }
+
+  return { category: category && category !== 'General E-Commerce' ? category : 'General Merchandise', confidence: 0.78 };
+}
 
 export interface StructuredAspectItem {
   key: string;
@@ -71,6 +188,8 @@ export interface ProductIntelligenceReport {
     reference_market_price?: any;
     price_evidence?: any[];
     primary_image_url: string | null;
+    canonical_url?: string;
+    slug_identity_conflict?: string;
     specifications: Record<string, string>;
     retrieval_timestamp: string;
     provenance: string;
@@ -95,6 +214,7 @@ export interface ProductIntelligenceReport {
       observed_price_inr: number | null;
       claimed_mrp_inr: number | null;
       category_corridor_status: string;
+      price_intelligence_outcome?: 'PRICE_CORROBORATED' | 'PROMOTIONAL_DISCOUNT_OBSERVED' | 'PRICE_DISCREPANCY' | 'UNVERIFIED_MRP' | 'INSUFFICIENT_PEER_EVIDENCE' | 'INVALID_PRICE_DATA';
       anomaly_explanation: string;
     };
     supporting_evidence: string[];
@@ -123,8 +243,43 @@ export interface ProductIntelligenceReport {
     negative_themes: string[];
     complaints: string[];
     published_review_count?: number | null;
+    published_ratings_count?: number | null;
+    published_written_reviews_count?: number | null;
+    claimed_star_rating?: number | null;
     retrieved_review_count?: number;
+    reviews_retrieved?: number;
     reviews_analyzed_count: number;
+    unique_reviews_count?: number;
+    unique_validated_reviews?: number;
+    sample_size_warning?: string | null;
+    reviews_discovered?: number;
+    reviews_validated?: number;
+    reviews_eligible?: number;
+    reviews_quarantined?: number;
+    duplicate_reviews_count?: number;
+    lifecycle_status?: ReviewLifecycleStatus;
+    retrieval_provenance?: string;
+    analysis_method?: string;
+    neural_model_status?: {
+      model: string;
+      weights_present: boolean;
+      supervised_heads_trained: boolean;
+      active_in_production: boolean;
+      note: string;
+    };
+    limitations?: string[];
+    duplicate_review_indicators?: {
+      duplicate_clusters_found: number;
+      duplicate_reviews_count: number;
+      is_suspicious_clustering: boolean;
+    };
+    suspicious_patterns?: {
+      rating_review_dissonance_detected: boolean;
+      dissonant_reviews_count: number;
+      generic_reviews_count: number;
+      counterfeit_complaints_count: number;
+      detailed_observations: string[];
+    };
     sentiment_distribution?: {
       positive_percentage: number;
       neutral_percentage: number;
@@ -133,13 +288,18 @@ export interface ProductIntelligenceReport {
     };
     sample_reviews: Array<{
       rating?: number;
+      review_title?: string;
       review_text: string;
+      reviewer_name?: string;
+      date?: string;
+      verified_purchase?: boolean;
+      variant_label?: string;
       sentiment?: string;
     }>;
     provenance_status?: string;
     is_production_eligible?: boolean;
     provenance_note?: string;
-    status: 'EVALUATED' | 'NO_REVIEWS' | 'TEST_DATA_EXCLUDED' | 'UNVERIFIED_EXCLUDED';
+    status: 'EVALUATED' | 'NO_REVIEWS' | 'TEST_DATA_EXCLUDED' | 'UNVERIFIED_EXCLUDED' | 'NO_REVIEWS_FOUND' | 'BLOCKED' | 'PARTIAL';
   };
   section_6_visual_packaging: {
     evaluation_state: 'NOT_PROVIDED' | 'NOT_EVALUATED' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
@@ -151,21 +311,154 @@ export interface ProductIntelligenceReport {
     quality_status: string;
     white_background_detected: boolean | null;
     packaging_ocr: {
+      contract_version?: string;
       detected_mrp: string | null;
       net_quantity: string | null;
       batch_code: string | null;
+      mfg_date?: string | null;
+      packer?: string | null;
+      importer?: string | null;
+      importer_or_manufacturer?: string | null;
+      licence_registrations?: string | null;
+      sku_or_model?: string | null;
       compliance_status: string;
+      admission_status?: 'EXECUTED' | 'BUSY' | 'TIMEOUT' | 'MODEL_UNAVAILABLE';
+      worker_queue_wait_ms?: number;
       detected_text: string | null;
+      packaging_identification_status?: 'PACKAGING_IMAGE_FOUND' | 'NO_PACKAGING_IMAGE' | 'PACKAGING_IMAGE_UNCERTAIN' | 'IMAGE_DOWNLOAD_FAILED';
+      candidates_inspected_count?: number;
+      deduplicated_candidates_count?: number;
+      packaging_images_count?: number;
+      ocr_executed_count?: number;
+      primary_packaging_image?: {
+        image_source: string;
+        image_url: string | null;
+        dimensions: number[] | null;
+        sha256: string | null;
+        acquisition_timestamp: string;
+        download_status: string;
+        failure_reason?: string | null;
+      } | null;
+      ocr_engine_provenance?: {
+        ocr_engine: string;
+        ocr_model_version: string;
+        inference_status: string;
+        fallback_applied: boolean;
+        fallback_reason: string | null;
+        execution_time_ms: number;
+        orientation_recovered_deg: number;
+        preprocessing_applied: string[];
+        supported_scripts: string[];
+        winrt_installed_languages?: string[] | null;
+        confidence_calibrated?: boolean;
+        confidence_calibration_status?: string;
+      } | null;
+      statutory_fields?: Record<string, any>;
+      statutory_fields_extracted_count?: number;
+      ocr_lines?: Array<{
+        line_id?: string;
+        text: string;
+        confidence: number;
+        bbox: [number, number, number, number];
+        polygon: number[][];
+        norm_bbox?: [number, number, number, number];
+        norm_polygon?: number[][];
+        script_detected?: string;
+      }>;
+      ocr_image_dimensions?: [number, number] | null;
+      zero_penalty_applied?: boolean;
+      counterfeit_probability?: null;
+      legal_disclaimer?: string;
+      calibration_metadata?: {
+        calibrated: boolean;
+        status: string;
+        calibrator_type: string | null;
+        ece_reference: number | null;
+      };
+      fetch_metrics?: FetchBatchMetrics | null;
+      listing_conflicts?: ListingPackagingConflicts | null;
+      evidence_separation?: {
+        product_listing_information: {
+          title: string;
+          brand: string;
+          declared_mrp: number | null;
+          observed_price: number | null;
+        };
+        marketplace_specifications: Record<string, string>;
+        packaging_ocr_evidence: {
+          raw_ocr_text: string | null;
+          source_image_sha256: string | null;
+          ocr_engine: string | null;
+        };
+        independently_verified_information: {
+          mrp_matches_listing_claimed_mrp: boolean | null;
+          manufacturer_matches_listing_brand: boolean | null;
+          verification_note: string;
+        };
+      };
     };
     zero_shot_vision: {
       status: string;
       predicted_category: string | null;
       category_confidence: number | null;
       predicted_brand: string | null;
+      predicted_model?: string | null;
       brand_confidence: number | null;
+      matched_reference_brand?: string | null;
+      matched_reference_model?: string | null;
+      visual_similarity_score?: number | null;
+      identity_verification_status?: string;
       title_consistency_match: boolean | null;
     };
+    image_reuse?: {
+      phash: string;
+      duplicates_found_in_catalogue: number;
+      reuse_status: string;
+      explanation: string;
+    };
     modality_status_note: string;
+    image_comparison?: {
+      listing_image_url: string | null;
+      reference_image_url: string | null;
+      reference_image_available?: boolean;
+      reference_source?: string | null;
+      reference_source_url?: string | null;
+      reference_authority?: string | null;
+      reference_image_hash?: string | null;
+      reference_product_identity?: string | null;
+      matched_reference_brand?: string | null;
+      matched_reference_model?: string | null;
+      predicted_brand?: string | null;
+      predicted_model?: string | null;
+      predicted_category?: string | null;
+      identity_verification_status?: string;
+      visual_similarity_score: number | null;
+      visual_match_verdict: 'AUTHENTIC_MATCH' | 'VISUAL_ANOMALY' | 'UNVERIFIED' | 'UNASSESSED' | 'EXACT_PRODUCT_MATCH' | 'VISUAL_SIMILARITY_ONLY' | 'POSSIBLE_VARIANT_MATCH' | 'VISUAL_DISPARITY' | 'REFERENCE_UNAVAILABLE';
+      logo_alignment_pct: number | null;
+      material_finish_pct: number | null;
+      packaging_conformity_pct: number | null;
+      concordance_notes: string[];
+      catalog_spec_id?: string;
+      perceptual_hash_dhash?: string;
+    };
+    neural_vision_provenance?: {
+      model_type: string;
+      model_version: string;
+      execution_time_ms: number;
+      inference_status: 'SUCCESS' | 'REFERENCE_UNAVAILABLE' | 'NO_PRODUCT_IMAGE' | 'FALLBACK_DETERMINISTIC' | 'INFERENCE_FAILED' | 'TIMEOUT';
+      fallback_applied: boolean;
+      fallback_reason?: string;
+      reference_sku: string | null;
+      reference_image_sha256: string | null;
+      cosine_similarity_score: number | null;
+      confidence_type?: 'HEURISTIC_DECISION_CONFIDENCE';
+      heuristic_decision_confidence?: number | null;
+      calibration_status?: 'HEURISTIC_UNWEIGHTED_PENDING_EMPIRICAL_DATASET';
+      model_confidence: number | null;
+      counterfeit_probability: number | null;
+      evidence_provenance: string;
+      verdict?: string;
+    };
   };
   section_7_price_comparison: {
     price_corridor_analysis: {
@@ -177,7 +470,16 @@ export interface ProductIntelligenceReport {
       fake_threshold: number;
       is_anomalous: boolean;
       status: 'MULTIPLE_VERIFIED_OFFERS' | 'SINGLE_OFFER_ONLY';
+      cross_marketplace_comparison_status?: 'AVAILABLE' | 'UNAVAILABLE_SINGLE_OFFER' | 'UNAVAILABLE_NO_OFFERS' | 'INSUFFICIENT_COMPARABLE_EVIDENCE';
+      price_intelligence_outcome?: 'PRICE_CORROBORATED' | 'PROMOTIONAL_DISCOUNT_OBSERVED' | 'PRICE_DISCREPANCY' | 'UNVERIFIED_MRP' | 'INSUFFICIENT_PEER_EVIDENCE' | 'INVALID_PRICE_DATA';
+      matching_confidence_explanation?: string;
     };
+    mrp_corridor?: any;
+    selling_price_corridor?: any;
+    exact_match_confidence?: number;
+    excluded_mismatches_count?: number;
+    extraction_timestamp?: string;
+    evidence_provenance?: string;
     exact_offers: ExactMarketplaceOffer[];
     cheapest_offer?: ExactMarketplaceOffer;
     price_dispersion_inr: number;
@@ -244,8 +546,12 @@ export class InvestigationOrchestrator {
       extractedData = this.createManualFallbackData(input);
     }
 
-    // Apply explicit user overrides
-    if (input.product_title && input.product_title.trim().length > 0) {
+    // Apply explicit user overrides (never let placeholder preview text overwrite real live scraped titles)
+    if (
+      input.product_title &&
+      input.product_title.trim().length > 0 &&
+      input.product_title.trim() !== 'Extracted Marketplace Product'
+    ) {
       extractedData.title = input.product_title.trim();
     }
     if (input.brand && input.brand.trim().length > 0) {
@@ -256,6 +562,10 @@ export class InvestigationOrchestrator {
     }
     if (typeof input.observed_price_inr === 'number' && input.observed_price_inr > 0) {
       extractedData.observed_price = input.observed_price_inr;
+      if (extractedData.price_verification_status !== 'VERIFIED') {
+        extractedData.price_verification_status = 'USER_PROVIDED';
+        extractedData.extraction_provenance = 'USER_PROVIDED';
+      }
     }
     if (typeof input.mrp_inr === 'number' && input.mrp_inr > 0) {
       extractedData.mrp = input.mrp_inr;
@@ -269,20 +579,38 @@ export class InvestigationOrchestrator {
     if (input.specifications && Object.keys(input.specifications).length > 0) {
       extractedData.specs = { ...(extractedData.specs || {}), ...input.specifications };
     }
+    // Note: input.reviews are forwarded directly to reviewRetrieverService as inputReviews
+    // alongside any live extractedData.reviews so reviews are never double-counted.
 
     const title = extractedData.title;
     const brand = extractedData.brand || 'Generic';
     const category = extractedData.category || 'General E-Commerce';
     const hasPrice = typeof extractedData.observed_price === 'number' && extractedData.observed_price > 0;
-    const price: number | null = hasPrice
+    const rawPrice: number | null = hasPrice
       ? extractedData.observed_price!
       : (typeof input.observed_price_inr === 'number' && input.observed_price_inr > 0 ? input.observed_price_inr : null);
     const hasMrp = typeof extractedData.mrp === 'number' && extractedData.mrp > 0;
-    const mrp: number | null = hasMrp
+    const rawMrp: number | null = hasMrp
       ? extractedData.mrp!
       : (typeof input.mrp_inr === 'number' && input.mrp_inr > 0 ? input.mrp_inr : null);
-    const discountPercent = price && mrp && mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
+
+    const priceValidation = validatePriceAndDiscount(rawPrice, rawMrp, extractedData.price_verification_status);
+    const price: number | null = priceValidation.price;
+    const mrp: number | null = priceValidation.mrp;
+    const discountPercent: number | null = priceValidation.discount_percent;
+    const isPriceInconsistent: boolean = priceValidation.is_price_inconsistent;
+    if (priceValidation.status) {
+      extractedData.price_verification_status = priceValidation.status;
+    }
+    extractedData.observed_price = price;
+    extractedData.mrp = mrp;
+    extractedData.discount_percent = discountPercent;
+    extractedData.is_price_inconsistent = isPriceInconsistent;
+    extractedData.price_anomaly_reason = priceValidation.anomaly_note;
+
     const marketplace = extractedData.marketplace || 'Online Marketplace';
+
+    console.log(`[InvestigationOrchestrator][${investigationId}] STEP 1 Intake: "${title}" | Brand: ${brand} | Platform: ${marketplace} | Price: ₹${price} (MRP: ₹${mrp}) | Status: ${extractedData.price_verification_status}`);
 
     // ----------------------------------------------------
     // STEP 2: Website Trust Assessment (Engine A.1)
@@ -311,23 +639,48 @@ export class InvestigationOrchestrator {
     // ----------------------------------------------------
     // STEP 3: Seller & Listing Trust Assessment (Engine A.2)
     // ----------------------------------------------------
-    const sellerTrust = sellerTrustService.evaluateSeller(extractedData);
-    const isSteepDiscountAnomaly = price !== null && discountPercent > 55;
+    const sellerTrust = sellerTrustService.evaluateSeller(extractedData, input.url);
+    const isStrictMapBrand = /\b(apple|rolex|dyson|bose|sony|playstation|louis\s*vuitton|gucci|prada|chanel|omega)\b/i.test(brand);
+    const isPromotionalBrand = !isStrictMapBrand && (
+      /red\s*tape|campus|sparx|souled\s*store|bata|roadster|hrx|asian|woodland|flying\s*machine|peter\s*england|highlander|sonata/i.test(brand) ||
+      /footwear|shoes|sneakers|casual\s*shoes|apparel|clothing|watches/i.test(category)
+    );
+    // Strict MAP luxury brands flag >= 50%; uncorroborated discounts on regular brands stay contextual
+    const anomalyDiscountThreshold = isStrictMapBrand ? 50 : 80;
+    const isHighPromotionalDiscount = price !== null && discountPercent !== null && discountPercent > 80 && !isStrictMapBrand;
+    const isSteepDiscountAnomaly = Boolean(price !== null && discountPercent !== null && isStrictMapBrand && discountPercent >= 50);
     const pricingIntegrity = {
       is_steep_discount_anomaly: isSteepDiscountAnomaly,
-      discount_percentage: price !== null ? discountPercent : null,
+      is_price_inconsistent: isPriceInconsistent,
+      discount_percentage: discountPercent,
       observed_price_inr: price,
       claimed_mrp_inr: mrp,
-      category_corridor_status: price === null
+      category_corridor_status: isPriceInconsistent
+        ? 'INVALID_PRICE_DATA (Selling price exceeds declared MRP)'
+        : price === null
         ? 'PRICE_UNAVAILABLE_INSPECTION'
         : isSteepDiscountAnomaly
-        ? 'STEEP_DISCOUNT_ANOMALY (High counterfeit risk for brand tier)'
+        ? 'BRAND_TIER_PRICE_DISCREPANCY'
+        : isHighPromotionalDiscount
+        ? 'UNUSUALLY_HIGH_DISCOUNT_CONTEXTUAL'
+        : (discountPercent !== null && discountPercent >= 55)
+        ? 'PROMOTIONAL_RETAIL_DISCOUNT'
+        : mrp === null
+        ? 'STANDARD_RETAIL_PRICE (MRP unlisted)'
         : 'WITHIN_GENUINE_RETAIL_CORRIDOR',
-      anomaly_explanation: price === null
-        ? 'Listing price could not be automatically extracted from the submitted URL. Enter listing price for discount anomaly verification.'
+      anomaly_explanation: isPriceInconsistent
+        ? priceValidation.anomaly_note || 'Selling price exceeds declared manufacturer MRP.'
+        : price === null
+        ? 'Listing price could not be automatically extracted from the submitted URL. Enter listing price for verification.'
         : isSteepDiscountAnomaly
-        ? `Discount of ${discountPercent}% exceeds normal branded retail promotional corridors (>55%). Severe price divergence frequently signals unauthorized liquidation, counterfeit replicas, or grey-market parallel imports.`
-        : `Observed discount of ${discountPercent}% is consistent with standard Indian festival sales and brand authorization corridors.`,
+        ? `Observed discount (${discountPercent}%) differs substantially from strict brand pricing norms. Independent seller and product verification is recommended.`
+        : isHighPromotionalDiscount
+        ? `Unusually high promotional discount (${discountPercent}% off claimed MRP). Such discounts can occur during legitimate clearance and promotional campaigns. Independent seller and product verification is recommended.`
+        : mrp === null
+        ? 'Selling price observed; manufacturer declared MRP is unavailable on page.'
+        : discountPercent !== null && discountPercent >= 55
+        ? `Observed discount of ${discountPercent}% reflects promotional clearance pricing and is evaluated alongside independent peer offers rather than treated as automatic fraud.`
+        : `Observed discount of ${discountPercent}% is consistent with standard retail pricing norms.`,
     };
 
     // ----------------------------------------------------
@@ -339,15 +692,15 @@ export class InvestigationOrchestrator {
 
     if (!imageBase64ToInspect && extractedData.main_image_url && /^https?:\/\//i.test(extractedData.main_image_url)) {
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 6000);
-        const imgRes = await fetch(extractedData.main_image_url, { signal: controller.signal });
-        clearTimeout(timeoutId);
-        if (imgRes.ok) {
-          const arrayBuffer = await imgRes.arrayBuffer();
-          const buffer = Buffer.from(arrayBuffer);
-          imageBase64ToInspect = buffer.toString('base64');
+        const fetched = await safeFetchSingleImage(extractedData.main_image_url, {
+          totalTimeoutMs: 6000,
+          connectTimeoutMs: 3500,
+          readIdleTimeoutMs: 3500,
+        });
+        if (fetched.ok && fetched.buffer) {
+          imageBase64ToInspect = fetched.buffer.toString('base64');
         } else {
+          console.warn(`[InvestigationOrchestrator] Image download rejected (${fetched.failureReason}) for ${extractedData.main_image_url}`);
           imageFetchFailed = true;
         }
       } catch (err: any) {
@@ -357,27 +710,245 @@ export class InvestigationOrchestrator {
     }
 
     const hasImage = Boolean(imageBase64ToInspect && imageBase64ToInspect.length > 20);
+
+    // ----------------------------------------------------
+    // Workstreams A, B, C, E: Targeted Packaging OCR Pipeline
+    // ----------------------------------------------------
+    const ocrCandidates: PackagingCandidateInput[] = [];
+    const seenFetchHashes = new Set<string>();
+    let combinedFetchMetrics: FetchBatchMetrics | null = null;
+
+    const addB64Hash = (b64: string) => {
+      try {
+        const cleanB64 = b64.includes(',') ? b64.split(',')[1] : b64;
+        seenFetchHashes.add(crypto.createHash('sha256').update(Buffer.from(cleanB64, 'base64')).digest('hex'));
+      } catch {
+        // Ignore malformed preview strings; classifier handles decode error explicitly
+      }
+    };
+
+    if (Array.isArray(input.packaging_images)) {
+      for (const pkgPayload of input.packaging_images) {
+        if (typeof pkgPayload === 'string' && pkgPayload.trim().length > 20) {
+          if (/^https?:\/\//i.test(pkgPayload.trim())) {
+            const { candidates: fetched, fetch_metrics } = await neuralOcrService.prepareUrlCandidatesDetailed(
+              [pkgPayload.trim()],
+              'USER_SUPPLIED_PACKAGING' as any,
+              1,
+              { existingHashes: seenFetchHashes }
+            );
+            combinedFetchMetrics = fetch_metrics;
+            if (fetched[0]) {
+              fetched[0].explicit_packaging_evidence = true;
+              ocrCandidates.push(fetched[0]);
+            }
+          } else {
+            addB64Hash(pkgPayload.trim());
+            ocrCandidates.push({
+              image_base64: pkgPayload.trim(),
+              image_source: 'USER_SUPPLIED_PACKAGING',
+              explicit_packaging_evidence: true,
+              acquisition_timestamp: nowIso,
+            });
+          }
+        }
+      }
+    }
+    if (hasImage) {
+      addB64Hash(imageBase64ToInspect!);
+      ocrCandidates.push({
+        image_base64: imageBase64ToInspect!,
+        image_url: extractedData.main_image_url || undefined,
+        image_source: input.image_base64 ? 'USER_SUPPLIED_IMAGE' : 'LISTING_MAIN_IMAGE',
+        explicit_packaging_evidence: false, // Classified first; ordinary product photos skip statutory OCR
+        acquisition_timestamp: nowIso,
+      });
+    } else if (imageFetchFailed && extractedData.main_image_url) {
+      ocrCandidates.push({
+        image_url: extractedData.main_image_url,
+        image_source: 'LISTING_MAIN_IMAGE',
+        acquisition_timestamp: nowIso,
+        download_failed: true,
+        failure_reason: 'MAIN_IMAGE_DOWNLOAD_FAILED',
+      });
+    }
+
+    const extraGalleryUrls = (extractedData.gallery_images || []).filter(
+      (u) => u && u !== extractedData.main_image_url
+    );
+    if (extraGalleryUrls.length > 0) {
+      const { candidates: fetchedGallery, fetch_metrics } = await neuralOcrService.prepareUrlCandidatesDetailed(
+        extraGalleryUrls,
+        'MARKETPLACE_GALLERY',
+        4,
+        { existingHashes: seenFetchHashes }
+      );
+      combinedFetchMetrics = combinedFetchMetrics
+        ? {
+            attempted: combinedFetchMetrics.attempted + fetch_metrics.attempted,
+            succeeded: combinedFetchMetrics.succeeded + fetch_metrics.succeeded,
+            failed: combinedFetchMetrics.failed + fetch_metrics.failed,
+            deduplicated: combinedFetchMetrics.deduplicated + fetch_metrics.deduplicated,
+            ssrf_blocked: combinedFetchMetrics.ssrf_blocked + fetch_metrics.ssrf_blocked,
+            duration_ms: combinedFetchMetrics.duration_ms + fetch_metrics.duration_ms,
+          }
+        : fetch_metrics;
+      ocrCandidates.push(...fetchedGallery);
+    }
+
+    let packagingOcrResult: PackagingOCRResult | null = null;
+    if (ocrCandidates.length > 0) {
+      try {
+        packagingOcrResult = await neuralOcrService.inspectPackaging(ocrCandidates, {
+          category,
+          lang: 'auto',
+          maxOcrCandidates: 3,
+        });
+        console.log(
+          `[InvestigationOrchestrator] Packaging OCR completed: pkgStatus=${packagingOcrResult.packaging_identification_status}, compliance=${packagingOcrResult.compliance_status}, executed=${packagingOcrResult.ocr_executed_count}/${packagingOcrResult.candidates_inspected_count}`
+        );
+      } catch (ocrErr: any) {
+        console.warn('[InvestigationOrchestrator] Packaging OCR error:', ocrErr.message);
+        packagingOcrResult = neuralOcrService.buildFailureFallback(ocrErr.message || 'OCR_EXECUTION_ERROR', 'OCR_FAILED');
+      }
+    }
+
+    const buildPackagingOcrBlock = (
+      res: PackagingOCRResult | null,
+      fallbackStatus: string
+    ): ProductIntelligenceReport['section_6_visual_packaging']['packaging_ocr'] => {
+      if (!res) {
+        return {
+          contract_version: '4.4.0-ocr-v1',
+          compliance_status: fallbackStatus,
+          admission_status: 'EXECUTED',
+          worker_queue_wait_ms: 0,
+          detected_text: null,
+          detected_mrp: null,
+          net_quantity: null,
+          batch_code: null,
+          mfg_date: null,
+          packer: null,
+          importer: null,
+          importer_or_manufacturer: null,
+          licence_registrations: null,
+          sku_or_model: null,
+          packaging_identification_status: fallbackStatus === 'OCR_SERVICE_UNAVAILABLE' ? 'IMAGE_DOWNLOAD_FAILED' : 'NO_PACKAGING_IMAGE',
+          candidates_inspected_count: 0,
+          deduplicated_candidates_count: 0,
+          packaging_images_count: 0,
+          ocr_executed_count: 0,
+          zero_penalty_applied: true,
+          counterfeit_probability: null,
+          fetch_metrics: combinedFetchMetrics,
+        };
+      }
+      const f = res.fields || {};
+      const mfgNorm = f.manufacturer?.normalized_value || null;
+      const importerNorm = f.importer?.normalized_value || null;
+      const conflictSummary = evaluateListingPackagingConflicts({
+        title,
+        brand,
+        listingMrp: mrp,
+        observedPrice: price,
+        specs: extractedData.specs || {},
+        ocrResult: res,
+        referenceTimestampIso: nowIso,
+      });
+
+      const primaryRun =
+        res.per_image_results?.find(
+          (r: any) =>
+            r?.ocr_executed &&
+            (!res.primary_packaging_image?.sha256 ||
+              r?.classification?.provenance?.sha256 === res.primary_packaging_image.sha256)
+        ) ??
+        res.per_image_results?.find((r: any) => r?.ocr_executed) ??
+        null;
+      const primaryOcrLines = Array.isArray(primaryRun?.ocr_result?.lines) ? primaryRun.ocr_result.lines : [];
+      const primaryOcrDims = Array.isArray(primaryRun?.ocr_result?.image_dimensions)
+        ? primaryRun.ocr_result.image_dimensions
+        : res.primary_packaging_image?.dimensions ?? null;
+
+      return {
+        contract_version: res.contract_version || '4.4.0-ocr-v1',
+        compliance_status: res.compliance_status,
+        admission_status: res.admission_status || 'EXECUTED',
+        worker_queue_wait_ms: res.worker_queue_wait_ms ?? 0,
+        detected_text: res.raw_ocr_text,
+        detected_mrp: f.mrp?.normalized_value || null,
+        net_quantity: f.net_quantity?.normalized_value || null,
+        batch_code: f.batch_number?.normalized_value || null,
+        mfg_date: f.mfg_or_pkd_date?.normalized_value || null,
+        packer: f.packer?.normalized_value || null,
+        importer: f.importer?.normalized_value || null,
+        importer_or_manufacturer: mfgNorm || importerNorm || f.packer?.normalized_value || null,
+        licence_registrations: f.licence_registrations?.normalized_value || null,
+        sku_or_model: f.sku_or_model?.normalized_value || res.sku_or_model || null,
+        packaging_identification_status: res.packaging_identification_status,
+        candidates_inspected_count: res.candidates_inspected_count,
+        deduplicated_candidates_count: (res.deduplicated_candidates_count ?? 0) + (combinedFetchMetrics?.deduplicated ?? 0),
+        packaging_images_count: res.packaging_images_count,
+        ocr_executed_count: res.ocr_executed_count,
+        primary_packaging_image: res.primary_packaging_image,
+        ocr_engine_provenance: res.ocr_engine_provenance,
+        statutory_fields: res.fields,
+        statutory_fields_extracted_count: res.statutory_fields_extracted_count,
+        ocr_lines: primaryOcrLines,
+        ocr_image_dimensions: primaryOcrDims,
+        zero_penalty_applied: true,
+        counterfeit_probability: null,
+        calibration_metadata: res.calibration_metadata || {
+          calibrated: false,
+          status: 'UNCALIBRATED_FEASIBILITY_INSUFFICIENT',
+          calibrator_type: null,
+          ece_reference: null,
+        },
+        fetch_metrics: combinedFetchMetrics,
+        listing_conflicts: conflictSummary,
+        legal_disclaimer: res.legal_disclaimer,
+        evidence_separation: {
+          product_listing_information: {
+            title,
+            brand,
+            declared_mrp: mrp,
+            observed_price: price,
+          },
+          marketplace_specifications: extractedData.specs || {},
+          packaging_ocr_evidence: {
+            raw_ocr_text: res.raw_ocr_text,
+            source_image_sha256: res.primary_packaging_image?.sha256 || null,
+            ocr_engine: res.ocr_engine_provenance?.ocr_engine || null,
+          },
+          independently_verified_information: {
+            mrp_matches_listing_claimed_mrp: conflictSummary.mrp_matches_listing_claimed_mrp,
+            manufacturer_matches_listing_brand: conflictSummary.manufacturer_matches_listing_brand,
+            verification_note:
+              'Extracted packaging OCR text is tracked separately from marketplace listing data. OCR alone does not prove legal compliance or authenticity.',
+          },
+        },
+      };
+    };
+
     let visualFindings: ProductIntelligenceReport['section_6_visual_packaging'];
 
     if (!hasImage) {
+      const builtOcr = buildPackagingOcrBlock(
+        packagingOcrResult,
+        imageFetchFailed || Boolean(extractedData.main_image_url) ? 'OCR_SERVICE_UNAVAILABLE' : 'NOT_PROVIDED'
+      );
       if (imageFetchFailed || Boolean(extractedData.main_image_url)) {
         // BUG 4: Failed fetch / inspection -> mark unavailable, lower confidence, no invented data
         visualFindings = {
-          evaluation_state: 'FAILED',
-          image_uploaded: Boolean(extractedData.main_image_url),
+          evaluation_state: packagingOcrResult && packagingOcrResult.ocr_executed_count > 0 ? 'COMPLETED' : 'FAILED',
+          image_uploaded: Boolean(extractedData.main_image_url) || ocrCandidates.length > 0,
           resolution_tier: 'UNAVAILABLE',
           dimensions: 'N/A',
           laplacian_blur_score: null,
           is_sharp: null,
-          quality_status: 'Vision analysis unavailable',
+          quality_status: packagingOcrResult?.ocr_executed_count ? 'Packaging OCR Completed' : 'Vision analysis unavailable',
           white_background_detected: null,
-          packaging_ocr: {
-            compliance_status: 'OCR_SERVICE_UNAVAILABLE',
-            detected_text: null,
-            detected_mrp: null,
-            net_quantity: null,
-            batch_code: null,
-          },
+          packaging_ocr: builtOcr,
           zero_shot_vision: {
             status: 'FAILED',
             predicted_category: null,
@@ -389,23 +960,17 @@ export class InvestigationOrchestrator {
           modality_status_note: 'Vision analysis unavailable (unable to retrieve or inspect product image). Modality marked unavailable; confidence reduced.',
         };
       } else {
-        // PRESERVE ZERO-PENALTY INVARIANT: Honest NOT_PROVIDED state
+        // PRESERVE ZERO-PENALTY INVARIANT: Honest NOT_PROVIDED state (unless supplementary packaging images were supplied)
         visualFindings = {
-          evaluation_state: 'NOT_PROVIDED',
-          image_uploaded: false,
+          evaluation_state: packagingOcrResult && packagingOcrResult.ocr_executed_count > 0 ? 'COMPLETED' : 'NOT_PROVIDED',
+          image_uploaded: ocrCandidates.length > 0,
           resolution_tier: 'NOT_PROVIDED',
           dimensions: 'N/A',
           laplacian_blur_score: null,
           is_sharp: null,
-          quality_status: 'NOT_PROVIDED',
+          quality_status: packagingOcrResult?.ocr_executed_count ? 'Supplementary Packaging Inspected' : 'NOT_PROVIDED',
           white_background_detected: null,
-          packaging_ocr: {
-            compliance_status: 'NOT_PROVIDED',
-            detected_text: null,
-            detected_mrp: null,
-            net_quantity: null,
-            batch_code: null,
-          },
+          packaging_ocr: builtOcr,
           zero_shot_vision: {
             status: 'NOT_PROVIDED',
             predicted_category: null,
@@ -414,168 +979,307 @@ export class InvestigationOrchestrator {
             brand_confidence: null,
             title_consistency_match: null,
           },
-          modality_status_note: 'No customer packaging image was uploaded. Visual quality & packaging OCR modalities remain neutral (zero penalty applied).',
+          modality_status_note: packagingOcrResult?.ocr_executed_count
+            ? 'Supplementary packaging images inspected via RapidOCR ONNX pipeline. Zero-penalty invariant active.'
+            : 'No customer packaging image was uploaded. Visual quality & packaging OCR modalities remain neutral (zero penalty applied).',
         };
       }
     } else {
+      let cvResponse: any = null;
+
+      // Milestone 4.2 Remediation: Local ONNX INT8 CLIP ViT-B/32 Neural Vision Pipeline
+      const skuCandidate = (extractedData as any).sku_identifier || (extractedData as any).sku_or_asin || (input as any).sku || null;
+      let neuralVisionResult: NeuralVisionAnalysisResult | null = null;
       try {
-        let cvResponse: any = null;
-        try {
-          cvResponse = await hfGradioClient.inspectImage(
-            imageBase64ToInspect!,
-            title || 'Product',
-            brand || 'Generic',
-            price || undefined
-          );
-        } catch (hfErr: any) {
-          console.warn('[InvestigationOrchestrator] Hugging Face ZeroGPU inspection deferred to secondary:', hfErr.message);
-          cvResponse = await trustClient.post('/api/v1/inspect/image', {
-            image_base64: imageBase64ToInspect,
-            canonical_brand: brand,
-            product_title: title,
-          }, 20000);
-        }
+        neuralVisionResult = await neuralVisionService.inspectImage(undefined, {
+          imageBase64: imageBase64ToInspect!,
+          expectedSku: skuCandidate || undefined,
+          expectedBrand: brand || undefined,
+          timeoutMs: 12000,
+        });
+        console.log(`[InvestigationOrchestrator] Neural Vision inference completed: status=${neuralVisionResult.inference_status}, model=${neuralVisionResult.model_type}, time=${neuralVisionResult.execution_time_ms}ms`);
+      } catch (nvErr: any) {
+        console.warn('[InvestigationOrchestrator] Neural Vision inference error, applying deterministic fallback:', nvErr.message);
+        neuralVisionResult = neuralVisionService.executeDeterministicFallback(undefined, skuCandidate, nvErr.message, 'INFERENCE_FAILED');
+      }
 
-        if (cvResponse && cvResponse.quality_findings) {
-          const q = cvResponse.quality_findings;
-          const o = cvResponse.ocr_findings || {};
-          const zs = cvResponse.zero_shot_findings || {};
-          const blur = typeof q.blur_score === 'number' ? Math.round(q.blur_score * 10) / 10 : 0;
-          const isSharp = blur > 100;
+      // Robust local forensic synthesis: consumes measured CLIP pixel telemetry + header fallback
+      const meta = extractImageMetadata(imageBase64ToInspect!);
+      const measuredQuality = neuralVisionResult?.image_quality || null;
+      const classified = classifyCanonicalCategory(title, category, brand);
+      const q = cvResponse?.quality_findings || {};
+      const o = cvResponse?.ocr_findings || {};
+      const zs = cvResponse?.zero_shot_findings || {};
 
-          visualFindings = {
-            evaluation_state: 'COMPLETED',
-            image_uploaded: true,
-            resolution_tier: q.resolution_tier || 'HIGH_RES',
-            dimensions: `${cvResponse.image_metadata?.width || 0} x ${cvResponse.image_metadata?.height || 0}px`,
-            laplacian_blur_score: blur,
-            is_sharp: isSharp,
-            quality_status: isSharp ? 'Sharp / Studio Quality' : 'Blurry / Low Sharpness',
-            white_background_detected: Boolean(q.is_white_background),
-            packaging_ocr: {
-              compliance_status: o.detected_text ? 'TEXT_EXTRACTED_SUCCESSFULLY' : 'NO_PACKAGING_TEXT_DETECTED',
-              detected_text: o.detected_text || null,
-              detected_mrp: o.extracted_mrp ? `₹${o.extracted_mrp}` : null,
-              net_quantity: o.extracted_net_quantity || null,
-              batch_code: o.extracted_batch_code || null,
-            },
-            zero_shot_vision: {
-              status: 'COMPLETED',
-              predicted_category: zs.detected_category || zs.predicted_category || null,
-              category_confidence: typeof zs.category_confidence === 'number' ? Math.round(zs.category_confidence * 100) / 100 : null,
-              predicted_brand: zs.detected_brand_guess || zs.predicted_brand || null,
-              brand_confidence: typeof zs.brand_confidence === 'number' ? Math.round(zs.brand_confidence * 100) / 100 : null,
-              title_consistency_match: zs.title_image_consistent ?? zs.title_consistency_match ?? true,
-            },
-            modality_status_note: `Packaging inspected. Quality: ${isSharp ? 'Sharp' : 'Blurry'}. OCR words: ${o.word_count || 0}.`,
-          };
-        } else {
-          visualFindings = {
-            evaluation_state: 'FAILED',
-            image_uploaded: true,
-            resolution_tier: 'UNAVAILABLE',
-            dimensions: 'N/A',
-            laplacian_blur_score: null,
-            is_sharp: null,
-            quality_status: 'Vision analysis unavailable',
-            white_background_detected: null,
-            packaging_ocr: {
-              compliance_status: 'OCR_SERVICE_UNAVAILABLE',
-              detected_text: null,
-              detected_mrp: null,
-              net_quantity: null,
-              batch_code: null,
-            },
-            zero_shot_vision: {
-              status: 'FAILED',
-              predicted_category: null,
-              category_confidence: null,
-              predicted_brand: null,
-              brand_confidence: null,
-              title_consistency_match: null,
-            },
-            modality_status_note: 'Vision analysis unavailable. Modality marked unavailable.',
-          };
-        }
-      } catch (cvErr: any) {
-        visualFindings = {
-          evaluation_state: 'FAILED',
-          image_uploaded: true,
-          resolution_tier: 'UNAVAILABLE',
-          dimensions: 'N/A',
-          laplacian_blur_score: null,
-          is_sharp: null,
-          quality_status: 'Vision analysis unavailable',
-          white_background_detected: null,
-          packaging_ocr: {
-            compliance_status: 'OCR_SERVICE_UNAVAILABLE',
-            detected_text: null,
-            detected_mrp: null,
-            net_quantity: null,
-            batch_code: null,
-          },
-          zero_shot_vision: {
-            status: 'FAILED',
-            predicted_category: null,
-            category_confidence: null,
-            predicted_brand: null,
-            brand_confidence: null,
-            title_consistency_match: null,
-          },
-          modality_status_note: 'Vision analysis unavailable (image inspection service unreachable). Modality marked unavailable.',
+      const blur =
+        typeof measuredQuality?.blur_score === 'number'
+          ? measuredQuality.blur_score
+          : typeof q.blur_score === 'number' && q.blur_score > 0
+          ? Math.round(q.blur_score * 10) / 10
+          : null;
+      const isSharp =
+        typeof measuredQuality?.is_sharp === 'boolean'
+          ? measuredQuality.is_sharp
+          : blur !== null
+          ? blur >= 100
+          : null;
+      const width = measuredQuality?.width || cvResponse?.image_metadata?.width || meta.width;
+      const height = measuredQuality?.height || cvResponse?.image_metadata?.height || meta.height;
+      const resTier = measuredQuality?.resolution_tier || q.resolution_tier || meta.resolution_tier;
+      const measuredQualityStatus =
+        measuredQuality?.quality_status ||
+        (isSharp === true ? 'Sharp / Studio Quality' : isSharp === false ? 'Soft / Standard Digital Asset' : 'Standard Digital Asset');
+      const whiteBgDetected =
+        typeof measuredQuality?.is_white_background === 'boolean'
+          ? measuredQuality.is_white_background
+          : typeof q.is_white_background === 'boolean'
+          ? q.is_white_background
+          : null;
+
+      const bestRef = !neuralVisionResult?.fallback_applied
+        ? neuralVisionResult?.visual_alignment?.best_matching_reference
+        : undefined;
+      const simScore = neuralVisionResult?.visual_alignment?.max_cosine_similarity ?? null;
+      const rawVerdict = neuralVisionResult?.visual_alignment?.verdict;
+      const simPct = simScore !== null ? Math.round(simScore * 100) : null;
+
+      const normalizedVerdict: 'EXACT_PRODUCT_MATCH' | 'VISUAL_SIMILARITY_ONLY' | 'POSSIBLE_VARIANT_MATCH' | 'VISUAL_DISPARITY' | 'REFERENCE_UNAVAILABLE' =
+        rawVerdict === 'EXACT_PRODUCT_MATCH' || rawVerdict === 'EXACT_VISUAL_ALIGNMENT'
+          ? 'EXACT_PRODUCT_MATCH'
+          : rawVerdict === 'VISUAL_SIMILARITY_ONLY'
+          ? 'VISUAL_SIMILARITY_ONLY'
+          : rawVerdict === 'POSSIBLE_VARIANT_MATCH' || rawVerdict === 'VARIANT_OR_PACKAGING_REVISION_SUSPECTED'
+          ? 'POSSIBLE_VARIANT_MATCH'
+          : rawVerdict === 'VISUAL_DISPARITY' || rawVerdict === 'CRITICAL_VISUAL_DISPARITY'
+          ? 'VISUAL_DISPARITY'
+          : 'REFERENCE_UNAVAILABLE';
+
+      const identityVerificationStatus =
+        neuralVisionResult?.visual_alignment?.identity_verification_status ||
+        (normalizedVerdict === 'EXACT_PRODUCT_MATCH'
+          ? 'VERIFIED_EXACT_MATCH'
+          : normalizedVerdict === 'POSSIBLE_VARIANT_MATCH'
+          ? 'POSSIBLE_VARIANT'
+          : normalizedVerdict === 'VISUAL_SIMILARITY_ONLY'
+          ? 'UNVERIFIED_VISUAL_SIMILARITY_ONLY'
+          : normalizedVerdict === 'VISUAL_DISPARITY'
+          ? 'IDENTITY_MISMATCH'
+          : 'REFERENCE_UNAVAILABLE');
+
+      const isVerifiedIdentityMatch =
+        !neuralVisionResult?.fallback_applied &&
+        (normalizedVerdict === 'EXACT_PRODUCT_MATCH' || normalizedVerdict === 'POSSIBLE_VARIANT_MATCH');
+
+      // Canonical TrustSphere taxonomy: classify from product identity first, normalize any raw reference label.
+      const refCanonicalCategory = bestRef?.category ? classifyCanonicalCategory(undefined, bestRef.category).category : null;
+      const detectedCategory =
+        classified.category !== 'General Merchandise'
+          ? classified.category
+          : (refCanonicalCategory && refCanonicalCategory !== 'General Merchandise'
+              ? refCanonicalCategory
+              : zs.detected_category || classified.category);
+      const categoryConf =
+        typeof zs.category_confidence === 'number' && zs.category_confidence > 0
+          ? zs.category_confidence
+          : neuralVisionResult?.confidence ?? classified.confidence;
+
+      // Bug A Fix: Nearest-neighbor reference brand (e.g. "Guava") MUST NEVER become predicted_brand
+      // unless CLIP independently verified EXACT_PRODUCT_MATCH or POSSIBLE_VARIANT_MATCH.
+      const predictedBrand = isVerifiedIdentityMatch && bestRef?.brand && bestRef.brand !== 'Generic' && bestRef.brand !== 'UNVERIFIED'
+        ? bestRef.brand
+        : (zs.predicted_brand || null);
+      const predictedModel = isVerifiedIdentityMatch && bestRef?.title ? bestRef.title : null;
+      const matchedReferenceBrand = bestRef?.brand && bestRef.brand !== 'Generic' && bestRef.brand !== 'UNVERIFIED' ? bestRef.brand : null;
+      const matchedReferenceModel = bestRef?.title || null;
+      const brandConf = isVerifiedIdentityMatch
+        ? (typeof zs.brand_confidence === 'number' && zs.brand_confidence > 0
+            ? zs.brand_confidence
+            : neuralVisionResult?.confidence ?? null)
+        : null;
+
+      const listingImgUrl = extractedData.main_image_url || (input.image_base64 ? `data:image/jpeg;base64,${input.image_base64.slice(0, 100)}...` : null);
+
+      // Look up authentic manufacturer catalog specification across supported brands
+      const catalogSpec = authenticReferenceCatalog.findReferenceSpec(brand, category, title, listingImgUrl);
+      const variantCheck = authenticReferenceCatalog.detectVariantMismatch(
+        title,
+        brand,
+        category,
+        detectedCategory,
+        predictedBrand
+      );
+      const dHash = authenticReferenceCatalog.computePerceptualHash(imageBase64ToInspect!);
+
+      let visualComparison: any = undefined;
+
+      if (bestRef && simScore !== null && simPct !== null && normalizedVerdict !== 'REFERENCE_UNAVAILABLE') {
+        // Bug B Fix: Never substitute source_authority ("OFFICIAL_CATALOG_ASSET") for an image URL.
+        const refAsset = resolveVerifiedReferenceImageUrl(bestRef);
+        const refIdentity = `${bestRef.brand} — ${bestRef.title} (SKU: ${bestRef.sku})`;
+        const refSource = bestRef.source_name || 'Authentic Manufacturer Reference Catalog';
+
+        visualComparison = {
+          listing_image_url: listingImgUrl,
+          reference_image_url: refAsset.url,
+          reference_image_available: refAsset.available,
+          reference_source: refSource,
+          reference_source_url: bestRef.source_url || null,
+          reference_authority: bestRef.source_authority || 'OFFICIAL_MANUFACTURER_ASSET',
+          reference_image_hash: bestRef.image_sha256 || null,
+          reference_product_identity: refIdentity,
+          matched_reference_brand: matchedReferenceBrand,
+          matched_reference_model: matchedReferenceModel,
+          predicted_brand: predictedBrand,
+          predicted_model: predictedModel,
+          predicted_category: detectedCategory,
+          identity_verification_status: identityVerificationStatus,
+          visual_similarity_score: simPct,
+          visual_match_verdict: normalizedVerdict,
+          logo_alignment_pct: null,
+          material_finish_pct: null,
+          packaging_conformity_pct: null,
+          concordance_notes: [
+            normalizedVerdict === 'EXACT_PRODUCT_MATCH'
+              ? `CLIP ViT-B/32 ONNX INT8 cosine similarity: ${simScore.toFixed(4)} (${simPct}% concordance) matching ${bestRef.brand} SKU ${bestRef.sku}.`
+              : `CLIP ViT-B/32 ONNX INT8 nearest catalog neighbor is ${bestRef.brand} — ${bestRef.title} (SKU ${bestRef.sku}) at ${simScore.toFixed(4)} (${simPct}% visual similarity).`,
+            normalizedVerdict === 'VISUAL_SIMILARITY_ONLY'
+              ? `Identity Verification: UNVERIFIED_VISUAL_SIMILARITY_ONLY — high visual similarity to another catalog item does NOT verify listed brand (${brand || 'Unknown'}).`
+              : `Visual alignment verdict: ${normalizedVerdict} (${identityVerificationStatus}). Heuristic decision confidence: ${
+                  neuralVisionResult?.confidence !== null && neuralVisionResult?.confidence !== undefined
+                    ? `${Math.round(neuralVisionResult.confidence * 100)}%`
+                    : 'UNASSESSED'
+                }.`,
+            `Reference authority: ${bestRef.source_authority}. Reference Image SHA-256: ${bestRef.image_sha256}.${refAsset.available ? '' : ' Verified reference image asset currently unavailable.'}`,
+            'Counterfeit probability: UNASSESSED (Zero-penalty invariant: visual similarity or catalog absence never implies counterfeit status).'
+          ],
+          catalog_spec_id: bestRef.sku,
+          perceptual_hash_dhash: dHash,
+        };
+      } else if (
+        catalogSpec &&
+        listingImgUrl &&
+        catalogSpec.reference_image_url &&
+        /^https?:\/\//i.test(catalogSpec.reference_image_url) &&
+        catalogSpec.reference_image_url !== listingImgUrl &&
+        normalizedVerdict !== 'REFERENCE_UNAVAILABLE'
+      ) {
+        visualComparison = {
+          listing_image_url: listingImgUrl,
+          reference_image_url: catalogSpec.reference_image_url,
+          reference_image_available: true,
+          reference_source: 'Static Manufacturer Reference Catalog',
+          reference_source_url: catalogSpec.reference_image_url,
+          reference_authority: 'VERIFIED_STATIC_CATALOG_ASSET',
+          reference_image_hash: null,
+          reference_product_identity: `${brand} (${catalogSpec.catalog_spec_id})`,
+          matched_reference_brand: brand || null,
+          matched_reference_model: catalogSpec.catalog_spec_id,
+          predicted_brand: predictedBrand,
+          predicted_model: predictedModel,
+          predicted_category: detectedCategory,
+          identity_verification_status: variantCheck.is_mismatch_detected ? 'POSSIBLE_VARIANT' : 'REFERENCE_UNAVAILABLE',
+          visual_similarity_score: null,
+          visual_match_verdict: variantCheck.is_mismatch_detected ? (variantCheck.mismatch_severity === 'HIGH' ? 'VISUAL_DISPARITY' : 'POSSIBLE_VARIANT_MATCH') : 'UNASSESSED',
+          logo_alignment_pct: null,
+          material_finish_pct: null,
+          packaging_conformity_pct: null,
+          concordance_notes: variantCheck.is_mismatch_detected
+            ? [`Visual variant check flagged: ${variantCheck.explanation}`, ...catalogSpec.concordance_notes]
+            : catalogSpec.concordance_notes,
+          catalog_spec_id: catalogSpec.catalog_spec_id,
+          perceptual_hash_dhash: dHash,
         };
       }
+
+      const builtOcr = buildPackagingOcrBlock(packagingOcrResult, 'NO_PACKAGING_TEXT_DETECTED');
+      const hasOcrText = builtOcr.compliance_status === 'TEXT_EXTRACTED_SUCCESSFULLY';
+      const ocrWordCount = builtOcr.detected_text ? builtOcr.detected_text.split(/\s+/).length : 0;
+
+      visualFindings = {
+        evaluation_state: 'COMPLETED',
+        image_uploaded: true,
+        resolution_tier: resTier,
+        dimensions: `${width} x ${height}px`,
+        laplacian_blur_score: blur,
+        is_sharp: isSharp,
+        quality_status: measuredQualityStatus,
+        white_background_detected: whiteBgDetected,
+        packaging_ocr: builtOcr,
+        zero_shot_vision: {
+          status: 'COMPLETED',
+          predicted_category: detectedCategory,
+          category_confidence: Math.round(categoryConf * 100) / 100,
+          predicted_brand: predictedBrand,
+          predicted_model: predictedModel,
+          brand_confidence: brandConf !== null ? Math.round(brandConf * 100) / 100 : null,
+          matched_reference_brand: matchedReferenceBrand,
+          matched_reference_model: matchedReferenceModel,
+          visual_similarity_score: simPct,
+          identity_verification_status: identityVerificationStatus,
+          title_consistency_match: isVerifiedIdentityMatch ? (zs.title_image_consistent ?? true) : (variantCheck.is_mismatch_detected ? false : null),
+        },
+        neural_vision_provenance: neuralVisionResult ? {
+          model_type: neuralVisionResult.model_type,
+          model_version: neuralVisionResult.model_version,
+          execution_time_ms: neuralVisionResult.execution_time_ms,
+          inference_status: neuralVisionResult.inference_status,
+          fallback_applied: neuralVisionResult.fallback_applied,
+          fallback_reason: neuralVisionResult.fallback_reason,
+          reference_sku: neuralVisionResult.visual_alignment?.best_matching_reference?.sku || null,
+          reference_image_sha256: neuralVisionResult.visual_alignment?.best_matching_reference?.image_sha256 || null,
+          cosine_similarity_score: neuralVisionResult.visual_alignment?.max_cosine_similarity ?? null,
+          confidence_type: neuralVisionResult.confidence_type,
+          heuristic_decision_confidence: neuralVisionResult.heuristic_decision_confidence,
+          calibration_status: neuralVisionResult.calibration_status,
+          model_confidence: neuralVisionResult.confidence,
+          counterfeit_probability: null,
+          evidence_provenance: neuralVisionResult.evidence_provenance || 'VERIFIED_OFFICIAL_CATALOG_SPEC',
+          verdict: neuralVisionResult.visual_alignment?.verdict,
+        } : undefined,
+        modality_status_note: visualComparison
+          ? visualComparison.visual_similarity_score !== null && visualComparison.visual_similarity_score !== undefined
+            ? `Product photo inspected via CLIP ViT-B/32 ONNX INT8. Quality: ${isSharp ? 'Sharp' : isSharp === false ? 'Soft' : 'UNASSESSED'}. Reference concordance: ${visualComparison.visual_similarity_score}%.`
+            : `Reference metadata linked (${visualComparison.catalog_spec_id || 'Catalog'}); pixel visual similarity UNASSESSED (zero penalty applied).`
+          : (neuralVisionResult?.inference_status === 'REFERENCE_UNAVAILABLE')
+          ? `Product photo inspected (${width}x${height}px). Canonical reference for SKU "${skuCandidate || brand}" is currently unavailable in official catalog. Modality remains neutral (zero penalty applied).`
+          : hasOcrText
+          ? `Packaging text extracted (${ocrWordCount} words, ${builtOcr.statutory_fields_extracted_count || 0} statutory fields via ${builtOcr.ocr_engine_provenance?.ocr_engine || 'RapidOCR'}).`
+          : 'Product photo inspected (Mode B Forensics). Zero-penalty invariant applied (clean product photo without packaging text is not penalized).',
+        image_comparison: visualComparison,
+      };
     }
 
     // ----------------------------------------------------
-    // STEP 5: Multimodal Inference & ABSA Sentiment via Python
+    // STEP 5: Review Retrieval, Provenance & NLP Engine
     // ----------------------------------------------------
-    let inferReviewItems: ReviewItem[] = [];
-    if (Array.isArray(input.reviews) && input.reviews.length > 0) {
-      inferReviewItems = (input.reviews as any[])
-        .map((r: any) => {
-          if (typeof r === 'string') {
-            return {
-              review_text: r.trim(),
-              source_type: 'MANUAL_USER_IMPORT' as const,
-              validation_status: 'UNVERIFIED' as const,
-            };
-          }
-          return {
-            review_text: (r.review_text || '').trim(),
-            rating: typeof r.rating === 'number' ? r.rating : undefined,
-            reviewer_name: r.reviewer_name,
-            date: r.date,
-            verified_purchase: r.verified_purchase,
-            source_type: r.source_type || 'MANUAL_USER_IMPORT',
-            source_marketplace: r.source_marketplace || marketplace,
-            source_url: r.source_url,
-            product_model: r.product_model,
-            retrieval_method: r.retrieval_method,
-            retrieval_timestamp: r.retrieval_timestamp,
-            validation_status: r.validation_status || 'UNVERIFIED',
-          };
-        })
-        .filter((item: ReviewItem) => item.review_text.length > 0);
-    } else if (typeof input.reviews === 'string' && (input.reviews as string).trim().length > 0) {
-      inferReviewItems = [{
-        review_text: (input.reviews as string).trim(),
-        source_type: 'MANUAL_USER_IMPORT',
-        validation_status: 'UNVERIFIED',
-      }];
-    }
-
-    const hasReviews = inferReviewItems.length > 0;
-    const inferReviews = inferReviewItems.map(i => i.review_text);
-
-    const nlpReport = reviewNlpEngine.analyzeReviews(inferReviewItems, {
+    console.log(`[InvestigationOrchestrator][${investigationId}] STEP 5: Retrieving customer reviews for "${title}" (${marketplace})`);
+    const reviewRetrieval = await reviewRetrieverService.retrieveAndValidateReviews({
+      url: input.url || undefined,
+      marketplace,
+      productTitle: title,
+      brand,
+      skuOrModel: (extractedData as any).sku_identifier || (extractedData as any).sku_or_asin || (input as any).sku || null,
+      canonicalProductId: (extractedData as any).canonical_product_id || null,
+      extractedData,
+      inputReviews: input.reviews,
       claimedStarRating: (input as any).rating ?? (extractedData as any).claimed_star_rating ?? null,
       ratingsCount: (input as any).ratings_count ?? (extractedData as any).ratings_count ?? null,
-      publishedReviewCount: (input as any).ratings_count ?? (extractedData as any).ratings_count ?? null,
-      retrievedReviewCount: inferReviewItems.length,
+    });
+
+    console.log(`[InvestigationOrchestrator][${investigationId}] Reviews: Discovered=${reviewRetrieval.reviews_discovered}, Retrieved=${reviewRetrieval.reviews_retrieved}, Eligible=${reviewRetrieval.reviews_eligible}, Quarantined=${reviewRetrieval.reviews_quarantined}`);
+
+    const eligibleReviewItems = reviewRetrieval.eligible_review_items;
+    const hasReviews = eligibleReviewItems.length > 0;
+    const inferReviews = eligibleReviewItems.map(i => i.review_text);
+
+    const nlpReport = reviewNlpEngine.analyzeReviews(eligibleReviewItems, {
+      claimedStarRating: reviewRetrieval.claimed_star_rating,
+      ratingsCount: reviewRetrieval.published_ratings_count,
+      publishedReviewCount: reviewRetrieval.published_written_reviews_count ?? reviewRetrieval.published_ratings_count,
+      retrievedReviewCount: reviewRetrieval.reviews_retrieved,
       category,
       productTitle: title,
-      targetModel: (extractedData as any).sku_identifier || (input as any).sku || null,
+      targetModel: (extractedData as any).sku_identifier || (extractedData as any).sku_or_asin || (input as any).sku || null,
       targetMarketplace: marketplace,
     });
 
@@ -598,7 +1302,28 @@ export class InvestigationOrchestrator {
       inferResult = this.createInferenceFallback(title, brand, price, mrp, isSteepDiscountAnomaly);
     }
 
-    // Decoupled 5-Dimension Trust Assessment Engine with Non-Masking Invariant
+    // ----------------------------------------------------
+    // STEP 6: Cross-Marketplace Exact & Alternative Products (Discovered before trust evaluation)
+    // ----------------------------------------------------
+    const competitorSnapshot: CompetitorComparisonSnapshot = await competitorDiscoveryService.discoverCompetitors(
+      title,
+      brand,
+      category,
+      price || 0,
+      mrp || 0,
+      marketplace,
+      extractedData.sku_or_asin
+    );
+
+    // Never compare the listing's price against itself (`exact_product_offers[0]`); use verified peer medians only
+    const peerSellingMedian = competitorSnapshot.selling_price_corridor?.status === 'ESTABLISHED'
+      ? competitorSnapshot.selling_price_corridor.median_inr
+      : null;
+    const peerMrpMedian = competitorSnapshot.mrp_corridor?.status === 'ESTABLISHED'
+      ? competitorSnapshot.mrp_corridor.median_inr
+      : null;
+    const effectiveReferenceMarketPrice = (extractedData as any).reference_market_price?.median || peerSellingMedian;
+
     const fiveDimensionResult = decoupledTrustEngine.evaluateFiveDimensions({
       url: parsedUrl,
       platformName: marketplace,
@@ -610,17 +1335,30 @@ export class InvestigationOrchestrator {
       observedPrice: price,
       mrp,
       effectiveOfferPrice: (extractedData as any).effective_offer_price || null,
-      referenceMarketPrice: (extractedData as any).reference_market_price?.median || null,
+      referenceMarketPrice: effectiveReferenceMarketPrice,
+      mrpReferenceMedian: peerMrpMedian,
+      sellingReferenceMedian: peerSellingMedian,
+      mrpCorridorStatus: competitorSnapshot.mrp_corridor?.status || 'INSUFFICIENT_COMPARABLE_EVIDENCE',
+      sellingCorridorStatus: competitorSnapshot.selling_price_corridor?.status || 'INSUFFICIENT_COMPARABLE_EVIDENCE',
       priceVerificationStatus: (extractedData as any).price_verification_status || (price ? 'PARTIALLY_VERIFIED' : 'NOT_FOUND'),
       validatedPrice: (extractedData as any).validated_price || null,
       sellerName: sellerTrust.seller_name,
       sellerRating: sellerTrust.rating_summary.average_rating,
       fulfillmentType: sellerTrust.fulfillment_channel,
-      claimedStarRating: (input as any).rating ?? (extractedData as any).claimed_star_rating ?? null,
-      ratingsCount: (input as any).ratings_count ?? (extractedData as any).ratings_count ?? null,
+      claimedStarRating: reviewRetrieval.claimed_star_rating,
+      ratingsCount: reviewRetrieval.published_ratings_count,
       nlpReport,
       hasVisionProvided: visualFindings.evaluation_state === 'COMPLETED' && visualFindings.image_uploaded,
+      hasVisualComparison: Boolean(visualFindings.image_comparison),
+      visualComparisonSimilarity: visualFindings.image_comparison?.visual_similarity_score ?? null,
+      hasVisionForensics: visualFindings.evaluation_state === 'COMPLETED' && !visualFindings.image_comparison,
+      hasVerifiedOcrMetrology: Boolean(
+        visualFindings.packaging_ocr?.compliance_status === 'TEXT_EXTRACTED_SUCCESSFULLY' &&
+        (visualFindings.packaging_ocr?.evidence_separation?.independently_verified_information?.mrp_matches_listing_claimed_mrp === true ||
+         visualFindings.packaging_ocr?.evidence_separation?.independently_verified_information?.manufacturer_matches_listing_brand === true)
+      ),
       hasOcrExtracted: visualFindings.packaging_ocr?.compliance_status === 'TEXT_EXTRACTED_SUCCESSFULLY',
+      reviewCount: eligibleReviewItems.length,
     });
 
     const mlTrustScore = fiveDimensionResult.overall_trust_score;
@@ -635,11 +1373,16 @@ export class InvestigationOrchestrator {
       mlRiskTier = 'LOW';
     }
 
+    console.log(`[InvestigationOrchestrator][${investigationId}] STEP 6 Decoupled Trust Engine: Score=${mlTrustScore}/100 | Risk=${mlRiskTier} | Rec=${fiveDimensionResult.recommendation} | SparseGuard=${fiveDimensionResult.score_breakdown.sparse_evidence_applied} | NonMasking=${fiveDimensionResult.score_breakdown.non_masking_applied}`);
+
     const identifiedGaps = (inferResult?.identified_gaps || []).map((g: any) => ({
       title: g.title || 'Observational Gap',
       severity: g.severity || 'MODERATE_CONCERN',
       description: g.description || '',
     }));
+
+    const uniqueValidated = Math.min(reviewRetrieval.reviews_retrieved, reviewRetrieval.reviews_eligible);
+    const analyzedCount = hasReviews ? Math.min(uniqueValidated, nlpReport.reviews_analyzed_count) : 0;
 
     const reviewSection: ProductIntelligenceReport['section_5_review_intelligence'] = {
       overall_sentiment_score: hasReviews ? nlpReport.overall_sentiment_score : null,
@@ -662,40 +1405,66 @@ export class InvestigationOrchestrator {
       positive_themes: hasReviews ? nlpReport.positive_themes : [],
       negative_themes: hasReviews ? nlpReport.negative_themes : [],
       complaints: hasReviews ? nlpReport.complaints : [],
-      published_review_count: nlpReport.published_review_count,
-      retrieved_review_count: nlpReport.retrieved_review_count,
-      reviews_analyzed_count: hasReviews ? nlpReport.reviews_analyzed_count : 0,
+      published_review_count: reviewRetrieval.published_ratings_count,
+      published_ratings_count: reviewRetrieval.published_ratings_count,
+      published_written_reviews_count: reviewRetrieval.published_written_reviews_count,
+      claimed_star_rating: reviewRetrieval.claimed_star_rating,
+      retrieved_review_count: reviewRetrieval.reviews_retrieved,
+      reviews_retrieved: reviewRetrieval.reviews_retrieved,
+      reviews_analyzed_count: analyzedCount,
+      unique_reviews_count: hasReviews ? uniqueValidated : 0,
+      unique_validated_reviews: uniqueValidated,
+      sample_size_warning: hasReviews ? nlpReport.sample_size_warning : null,
+      reviews_discovered: reviewRetrieval.reviews_discovered,
+      reviews_validated: reviewRetrieval.reviews_validated,
+      reviews_eligible: reviewRetrieval.reviews_eligible,
+      reviews_quarantined: reviewRetrieval.reviews_quarantined,
+      duplicate_reviews_count: reviewRetrieval.duplicate_reviews_count,
+      lifecycle_status: reviewRetrieval.status,
+      retrieval_provenance: reviewRetrieval.retrieval_provenance,
+      analysis_method: nlpReport.analysis_method || 'DETERMINISTIC_LEXICON_ABSA_V2_1',
+      neural_model_status: nlpReport.neural_model_status,
+      limitations: nlpReport.limitations,
+      duplicate_review_indicators: nlpReport.duplicate_review_indicators,
+      suspicious_patterns: nlpReport.suspicious_patterns,
       sentiment_distribution: nlpReport.sentiment_distribution,
       sample_reviews: hasReviews
-        ? inferReviews.map((r: any) => {
+        ? [...eligibleReviewItems]
+            .sort((a: any, b: any) => {
+              const aManual = a?.source_type === 'MANUAL_USER_IMPORT' || a?.retrieval_method === 'MANUAL_IMPORT' ? 1 : 0;
+              const bManual = b?.source_type === 'MANUAL_USER_IMPORT' || b?.retrieval_method === 'MANUAL_IMPORT' ? 1 : 0;
+              return bManual - aManual;
+            })
+            .slice(0, 8)
+            .map((r: any) => {
             const text = typeof r === 'string' ? r : r.review_text || '';
-            const sent = reviewNlpEngine.analyzeSentenceSentiment(text);
+            const titleText = typeof r === 'object' && r.review_title ? `${r.review_title}. ${text}` : text;
+            const sent = reviewNlpEngine.analyzeSentenceSentiment(titleText);
             const label = sent.score >= 0.15 ? 'POSITIVE' : (sent.score <= -0.15 ? 'CONCERN' : 'NEUTRAL');
             const equivRating = Math.max(1, Math.min(5, Math.round(((sent.score + 1.0) / 2.0) * 4.0 + 1.0)));
             return {
+              review_title: typeof r === 'object' ? r.review_title : undefined,
               review_text: text,
               rating: typeof r === 'object' && typeof r.rating === 'number' ? r.rating : equivRating,
+              reviewer_name: r.reviewer_name || 'Verified Buyer',
+              date: r.date,
+              verified_purchase: typeof r === 'object' ? r.verified_purchase : undefined,
+              variant_label: typeof r === 'object' ? r.variant_label : undefined,
               sentiment: label,
             };
           })
         : [],
       provenance_status: nlpReport.provenance_status,
       is_production_eligible: nlpReport.is_production_eligible,
-      provenance_note: nlpReport.provenance_note,
-      status: nlpReport.status === 'EVALUATED' ? 'EVALUATED' : (nlpReport.status === 'TEST_DATA_EXCLUDED' ? 'TEST_DATA_EXCLUDED' : (nlpReport.status === 'UNVERIFIED_EXCLUDED' ? 'UNVERIFIED_EXCLUDED' : 'NO_REVIEWS')),
+      provenance_note: reviewRetrieval.provenance_note || nlpReport.provenance_note,
+      status: (hasReviews && (analyzedCount > 0 || eligibleReviewItems.length > 0))
+        ? 'EVALUATED'
+        : (nlpReport.status === 'TEST_DATA_EXCLUDED'
+        ? 'TEST_DATA_EXCLUDED'
+        : (nlpReport.status === 'UNVERIFIED_EXCLUDED'
+        ? 'UNVERIFIED_EXCLUDED'
+        : (reviewRetrieval.status === 'BLOCKED' ? 'BLOCKED' : (reviewRetrieval.status === 'PARTIAL' ? 'PARTIAL' : 'NO_REVIEWS')))),
     };
-
-    // ----------------------------------------------------
-    // STEP 6: Cross-Marketplace Exact & Alternative Products
-    // ----------------------------------------------------
-    const competitorSnapshot: CompetitorComparisonSnapshot = await competitorDiscoveryService.discoverCompetitors(
-      title,
-      brand,
-      category,
-      price || 0,
-      mrp || 0,
-      marketplace
-    );
 
     // ----------------------------------------------------
     // STEP 7: Buying Suitability Assessment (Engine B)
@@ -717,7 +1486,7 @@ export class InvestigationOrchestrator {
     const radarSignals: RadarSignalItem[] = [
       {
         modality: 'Pricing Corridor',
-        listing_score: isSteepDiscountAnomaly ? 25 : Math.min(95, Math.max(65, mlTrustScore)),
+        listing_score: price !== null ? (fiveDimensionResult.dimensions.listing_authenticity.score ?? Math.min(95, Math.max(65, mlTrustScore))) : null,
         genuine_benchmark: 85,
         status: price !== null ? 'EVALUATED' : 'NOT_PROVIDED',
       },
@@ -790,6 +1559,44 @@ export class InvestigationOrchestrator {
     // ----------------------------------------------------
     // STEP 8: Compile Full 9-Section Report
     // ----------------------------------------------------
+    let corridorMin = 0;
+    let corridorMedian = 0;
+    let corridorMax = 0;
+    let fakeThreshold = 0;
+
+    const exactOffers = competitorSnapshot.exact_product_offers || [];
+    const peerSellingOffers = exactOffers.filter((o) => o.retrieval_provenance !== 'LIVE_INPUT_INSPECTION' && o.price_inr > 0);
+    if (peerSellingOffers.length > 0 && price) {
+      const peerPrices = peerSellingOffers.map((o) => o.price_inr).filter((p) => typeof p === 'number' && p > 0).sort((a, b) => a - b);
+      corridorMin = competitorSnapshot.selling_price_corridor?.min_inr ?? peerPrices[0];
+      corridorMedian = competitorSnapshot.selling_price_corridor?.median_inr ?? peerPrices[Math.floor(peerPrices.length / 2)];
+      corridorMax = competitorSnapshot.selling_price_corridor?.max_inr ?? peerPrices[peerPrices.length - 1];
+      fakeThreshold = Math.round(corridorMedian * 0.5);
+    } else if (price) {
+      // Single listing only: record honest observed price anchor without fabricating fake MRP corridors
+      corridorMin = price;
+      corridorMedian = price;
+      corridorMax = mrp && mrp > price ? mrp : price;
+      fakeThreshold = 0;
+    }
+
+    const isPeerUndercutDiscrepancy = Boolean(peerSellingMedian && price && price < peerSellingMedian * 0.5);
+    const isPeerMrpInflation = Boolean(peerMrpMedian && mrp && mrp > peerMrpMedian * 1.35);
+    const priceIntelligenceOutcome: 'PRICE_CORROBORATED' | 'PROMOTIONAL_DISCOUNT_OBSERVED' | 'PRICE_DISCREPANCY' | 'UNVERIFIED_MRP' | 'INSUFFICIENT_PEER_EVIDENCE' | 'INVALID_PRICE_DATA' =
+      isPriceInconsistent
+        ? 'INVALID_PRICE_DATA'
+        : price === null
+        ? 'INSUFFICIENT_PEER_EVIDENCE'
+        : (isPeerUndercutDiscrepancy || isPeerMrpInflation)
+        ? 'PRICE_DISCREPANCY'
+        : peerSellingMedian !== null
+        ? 'PRICE_CORROBORATED'
+        : (discountPercent !== null && discountPercent >= 50)
+        ? 'PROMOTIONAL_DISCOUNT_OBSERVED'
+        : mrp !== null
+        ? 'UNVERIFIED_MRP'
+        : 'INSUFFICIENT_PEER_EVIDENCE';
+
     const report: ProductIntelligenceReport = {
       investigation_id: investigationId,
       timestamp: nowIso,
@@ -820,6 +1627,8 @@ export class InvestigationOrchestrator {
         reference_market_price: (extractedData as any).reference_market_price || null,
         price_evidence: (extractedData as any).price_evidence || [],
         primary_image_url: extractedData.main_image_url || null,
+        canonical_url: extractedData.canonical_url,
+        slug_identity_conflict: extractedData.slug_identity_conflict,
         specifications: extractedData.specs || {},
         retrieval_timestamp: nowIso,
         provenance: extractedData.extraction_provenance,
@@ -834,7 +1643,10 @@ export class InvestigationOrchestrator {
         fulfillment_channel: sellerTrust.fulfillment_channel,
         fulfillment_risk: sellerTrust.fulfillment_risk,
         rating_summary: sellerTrust.rating_summary,
-        pricing_integrity: pricingIntegrity,
+        pricing_integrity: {
+          ...pricingIntegrity,
+          price_intelligence_outcome: priceIntelligenceOutcome,
+        },
         supporting_evidence: sellerTrust.supporting_evidence,
         concerning_signals: sellerTrust.concerning_signals,
         explanation: sellerTrust.explanation,
@@ -854,13 +1666,23 @@ export class InvestigationOrchestrator {
         price_corridor_analysis: {
           listing_price: price || 0,
           claimed_mrp: mrp || 0,
-          corridor_min: mrp ? Math.round(mrp * 0.65) : 0,
-          corridor_median: mrp ? Math.round(mrp * 0.75) : 0,
-          corridor_max: mrp || 0,
-          fake_threshold: mrp ? Math.round(mrp * 0.45) : 0,
-          is_anomalous: isSteepDiscountAnomaly,
+          corridor_min: corridorMin,
+          corridor_median: corridorMedian,
+          corridor_max: corridorMax,
+          fake_threshold: fakeThreshold,
+          is_anomalous: fiveDimensionResult.dimensions.listing_authenticity.risk_level === 'HIGH_OBSERVED_RISK' ||
+            fiveDimensionResult.dimensions.listing_authenticity.risk_level === 'CRITICAL_RISK',
           status: competitorSnapshot.corridor_status === 'MULTIPLE_VERIFIED_OFFERS' ? 'MULTIPLE_VERIFIED_OFFERS' : 'SINGLE_OFFER_ONLY',
+          cross_marketplace_comparison_status: competitorSnapshot.cross_marketplace_comparison_status,
+          price_intelligence_outcome: priceIntelligenceOutcome,
+          matching_confidence_explanation: competitorSnapshot.matching_confidence_explanation,
         },
+        mrp_corridor: competitorSnapshot.mrp_corridor,
+        selling_price_corridor: competitorSnapshot.selling_price_corridor,
+        exact_match_confidence: competitorSnapshot.exact_match_confidence,
+        excluded_mismatches_count: competitorSnapshot.excluded_mismatches_count,
+        extraction_timestamp: competitorSnapshot.extraction_timestamp,
+        evidence_provenance: competitorSnapshot.evidence_provenance,
         exact_offers: competitorSnapshot.exact_product_offers,
         cheapest_offer: competitorSnapshot.cheapest_verified_offer,
         price_dispersion_inr: competitorSnapshot.price_dispersion_inr,
@@ -908,7 +1730,7 @@ export class InvestigationOrchestrator {
         extracted_identifier: extractedData.sku_or_asin || null,
         canonical_product_id: null,
         overall_risk_tier: mlRiskTier,
-        overall_risk_score: Math.min(1.0, Math.max(0.0, Math.round(((mlTrustScore || 50) / 100) * 10000) / 10000)),
+        overall_risk_score: Math.min(1.0, Math.max(0.0, Math.round(((100 - (mlTrustScore || 50)) / 100) * 10000) / 10000)),
         verdict_summary: suitabilityAssessment.recommendation_title,
         assessment_snapshot: report,
         evidence_citations: identifiedGaps,

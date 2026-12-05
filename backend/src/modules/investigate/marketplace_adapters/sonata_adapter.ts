@@ -41,15 +41,11 @@ export class SonataWatchAdapter implements MarketplaceAdapter {
     const segments = url.pathname.replace(/\.html$/i, '').split('/').filter(Boolean);
     const slug = segments.length > 0 ? segments[segments.length - 1] : 'sonata-poze-watch';
 
-    // Model extraction
-    let sku = 'SP8005LKM03W';
-    const modelMatch = slug.match(/([a-z0-9]{8,15})$/i) || slug.match(/([a-z]{1,3}\d{4,6}[a-z0-9]{0,6})/i);
-    if (modelMatch) {
-      sku = modelMatch[1].toUpperCase();
-    }
+    // Model extraction (only use regex match if found; do not hardcode SP8005LKM03W for unrelated watches)
+    const modelMatch = slug.match(/([a-z]{1,3}\d{4,6}[a-z0-9]{0,6})$/i) || slug.match(/([a-z0-9]{8,15})$/i);
+    const sku = modelMatch ? modelMatch[1].toUpperCase() : 'SONATA_WATCH';
 
     // Format Title cleanly
-    // e.g. "sonata-poze-quartz-analog-green-dial-metal-strap-watch-for-women-sp8005lkm03w"
     let cleanTitle = slug
       .replace(/[-_+]/g, ' ')
       .replace(/\s+/g, ' ')
@@ -59,28 +55,15 @@ export class SonataWatchAdapter implements MarketplaceAdapter {
     cleanTitle = cleanTitle.replace(/\b\w/g, (c) => c.toUpperCase());
 
     // Ensure model is uppercase in title
-    if (cleanTitle.toLowerCase().includes(sku.toLowerCase())) {
+    if (sku !== 'SONATA_WATCH' && cleanTitle.toLowerCase().includes(sku.toLowerCase())) {
       cleanTitle = cleanTitle.replace(new RegExp(sku, 'i'), sku);
-    } else {
+    } else if (sku !== 'SONATA_WATCH') {
       cleanTitle = `${cleanTitle} ${sku}`;
     }
 
-    // Category & Specifications
+    // Category (no hardcoded Poze/Women/30m assumptions unless present in page HTML)
     const category = 'Watches';
-    const specs: Record<string, string> = {
-      'Brand': 'Sonata',
-      'Sub-Brand / Collection': 'Poze',
-      'Model Number': sku,
-      'Category': "Women's Quartz Analog Watches",
-      'Movement': 'High-Precision Quartz Analog',
-      'Dial Color': slug.toLowerCase().includes('green') ? 'Sunray Green' : 'Dial Color Specified on Listing',
-      'Strap Material': slug.toLowerCase().includes('metal') ? 'Stainless Steel Mesh / Metal Strap' : 'Genuine Strap',
-      'Case Material': 'Brass / Alloy Case with Mineral Glass',
-      'Water Resistance': '30m (3 ATM Splash Resistant)',
-      'Manufacturer': 'Titan Company Limited',
-      'Entity Origin': 'India (A Tata Enterprise)',
-      'Official Warranty': '1 Year Manufacturer Warranty on Movement & Battery',
-    };
+    const specs: Record<string, string> = {};
 
     // Direct price parameter extraction from URL query or path
     let price: number | null = null;
@@ -110,7 +93,7 @@ export class SonataWatchAdapter implements MarketplaceAdapter {
       discount_percent: discount,
       availability: 'IN_STOCK',
       seller_name: 'Titan Company Limited (Official Brand Store)',
-      seller_rating: 4.8,
+      seller_rating: null,
       fulfillment_type: 'Direct Brand Fulfillment (Titan Company Limited)',
       main_image_url: undefined, // Never invent an image when not extracted
       gallery_images: [],

@@ -87,16 +87,17 @@ def test_ocr_missing_file_and_unsupported_platform():
     assert res_missing["processing_status"] == "FILE_NOT_FOUND"
     assert res_missing["brand_alignment_status"] == "IMAGE_FILE_NOT_FOUND"
     assert res_missing["word_count"] == 0
-    assert res_missing["confidence"] == 0.0
+    assert res_missing["confidence"] is None
 
     # 2. Simulated engine unavailable state (neutral response invariant)
     engine_mock = PhysicalOCREngine()
     engine_mock._winocr_available = False
     engine_mock._tesseract_available = False
+    engine_mock._easyocr_available = False
     sample_img = DATASET_DIR / "evidence"
     res_unavail = engine_mock.extract_text_from_image(sample_img)
     assert res_unavail["processing_status"] in ["UNSUPPORTED_PLATFORM", "FILE_NOT_FOUND"]
-    assert res_unavail["confidence"] == 0.0
+    assert res_unavail["confidence"] is None
 
 
 def test_ocr_brand_token_matching_logic():

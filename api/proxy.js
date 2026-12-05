@@ -3,6 +3,7 @@
 // payload size limits (10MB), and origin standardization for TrustSphere backend communication.
 
 import https from 'https';
+import http from 'http';
 
 export const config = {
   api: {
@@ -12,8 +13,21 @@ export const config = {
 
 const ALLOWED_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']);
 const MAX_PAYLOAD_BYTES = 10 * 1024 * 1024; // 10 Megabytes max (supports image OCR uploads)
-const BACKEND_HOST = process.env.BACKEND_HOST || 'ai-marketplace-backend-9c29.onrender.com';
 const TIMEOUT_MS = 75000; // 75 seconds for Render free tier cold starts
+
+/**
+ * Resolves and validates the backend target host.
+ * Strictly requires BACKEND_HOST in production; supports VITE_API_BASE_URL for local testing.
+ * Removes any unsafe hardcoded defaults.
+ */
+export function resolveBackendHost() {
+  const raw = (process.env.BACKEND_HOST || process.env.VITE_API_BASE_URL || '').trim();
+  if (!raw) {
+    return null;
+  }
+  // Sanitize: strip http://, https://, and any trailing slashes or paths
+  return raw.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim() || null;
+}
 
 export default function handler(req, res) {
   // 1. Method Validation
@@ -30,7 +44,22 @@ export default function handler(req, res) {
     );
   }
 
-  // 2. Request Size Validation (Content-Length Header Check)
+  // 2. Validate Backend Target Host Configuration
+  const backendHost = resolveBackendHost();
+  if (!backendHost) {
+    res.statusCode = 500;
+    res.setHeader('Content-Type', 'application/json');
+    return res.end(
+      JSON.stringify({
+        status: 'error',
+        code: 'BACKEND_HOST_NOT_CONFIGURED',
+        message:
+          'The BACKEND_HOST environment variable is not configured. Please configure BACKEND_HOST in your Vercel Project Settings (e.g. ai-marketplace-backend.onrender.com).',
+      })
+    );
+  }
+
+  // 3. Request Size Validation (Content-Length Header Check)
   const declaredLength = parseInt(req.headers['content-length'] || '0', 10);
   if (declaredLength > MAX_PAYLOAD_BYTES) {
     res.statusCode = 413;
@@ -44,7 +73,7 @@ export default function handler(req, res) {
     );
   }
 
-  // 3. Path Validation and Anti-SSRF / Anti-Traversal Guards
+  // 4. Path Validation and Anti-SSRF / Anti-Traversal Guards
   let subPath = req.query.path || '';
   if (Array.isArray(subPath)) {
     subPath = subPath.join('/');
@@ -70,14 +99,22 @@ export default function handler(req, res) {
 
   const cleanPath = subPath.replace(/^\/+/, '');
 
-  // Whitelist permitted API route prefixes
+  // 5. Whitelist permitted API route prefixes
+  // Explicitly permits:
+  // - Versioned API routes: /v1/*
+  // - Ingestion routes: /ingest and /v1/ingest (used by Chrome Extension & web UI)
+  // - Operational health & diagnostic probes: /health, /ready, /live
   const isPermittedRoute =
-    cleanPath.startsWith('v1/') ||
     cleanPath === 'v1' ||
+    cleanPath.startsWith('v1/') ||
+    cleanPath === 'ingest' ||
+    cleanPath.startsWith('ingest/') ||
     cleanPath === 'health' ||
     cleanPath.startsWith('health/') ||
     cleanPath === 'ready' ||
-    cleanPath === 'live';
+    cleanPath.startsWith('ready/') ||
+    cleanPath === 'live' ||
+    cleanPath.startsWith('live/');
 
   if (!isPermittedRoute) {
     res.statusCode = 404;
@@ -91,20 +128,22 @@ export default function handler(req, res) {
     );
   }
 
-  // 4. Construct Upstream URL & Query Parameters
+  // 6. Construct Upstream URL & Query Parameters
   const urlObj = new URL(req.url, 'http://localhost');
   urlObj.searchParams.delete('path'); // Remove Vercel rewrite parameter
   const qs = urlObj.searchParams.toString();
 
   let upstreamPath = `/api/${cleanPath}`;
-  if (cleanPath === 'live') {
-    upstreamPath = '/live';
-  } else if (cleanPath === 'ready') {
-    upstreamPath = '/ready';
+  if (cleanPath === 'live' || cleanPath.startsWith('live/')) {
+    upstreamPath = `/${cleanPath}`;
+  } else if (cleanPath === 'ready' || cleanPath.startsWith('ready/')) {
+    upstreamPath = `/${cleanPath}`;
+  } else if (cleanPath === 'health' || cleanPath.startsWith('health/')) {
+    upstreamPath = `/${cleanPath}`;
   }
   const targetPath = `${upstreamPath}${qs ? '?' + qs : ''}`;
 
-  // 5. Header Sanitization and Hop-by-Hop Filtering
+  // 7. Header Sanitization and Hop-by-Hop Filtering
   const hopByHopHeaders = new Set([
     'host',
     'connection',
@@ -115,7 +154,7 @@ export default function handler(req, res) {
     'trailer',
     'transfer-encoding',
     'upgrade',
-    'content-length', // Node https.request calculates this for the pipe stream
+    'content-length', // Node request calculates this for the pipe stream
   ]);
 
   const forwardHeaders = {};
@@ -127,24 +166,29 @@ export default function handler(req, res) {
     forwardHeaders[key] = val;
   }
 
-  // Standardize Origin and Host to the verified production domain
+  // Standardize Origin and Host to target host
   forwardHeaders.origin = 'https://ai-marketplace-analyzer.vercel.app';
-  forwardHeaders.host = BACKEND_HOST;
+  forwardHeaders.host = backendHost;
+
+  const isLocalHost = backendHost.startsWith('localhost') || backendHost.startsWith('127.0.0.1');
+  const [hostname, portStr] = backendHost.split(':');
+  const port = portStr ? parseInt(portStr, 10) : (isLocalHost ? 5000 : 443);
+  const transport = (isLocalHost && port !== 443) ? http : https;
 
   const requestOptions = {
-    hostname: BACKEND_HOST,
-    port: 443,
+    hostname,
+    port,
     path: targetPath,
     method: req.method,
     headers: forwardHeaders,
     timeout: TIMEOUT_MS,
   };
 
-  // 6. Upstream Proxy Execution with Active Streaming Byte Counter
+  // 8. Upstream Proxy Execution with Active Streaming Byte Counter
   let totalBytesReceived = 0;
   let isAborted = false;
 
-  const proxyReq = https.request(requestOptions, (proxyRes) => {
+  const proxyReq = transport.request(requestOptions, (proxyRes) => {
     res.statusCode = proxyRes.statusCode || 200;
 
     for (const [key, val] of Object.entries(proxyRes.headers)) {

@@ -159,6 +159,12 @@ export interface PlatformHealth {
     status: 'connected' | 'disconnected';
     latencyMs?: number;
   };
+  ai_services?: {
+    nlp_absa: string;
+    muril_neural_heads: string;
+    vision_clip: string;
+    packaging_ocr: string;
+  };
 }
 
 // Backwards compatibility alias

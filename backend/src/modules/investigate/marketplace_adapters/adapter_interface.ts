@@ -1,8 +1,33 @@
 import { URL } from 'node:url';
 
-export type ValidationStatus = 'EXTRACTED' | 'MANUALLY_ENTERED' | 'UNAVAILABLE' | 'BLOCKED' | 'INVALID' | 'STALE';
+export type ValidationStatus =
+  | 'EXTRACTED'
+  | 'PARTIALLY_EXTRACTED'
+  | 'MANUAL_INPUT_REQUIRED'
+  | 'BLOCKED'
+  | 'NOT_FOUND'
+  | 'INVALID_PRICE_DATA'
+  | 'MANUALLY_ENTERED'
+  | 'USER_PROVIDED'
+  | 'UNAVAILABLE'
+  | 'INVALID'
+  | 'STALE';
 
-export type PriceVerificationStatus = 'VERIFIED' | 'PARTIALLY_VERIFIED' | 'UNVERIFIED' | 'NOT_FOUND' | 'CONFLICTING_SOURCES' | ValidationStatus;
+export type PriceVerificationStatus =
+  | 'EXTRACTED'
+  | 'PARTIALLY_EXTRACTED'
+  | 'MANUAL_INPUT_REQUIRED'
+  | 'BLOCKED'
+  | 'NOT_FOUND'
+  | 'INVALID_PRICE_DATA'
+  | 'VERIFIED'
+  | 'PARTIALLY_VERIFIED'
+  | 'UNVERIFIED'
+  | 'USER_PROVIDED'
+  | 'MANUALLY_ENTERED'
+  | 'CONFLICTING_SOURCES'
+  | 'INCONSISTENT_PRICE_RELATIONSHIP'
+  | ValidationStatus;
 
 export type PriceType = 'SELLING_PRICE' | 'MRP' | 'DISCOUNTED_PRICE' | 'EFFECTIVE_OFFER_PRICE' | 'EMI_INSTALLMENT' | 'SUBSCRIPTION' | 'DELIVERY_CHARGE';
 
@@ -57,10 +82,13 @@ export interface ExtractedProductData {
   category: string;
   model?: string;
   sku_or_asin?: string;
+  description?: string;
   observed_price: number | null;
   mrp: number | null;
   currency: string;
   discount_percent: number | null;
+  is_price_inconsistent?: boolean;
+  price_anomaly_reason?: string;
   effective_offer_price?: number | null;
   reference_market_price?: ReferenceMarketPriceInfo | null;
   price_evidence?: PriceEvidenceItem[];
@@ -76,16 +104,41 @@ export interface ExtractedProductData {
   seller_name: string | null;
   seller_rating?: number | null;
   fulfillment_type: string | null;
+  claimed_star_rating?: number | null;
+  ratings_count?: number | null;
+  written_reviews_count?: number | null;
+  reviews_discovered_count?: number | null;
+  review_retrieval_status?: 'RETRIEVED' | 'PARTIAL' | 'BLOCKED' | 'UNAVAILABLE';
+  review_retrieval_provenance?: string;
+  review_retrieval_note?: string;
+  reviews?: Array<{
+    review_text: string;
+    review_title?: string;
+    rating?: number;
+    reviewer_name?: string;
+    date?: string;
+    verified_purchase?: boolean;
+    source_marketplace?: string;
+    source_url?: string;
+    product_model?: string;
+    variant_id?: string;
+    variant_label?: string;
+    retrieval_method?: string;
+  }>;
+  canonical_url?: string;
+  slug_identity_conflict?: string;
   main_image_url?: string;
   gallery_images: string[];
   specs: Record<string, string>;
+  variants?: Array<{ name: string; value: string; sku?: string }>;
   provenance_map?: Record<string, FieldProvenance<any>>;
   marketplace: string;
   raw_url: string;
   extraction_provenance: 'LIVE_STRUCTURED_PAGE' | 'LIVE_PAGE_EXTRACTION' | 'MARKETPLACE_SLUG_DERIVED' | 'INDEXED_CATALOG_RECORD' | 'USER_PROVIDED';
   extraction_confidence: number;
   retrieval_timestamp: string;
-  retrieval_status?: 'CONFIRMED' | 'PRICE_UNAVAILABLE' | 'CATALOG_SNAPSHOT';
+  retrieval_status?: 'CONFIRMED' | 'PRICE_UNAVAILABLE' | 'CATALOG_SNAPSHOT' | 'retrieval_blocked';
+  retrieval_message?: string;
 }
 
 export interface MarketplaceAdapter {

@@ -207,11 +207,27 @@ class GraphicalVisualizer:
         scores: Dict[str, float],
         benchmark_scores: Optional[Dict[str, float]] = None
     ) -> str:
-        """Generates a spider/radar chart comparing multimodal trust dimensions."""
-        categories = list(scores.keys())
+        """Generates a spider/radar chart comparing assessed multimodal trust dimensions (falls back cleanly when <3 axes assessed)."""
+        categories = [k for k, v in scores.items() if v is not None]
         N = len(categories)
+        if N < 3:
+            fig, ax = plt.subplots(figsize=(5.5, 3.2), facecolor=COLOR_BG)
+            ax.set_facecolor(COLOR_CARD)
+            if N == 0:
+                ax.text(0.5, 0.5, "UNASSESSED (Insufficient Assessed Modalities)", ha="center", va="center", color=COLOR_TEXT_MAIN, fontsize=10, fontweight="bold")
+                ax.axis("off")
+            else:
+                y_pos = np.arange(N)
+                vals = [scores[c] for c in categories]
+                ax.barh(y_pos, vals, height=0.45, color=COLOR_ACCENT)
+                ax.set_yticks(y_pos)
+                ax.set_yticklabels(categories, color=COLOR_TEXT_MAIN, fontsize=9)
+                ax.set_xlim(0, 100)
+                ax.set_title("Assessed Modality Snapshot (Remaining Axes UNASSESSED)", color=COLOR_TEXT_MAIN, size=10, fontweight="bold")
+            plt.tight_layout()
+            return self._fig_to_base64(fig)
 
-        values = list(scores.values())
+        values = [scores[c] for c in categories]
         values += values[:1]  # Complete loop
 
         angles = [n / float(N) * 2 * np.pi for n in range(N)]
@@ -225,8 +241,8 @@ class GraphicalVisualizer:
         ax.fill(angles, values, color=COLOR_DANGER, alpha=0.25)
 
         # Benchmark
-        if benchmark_scores:
-            bench_vals = list(benchmark_scores.values())
+        if benchmark_scores and all(c in benchmark_scores for c in categories):
+            bench_vals = [benchmark_scores[c] for c in categories]
             bench_vals += bench_vals[:1]
             ax.plot(angles, bench_vals, color=COLOR_SUCCESS, linewidth=2, linestyle="--", label="Genuine Benchmark")
             ax.fill(angles, bench_vals, color=COLOR_SUCCESS, alpha=0.10)

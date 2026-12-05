@@ -48,6 +48,21 @@ TrustSphere is an independent, evidence-driven product trust and listing intelli
 - **Frontend**: React 18, Vite 6, TypeScript, Tailwind CSS, Lucide Icons
 - **Backend**: Node.js 20, Express 5, TypeScript, MySQL2
 - **ML / Vision**: Python 3.11, PyTorch, CLIP (`ViT-B/32`), ResNet-18, Tesseract OCR
+- **Browser Extension**: Manifest V3, Content Script DOM Extractors (Amazon, Flipkart, Myntra)
+
+---
+
+## TrustSphere Chrome Extension (Manifest V3)
+
+TrustSphere includes a native Manifest V3 browser extension to capture real-time product listings, discounts, and customer reviews directly from the rendered DOM of supported Indian e-commerce sites (bypassing anti-bot walls transparently in the user's authentic browser session).
+
+### Installation Steps
+1. Open Google Chrome (or any Chromium browser like Edge/Brave) and navigate to `chrome://extensions/`.
+2. Toggle on **Developer mode** in the top-right corner.
+3. Click the **Load unpacked** button.
+4. Select the `extension/` directory from this repository.
+5. Click the extension icon in your toolbar, select **Settings**, and paste your TrustSphere JWT session token (default backend URL: `http://localhost:5000`).
+6. Navigate to any live product on **Amazon.in**, **Flipkart.com**, or **Myntra.com** and click **Check this product**. The full multimodal investigation will open in your TrustSphere dashboard!
 - **Database**: TiDB Cloud Serverless (MySQL 8.0 wire-compatible)
 - **Deployment**: Vercel (Frontend), Render (Backend), Hugging Face Spaces (ZeroGPU ML)
 

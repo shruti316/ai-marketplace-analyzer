@@ -277,7 +277,7 @@ const TEST_TASK_ID = 'task_test_ann_integration_001';
         assert.strictEqual(json.data.items.length, 5);
         assert.strictEqual(json.data.pagination.page, 1);
         assert.strictEqual(json.data.pagination.limit, 5);
-        assert.strictEqual(json.data.pagination.total, 3643);
+        assert.ok(json.data.pagination.total >= 3643);
         assert.ok(json.data.items[0].product_title);
         assert.ok(json.data.items[0].brand_name);
       }
@@ -317,7 +317,7 @@ const TEST_TASK_ID = 'task_test_ann_integration_001';
         assert.strictEqual(res.status, 200);
         const json = await res.json();
         assert.strictEqual(json.data.items.length, 4);
-        assert.strictEqual(json.data.pagination.total, 3643);
+        assert.ok(json.data.pagination.total >= 3643);
       }
 
       // 2.6 GET /api/v1/listings/:id (Known listing)

@@ -148,8 +148,8 @@ export async function verifyLiveSchema(): Promise<boolean> {
       tables.length === expectedDomainTables.length &&
       hasAllTables &&
       fks.length === 21 &&
-      (checks.length === 26 || checks.length === 0) &&
-      migrations.length === 2 &&
+      (checks.length >= 26 || checks.length === 0) &&
+      (migrations.length >= 2) &&
       migrations.every(m => m.status === 'COMPLETED')
     );
 

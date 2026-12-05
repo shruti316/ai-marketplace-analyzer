@@ -1,0 +1,1896 @@
+{
+  "benchmark_timestamp": "2026-12-01T14:37:20Z",
+  "dataset_file": "data/ocr_packaging_heldout_ground_truth.json",
+  "total_images": 20,
+  "engines": {
+    "rapidocr_onnx_cpu": {
+      "engine": "rapidocr",
+      "rss_start_mb": 138.56,
+      "peak_rss_mb": 147.68,
+      "classifier": {
+        "tp": 17,
+        "fp": 2,
+        "tn": 1,
+        "fn": 0,
+        "accuracy": 0.9
+      },
+      "text_metrics": {
+        "samples_evaluated": 17,
+        "mean_cer": 0.8886,
+        "median_cer": 0.7831,
+        "mean_wer": 1.0644,
+        "median_wer": 0.9815,
+        "by_language": {
+          "en": {
+            "count": 11,
+            "mean_cer": 0.9484,
+            "mean_wer": 1.102
+          },
+          "mixed": {
+            "count": 5,
+            "mean_cer": 0.8407,
+            "mean_wer": 1.0328
+          },
+          "hi": {
+            "count": 1,
+            "mean_cer": 0.47,
+            "mean_wer": 0.8095
+          }
+        },
+        "by_condition": {
+          "blurred": {
+            "count": 1,
+            "mean_cer": 0.7212,
+            "mean_wer": 0.9355
+          },
+          "clear_en": {
+            "count": 1,
+            "mean_cer": 0.4735,
+            "mean_wer": 0.5778
+          },
+          "clear_print": {
+            "count": 1,
+            "mean_cer": 1.2193,
+            "mean_wer": 1.3214
+          },
+          "crinkled_pouch": {
+            "count": 1,
+            "mean_cer": 1.5,
+            "mean_wer": 1.5
+          },
+          "curved_surface": {
+            "count": 5,
+            "mean_cer": 0.6094,
+            "mean_wer": 0.7973
+          },
+          "dot_matrix": {
+            "count": 6,
+            "mean_cer": 1.157,
+            "mean_wer": 1.2586
+          },
+          "glare": {
+            "count": 7,
+            "mean_cer": 0.7514,
+            "mean_wer": 0.9598
+          },
+          "hindi_dominant": {
+            "count": 2,
+            "mean_cer": 0.4183,
+            "mean_wer": 0.6714
+          },
+          "low_contrast": {
+            "count": 2,
+            "mean_cer": 0.9035,
+            "mean_wer": 1.1326
+          },
+          "low_light": {
+            "count": 1,
+            "mean_cer": 0.8918,
+            "mean_wer": 0.9867
+          },
+          "low_resolution": {
+            "count": 1,
+            "mean_cer": 0.693,
+            "mean_wer": 0.8
+          },
+          "metallic_foil": {
+            "count": 1,
+            "mean_cer": 1.1139,
+            "mean_wer": 1.4651
+          },
+          "mixed_en_hi": {
+            "count": 5,
+            "mean_cer": 0.8407,
+            "mean_wer": 1.0328
+          },
+          "mixed_orientation": {
+            "count": 2,
+            "mean_cer": 1.1415,
+            "mean_wer": 1.2407
+          },
+          "mrp_absent": {
+            "count": 1,
+            "mean_cer": 0.3371,
+            "mean_wer": 0.5652
+          },
+          "mrp_placeholder": {
+            "count": 2,
+            "mean_cer": 0.5974,
+            "mean_wer": 0.7566
+          },
+          "multi_fssai": {
+            "count": 1,
+            "mean_cer": 0.4884,
+            "mean_wer": 0.7917
+          },
+          "multi_numeric": {
+            "count": 3,
+            "mean_cer": 1.3108,
+            "mean_wer": 1.4405
+          },
+          "nutrition_dense": {
+            "count": 1,
+            "mean_cer": 1.2132,
+            "mean_wer": 1.5
+          },
+          "pouch_crease": {
+            "count": 1,
+            "mean_cer": 1.1453,
+            "mean_wer": 1.4643
+          },
+          "rotated_90": {
+            "count": 1,
+            "mean_cer": 1.5,
+            "mean_wer": 1.5
+          },
+          "shadow": {
+            "count": 1,
+            "mean_cer": 0.4884,
+            "mean_wer": 0.7917
+          }
+        }
+      },
+      "field_metrics": {
+        "tp": 21,
+        "fp": 3,
+        "fn": 21,
+        "precision": 0.875,
+        "recall": 0.5,
+        "f1": 0.6364,
+        "mrp_exact_match": "2/5",
+        "mrp_accuracy": 0.4,
+        "batch_exact_match": "2/6",
+        "batch_accuracy": 0.3333
+      },
+      "performance": {
+        "mean_latency_ms": 4853.7,
+        "p50_latency_ms": 4081.9,
+        "p95_latency_ms": 9399.5,
+        "confidence_accuracy_pearson_r": -0.4168,
+        "calibration_note": "Uncalibrated heuristic / CTC score; confidence calibration NOT claimed without held-out calibration curve.",
+        "model_init_ms": 631.8,
+        "warmup_ms": 7712.6
+      },
+      "per_sample": [
+        {
+          "id": "amul_butter_dotmatrix_mrp",
+          "image": "data/ocr_heldout_images/amul_butter_dotmatrix_mrp.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "dot_matrix",
+            "multi_numeric",
+            "nutrition_dense"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 5655.4,
+          "stage_timings_ms": {
+            "preprocess_ms": 25.62,
+            "det_ms": 1676.76,
+            "cls_ms": 78.04,
+            "en_rec_ms": 3142.82,
+            "hi_rec_ms": 701.57,
+            "orientation_recovery_ms": 0.07,
+            "orientation_passes": 0,
+            "decode_ms": 27.11
+          },
+          "cer": 1.2132,
+          "wer": 1.5,
+          "mean_conf": 0.9455,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "mrp": {
+              "truth": "63.00",
+              "pred": "₹63.00",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": [
+                "₹63.00"
+              ],
+              "match": true
+            },
+            "batch_number": {
+              "truth": "SAF2651",
+              "pred": "SAF3651",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": false
+            },
+            "net_quantity": {
+              "truth": "100g",
+              "pred": "100 g",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "licence_registrations": {
+              "truth": "10012021000207",
+              "pred": "FSSAI: 10012021000207 | FSSAI: 10012021000071",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "inclusive_of_taxes": {
+              "truth": true,
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "aashirvaad_millet_dotmatrix_glare",
+          "image": "data/ocr_heldout_images/aashirvaad_millet_dotmatrix_glare.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "dot_matrix",
+            "glare",
+            "multi_numeric"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 9456.4,
+          "stage_timings_ms": {
+            "preprocess_ms": 45.51,
+            "det_ms": 1858.98,
+            "cls_ms": 133.58,
+            "en_rec_ms": 6554.37,
+            "hi_rec_ms": 759.93,
+            "orientation_recovery_ms": 0.04,
+            "orientation_passes": 0,
+            "decode_ms": 99.94
+          },
+          "cer": 1.5,
+          "wer": 1.5,
+          "mean_conf": 0.9473,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "mrp": {
+              "truth": "15.00",
+              "pred": "₹15.00",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": [
+                "₹15.00"
+              ],
+              "match": true
+            },
+            "batch_number": {
+              "truth": "37AM2",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "net_quantity": {
+              "truth": "80g",
+              "pred": "80 g",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "mfg_or_pkd_date": {
+              "truth": "14 MAR 23",
+              "pred": "14 MAR 23",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "expiry_or_best_before": {
+              "truth": "10 AUG 23",
+              "pred": null,
+              "status": null,
+              "candidates": null,
+              "match": false
+            },
+            "licence_registrations": {
+              "truth": "10016043001647",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "inclusive_of_taxes": {
+              "truth": true,
+              "pred": "Inclusive of all taxes",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            }
+          }
+        },
+        {
+          "id": "tata_chakra_care_dotmatrix",
+          "image": "data/ocr_heldout_images/tata_chakra_care_dotmatrix.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "dot_matrix",
+            "low_light"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 8392.1,
+          "stage_timings_ms": {
+            "preprocess_ms": 44.93,
+            "det_ms": 1432.92,
+            "cls_ms": 33.94,
+            "en_rec_ms": 6707.69,
+            "hi_rec_ms": 45.55,
+            "orientation_recovery_ms": 0.05,
+            "orientation_passes": 0,
+            "decode_ms": 122.86
+          },
+          "cer": 0.8918,
+          "wer": 0.9867,
+          "mean_conf": 0.9551,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "mrp": {
+              "truth": "240.00",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "batch_number": {
+              "truth": "29EE137",
+              "pred": "29EE137",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "net_quantity": {
+              "truth": "250g",
+              "pred": "250 g",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "mfg_or_pkd_date": {
+              "truth": "29/07/24",
+              "pred": "29/07/24",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "expiry_or_best_before": {
+              "truth": "28/07/25",
+              "pred": null,
+              "status": null,
+              "candidates": null,
+              "match": false
+            },
+            "licence_registrations": {
+              "truth": "10014031001025",
+              "pred": "FSSAI: 10014031001025 | FSSAI: 10021032000004",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "inclusive_of_taxes": {
+              "truth": true,
+              "pred": "Inclusive of all taxes",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            }
+          }
+        },
+        {
+          "id": "tata_chakra_care_rot90_optical",
+          "image": "data/ocr_heldout_images/tata_chakra_care_rot90_optical.jpg",
+          "is_optical_transform": true,
+          "language": "en",
+          "tags": [
+            "rotated_90",
+            "dot_matrix"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 270,
+          "latency_ms": 9385.3,
+          "stage_timings_ms": {
+            "preprocess_ms": 52.26,
+            "det_ms": 1406.21,
+            "cls_ms": 37.92,
+            "en_rec_ms": 6062.87,
+            "hi_rec_ms": 201.59,
+            "orientation_recovery_ms": 7715.61,
+            "orientation_passes": 1,
+            "decode_ms": 125.94
+          },
+          "cer": 1.5,
+          "wer": 1.5,
+          "mean_conf": 0.9524,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "mrp": {
+              "truth": "240.00",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "batch_number": {
+              "truth": "29EE137",
+              "pred": "29EE137",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "net_quantity": {
+              "truth": "250g",
+              "pred": "250 g",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "mfg_or_pkd_date": {
+              "truth": "29/07/24",
+              "pred": "29/07/24",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "licence_registrations": {
+              "truth": "10014031001025",
+              "pred": "FSSAI: 10014031001025 | FSSAI: 10021032000004",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            }
+          }
+        },
+        {
+          "id": "tata_agni_masala_mixed_orient",
+          "image": "data/ocr_heldout_images/tata_agni_masala_mixed_orient.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "dot_matrix",
+            "mixed_orientation",
+            "crinkled_pouch"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 6560.3,
+          "stage_timings_ms": {
+            "preprocess_ms": 46.57,
+            "det_ms": 1436.7,
+            "cls_ms": 93.91,
+            "en_rec_ms": 3667.18,
+            "hi_rec_ms": 1196.84,
+            "orientation_recovery_ms": 0.06,
+            "orientation_passes": 0,
+            "decode_ms": 114.86
+          },
+          "cer": 1.5,
+          "wer": 1.5,
+          "mean_conf": 0.8719,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "mrp": {
+              "truth": "65.00",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "mfg_or_pkd_date": {
+              "truth": "10/03/25",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "expiry_or_best_before": {
+              "truth": "09/03/26",
+              "pred": null,
+              "status": null,
+              "candidates": null,
+              "match": false
+            },
+            "licence_registrations": {
+              "truth": "10014031001025",
+              "pred": "FSSAI: 10012051000467 | FSSAI: 10012031000059 | FSSAI: 10015022003583 | FSSAI: 10015026000723 | FSSAI: 10012064000119",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": false
+            },
+            "inclusive_of_taxes": {
+              "truth": true,
+              "pred": "Inclusive of all taxes",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            }
+          }
+        },
+        {
+          "id": "cadbury_bournvita_stamp_glare",
+          "image": "data/ocr_heldout_images/cadbury_bournvita_stamp_glare.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "dot_matrix",
+            "glare",
+            "mrp_absent"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 3053.3,
+          "stage_timings_ms": {
+            "preprocess_ms": 27.13,
+            "det_ms": 1261.58,
+            "cls_ms": 17.46,
+            "en_rec_ms": 1516.88,
+            "hi_rec_ms": 190.14,
+            "orientation_recovery_ms": 0.03,
+            "orientation_passes": 0,
+            "decode_ms": 38.18
+          },
+          "cer": 0.3371,
+          "wer": 0.5652,
+          "mean_conf": 0.9146,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "batch_number": {
+              "truth": "W71125",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "mfg_or_pkd_date": {
+              "truth": "25/11/17",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "catch_blacksalt_clear_curved",
+          "image": "data/ocr_heldout_images/catch_blacksalt_clear_curved.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "curved_surface",
+            "clear_en",
+            "mrp_placeholder"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 2573.2,
+          "stage_timings_ms": {
+            "preprocess_ms": 29.6,
+            "det_ms": 1424.64,
+            "cls_ms": 21.03,
+            "en_rec_ms": 885.42,
+            "hi_rec_ms": 115.34,
+            "orientation_recovery_ms": 0.03,
+            "orientation_passes": 0,
+            "decode_ms": 95.35
+          },
+          "cer": 0.4735,
+          "wer": 0.5778,
+          "mean_conf": 0.896,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "net_quantity": {
+              "truth": "200g",
+              "pred": "200g",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "licence_registrations": {
+              "truth": "10019011006679",
+              "pred": "FSSAI: 10019011006679",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "inclusive_of_taxes": {
+              "truth": true,
+              "pred": "Inclusive of all taxes",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            }
+          }
+        },
+        {
+          "id": "catch_blacksalt_blur_lowres",
+          "image": "data/ocr_heldout_images/catch_blacksalt_blur_lowres.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "blurred",
+            "curved_surface",
+            "mrp_placeholder"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 2109.0,
+          "stage_timings_ms": {
+            "preprocess_ms": 30.35,
+            "det_ms": 925.17,
+            "cls_ms": 13.97,
+            "en_rec_ms": 666.42,
+            "hi_rec_ms": 377.35,
+            "orientation_recovery_ms": 0.03,
+            "orientation_passes": 0,
+            "decode_ms": 94.0
+          },
+          "cer": 0.7212,
+          "wer": 0.9355,
+          "mean_conf": 0.8304,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "net_quantity": {
+              "truth": "200g",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "inclusive_of_taxes": {
+              "truth": true,
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "frooti_packaging_shadow",
+          "image": "data/ocr_heldout_images/frooti_packaging_shadow.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "shadow",
+            "multi_fssai"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 3836.8,
+          "stage_timings_ms": {
+            "preprocess_ms": 35.12,
+            "det_ms": 1201.74,
+            "cls_ms": 27.84,
+            "en_rec_ms": 2264.09,
+            "hi_rec_ms": 173.21,
+            "orientation_recovery_ms": 0.05,
+            "orientation_passes": 0,
+            "decode_ms": 131.03
+          },
+          "cer": 0.4884,
+          "wer": 0.7917,
+          "mean_conf": 0.931,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "licence_registrations": {
+              "truth": "10012064000101",
+              "pred": "FSSAI: 10012013000069 | FSSAI: 10012064000101 | FSSAI: 10013022002068",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "parle_hideandseek_glare_foil",
+          "image": "data/ocr_heldout_images/parle_hideandseek_glare_foil.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "glare",
+            "low_contrast",
+            "metallic_foil"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 5976.2,
+          "stage_timings_ms": {
+            "preprocess_ms": 13.94,
+            "det_ms": 1140.69,
+            "cls_ms": 18.61,
+            "en_rec_ms": 4663.96,
+            "hi_rec_ms": 109.02,
+            "orientation_recovery_ms": 0.03,
+            "orientation_passes": 0,
+            "decode_ms": 27.73
+          },
+          "cer": 1.1139,
+          "wer": 1.4651,
+          "mean_conf": 0.9283,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "patanjali_divyajal_dark_lowcontrast",
+          "image": "data/ocr_heldout_images/patanjali_divyajal_dark_lowcontrast.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "low_contrast",
+            "curved_surface",
+            "low_resolution"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 3215.9,
+          "stage_timings_ms": {
+            "preprocess_ms": 8.19,
+            "det_ms": 2491.0,
+            "cls_ms": 7.1,
+            "en_rec_ms": 629.99,
+            "hi_rec_ms": 72.39,
+            "orientation_recovery_ms": 0.02,
+            "orientation_passes": 0,
+            "decode_ms": 6.4
+          },
+          "cer": 0.693,
+          "wer": 0.8,
+          "mean_conf": 0.7552,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "baidyanath_noni_bilingual_hi_en",
+          "image": "data/ocr_heldout_images/baidyanath_noni_bilingual_hi_en.jpg",
+          "is_optical_transform": false,
+          "language": "mixed",
+          "tags": [
+            "mixed_en_hi",
+            "curved_surface",
+            "glare"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 3739.9,
+          "stage_timings_ms": {
+            "preprocess_ms": 36.41,
+            "det_ms": 1191.17,
+            "cls_ms": 41.74,
+            "en_rec_ms": 1444.85,
+            "hi_rec_ms": 908.33,
+            "orientation_recovery_ms": 0.09,
+            "orientation_passes": 0,
+            "decode_ms": 103.56
+          },
+          "cer": 0.6891,
+          "wer": 0.8636,
+          "mean_conf": 0.8157,
+          "detected_scripts": [
+            "Devanagari",
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "everest_panipuri_bilingual_hi_en",
+          "image": "data/ocr_heldout_images/everest_panipuri_bilingual_hi_en.jpg",
+          "is_optical_transform": false,
+          "language": "mixed",
+          "tags": [
+            "mixed_en_hi",
+            "clear_print",
+            "multi_numeric"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 6065.0,
+          "stage_timings_ms": {
+            "preprocess_ms": 44.6,
+            "det_ms": 2423.92,
+            "cls_ms": 64.75,
+            "en_rec_ms": 2442.83,
+            "hi_rec_ms": 994.3,
+            "orientation_recovery_ms": 0.03,
+            "orientation_passes": 0,
+            "decode_ms": 90.95
+          },
+          "cer": 1.2193,
+          "wer": 1.3214,
+          "mean_conf": 0.897,
+          "detected_scripts": [
+            "Devanagari",
+            "Latin"
+          ],
+          "fields": {
+            "licence_registrations": {
+              "truth": "10012022000526",
+              "pred": "FSSAI: 10012022000526",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            }
+          }
+        },
+        {
+          "id": "nimbu_bhujiya_bilingual_hi_en",
+          "image": "data/ocr_heldout_images/nimbu_bhujiya_bilingual_hi_en.jpg",
+          "is_optical_transform": false,
+          "language": "mixed",
+          "tags": [
+            "mixed_en_hi",
+            "pouch_crease"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 4598.5,
+          "stage_timings_ms": {
+            "preprocess_ms": 28.24,
+            "det_ms": 1223.49,
+            "cls_ms": 52.4,
+            "en_rec_ms": 3037.15,
+            "hi_rec_ms": 231.72,
+            "orientation_recovery_ms": 0.07,
+            "orientation_passes": 0,
+            "decode_ms": 20.46
+          },
+          "cer": 1.1453,
+          "wer": 1.4643,
+          "mean_conf": 0.9336,
+          "detected_scripts": [
+            "Devanagari",
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "sanjay_namkeen_rot_bilingual",
+          "image": "data/ocr_heldout_images/sanjay_namkeen_rot_bilingual.jpg",
+          "is_optical_transform": false,
+          "language": "mixed",
+          "tags": [
+            "mixed_en_hi",
+            "mixed_orientation",
+            "glare"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 4081.9,
+          "stage_timings_ms": {
+            "preprocess_ms": 25.06,
+            "det_ms": 1158.32,
+            "cls_ms": 60.03,
+            "en_rec_ms": 2276.91,
+            "hi_rec_ms": 535.08,
+            "orientation_recovery_ms": 0.03,
+            "orientation_passes": 0,
+            "decode_ms": 24.32
+          },
+          "cer": 0.7831,
+          "wer": 0.9815,
+          "mean_conf": 0.9032,
+          "detected_scripts": [
+            "Devanagari",
+            "Latin"
+          ],
+          "fields": {
+            "batch_number": {
+              "truth": "PNB-18",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "mfg_or_pkd_date": {
+              "truth": "05/06/2026",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "expiry_or_best_before": {
+              "truth": "04/10/2026",
+              "pred": null,
+              "status": null,
+              "candidates": null,
+              "match": false
+            },
+            "licence_registrations": {
+              "truth": "10016051001872",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "rambandhu_papad_hindi",
+          "image": "data/ocr_heldout_images/rambandhu_papad_hindi.jpg",
+          "is_optical_transform": false,
+          "language": "hi",
+          "tags": [
+            "hindi_dominant",
+            "glare",
+            "curved_surface"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 2013.6,
+          "stage_timings_ms": {
+            "preprocess_ms": 35.9,
+            "det_ms": 1249.46,
+            "cls_ms": 14.3,
+            "en_rec_ms": 438.37,
+            "hi_rec_ms": 191.33,
+            "orientation_recovery_ms": 0.02,
+            "orientation_passes": 0,
+            "decode_ms": 82.83
+          },
+          "cer": 0.47,
+          "wer": 0.8095,
+          "mean_conf": 0.7316,
+          "detected_scripts": [
+            "Devanagari",
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "kolhapuri_darbar_hindi_bilingual",
+          "image": "data/ocr_heldout_images/kolhapuri_darbar_hindi_bilingual.jpg",
+          "is_optical_transform": false,
+          "language": "mixed",
+          "tags": [
+            "hindi_dominant",
+            "mixed_en_hi",
+            "glare"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 1800.0,
+          "stage_timings_ms": {
+            "preprocess_ms": 26.89,
+            "det_ms": 1356.13,
+            "cls_ms": 10.11,
+            "en_rec_ms": 209.28,
+            "hi_rec_ms": 111.36,
+            "orientation_recovery_ms": 0.02,
+            "orientation_passes": 0,
+            "decode_ms": 84.93
+          },
+          "cer": 0.3667,
+          "wer": 0.5333,
+          "mean_conf": 0.8751,
+          "detected_scripts": [
+            "Devanagari",
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "neg_ctrl_apple_airpods",
+          "type": "negative_control",
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "ocr_skipped": false
+        },
+        {
+          "id": "neg_ctrl_puma_shoes",
+          "type": "negative_control",
+          "classification_status": "NO_PACKAGING_IMAGE",
+          "ocr_skipped": true
+        },
+        {
+          "id": "neg_ctrl_britex_watch",
+          "type": "negative_control",
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "ocr_skipped": false
+        }
+      ]
+    },
+    "winrt_winocr": {
+      "engine": "winrt",
+      "rss_start_mb": 99.86,
+      "peak_rss_mb": 119.2,
+      "classifier": {
+        "tp": 17,
+        "fp": 2,
+        "tn": 1,
+        "fn": 0,
+        "accuracy": 0.9
+      },
+      "text_metrics": {
+        "samples_evaluated": 17,
+        "mean_cer": 0.9469,
+        "median_cer": 0.9143,
+        "mean_wer": 1.0965,
+        "median_wer": 1.0,
+        "by_language": {
+          "en": {
+            "count": 11,
+            "mean_cer": 1.0182,
+            "mean_wer": 1.1915
+          },
+          "mixed": {
+            "count": 5,
+            "mean_cer": 0.7793,
+            "mean_wer": 0.9069
+          },
+          "hi": {
+            "count": 1,
+            "mean_cer": 1.0,
+            "mean_wer": 1.0
+          }
+        },
+        "by_condition": {
+          "blurred": {
+            "count": 1,
+            "mean_cer": 0.9939,
+            "mean_wer": 1.0
+          },
+          "clear_en": {
+            "count": 1,
+            "mean_cer": 0.841,
+            "mean_wer": 0.9778
+          },
+          "clear_print": {
+            "count": 1,
+            "mean_cer": 1.1771,
+            "mean_wer": 1.2857
+          },
+          "crinkled_pouch": {
+            "count": 1,
+            "mean_cer": 1.5,
+            "mean_wer": 1.5
+          },
+          "curved_surface": {
+            "count": 5,
+            "mean_cer": 0.8005,
+            "mean_wer": 0.9198
+          },
+          "dot_matrix": {
+            "count": 6,
+            "mean_cer": 1.2325,
+            "mean_wer": 1.4022
+          },
+          "glare": {
+            "count": 7,
+            "mean_cer": 0.8581,
+            "mean_wer": 0.9935
+          },
+          "hindi_dominant": {
+            "count": 2,
+            "mean_cer": 0.85,
+            "mean_wer": 0.8333
+          },
+          "low_contrast": {
+            "count": 2,
+            "mean_cer": 0.6696,
+            "mean_wer": 0.9101
+          },
+          "low_light": {
+            "count": 1,
+            "mean_cer": 1.4329,
+            "mean_wer": 1.5
+          },
+          "low_resolution": {
+            "count": 1,
+            "mean_cer": 0.5702,
+            "mean_wer": 0.8667
+          },
+          "metallic_foil": {
+            "count": 1,
+            "mean_cer": 0.769,
+            "mean_wer": 0.9535
+          },
+          "mixed_en_hi": {
+            "count": 5,
+            "mean_cer": 0.7793,
+            "mean_wer": 0.9069
+          },
+          "mixed_orientation": {
+            "count": 2,
+            "mean_cer": 1.0132,
+            "mean_wer": 1.0833
+          },
+          "mrp_absent": {
+            "count": 1,
+            "mean_cer": 0.9143,
+            "mean_wer": 1.413
+          },
+          "mrp_placeholder": {
+            "count": 2,
+            "mean_cer": 0.9175,
+            "mean_wer": 0.9889
+          },
+          "multi_fssai": {
+            "count": 1,
+            "mean_cer": 0.6308,
+            "mean_wer": 0.8958
+          },
+          "multi_numeric": {
+            "count": 3,
+            "mean_cer": 1.2444,
+            "mean_wer": 1.4286
+          },
+          "nutrition_dense": {
+            "count": 1,
+            "mean_cer": 1.0562,
+            "mean_wer": 1.5
+          },
+          "pouch_crease": {
+            "count": 1,
+            "mean_cer": 0.8959,
+            "mean_wer": 1.1607
+          },
+          "rotated_90": {
+            "count": 1,
+            "mean_cer": 0.9918,
+            "mean_wer": 1.0
+          },
+          "shadow": {
+            "count": 1,
+            "mean_cer": 0.6308,
+            "mean_wer": 0.8958
+          }
+        }
+      },
+      "field_metrics": {
+        "tp": 11,
+        "fp": 2,
+        "fn": 31,
+        "precision": 0.8462,
+        "recall": 0.2619,
+        "f1": 0.4,
+        "mrp_exact_match": "1/5",
+        "mrp_accuracy": 0.2,
+        "batch_exact_match": "0/6",
+        "batch_accuracy": 0.0
+      },
+      "performance": {
+        "mean_latency_ms": 247.6,
+        "p50_latency_ms": 223.5,
+        "p95_latency_ms": 439.8,
+        "confidence_accuracy_pearson_r": 0.219,
+        "calibration_note": "Uncalibrated heuristic / CTC score; confidence calibration NOT claimed without held-out calibration curve."
+      },
+      "per_sample": [
+        {
+          "id": "amul_butter_dotmatrix_mrp",
+          "image": "data/ocr_heldout_images/amul_butter_dotmatrix_mrp.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "dot_matrix",
+            "multi_numeric",
+            "nutrition_dense"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 170.3,
+          "stage_timings_ms": null,
+          "cer": 1.0562,
+          "wer": 1.5,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "mrp": {
+              "truth": "63.00",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "batch_number": {
+              "truth": "SAF2651",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "net_quantity": {
+              "truth": "100g",
+              "pred": "100 g",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "licence_registrations": {
+              "truth": "10012021000207",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "inclusive_of_taxes": {
+              "truth": true,
+              "pred": "Inclusive of all taxes",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            }
+          }
+        },
+        {
+          "id": "aashirvaad_millet_dotmatrix_glare",
+          "image": "data/ocr_heldout_images/aashirvaad_millet_dotmatrix_glare.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "dot_matrix",
+            "glare",
+            "multi_numeric"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 317.6,
+          "stage_timings_ms": null,
+          "cer": 1.5,
+          "wer": 1.5,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "mrp": {
+              "truth": "15.00",
+              "pred": "₹15.00",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": [
+                "₹15.00"
+              ],
+              "match": true
+            },
+            "batch_number": {
+              "truth": "37AM2",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "net_quantity": {
+              "truth": "80g",
+              "pred": "80 g",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "mfg_or_pkd_date": {
+              "truth": "14 MAR 23",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "expiry_or_best_before": {
+              "truth": "10 AUG 23",
+              "pred": null,
+              "status": null,
+              "candidates": null,
+              "match": false
+            },
+            "licence_registrations": {
+              "truth": "10016043001647",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "inclusive_of_taxes": {
+              "truth": true,
+              "pred": "Inclusive of all taxes",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            }
+          }
+        },
+        {
+          "id": "tata_chakra_care_dotmatrix",
+          "image": "data/ocr_heldout_images/tata_chakra_care_dotmatrix.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "dot_matrix",
+            "low_light"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 319.8,
+          "stage_timings_ms": null,
+          "cer": 1.4329,
+          "wer": 1.5,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "mrp": {
+              "truth": "240.00",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "batch_number": {
+              "truth": "29EE137",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "net_quantity": {
+              "truth": "250g",
+              "pred": "250 g",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "mfg_or_pkd_date": {
+              "truth": "29/07/24",
+              "pred": "23/07/24",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": false
+            },
+            "expiry_or_best_before": {
+              "truth": "28/07/25",
+              "pred": null,
+              "status": null,
+              "candidates": null,
+              "match": false
+            },
+            "licence_registrations": {
+              "truth": "10014031001025",
+              "pred": "FSSAI: 10014031001025 | FSSAI: 10014047000091",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            },
+            "inclusive_of_taxes": {
+              "truth": true,
+              "pred": "Inclusive of all taxes",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            }
+          }
+        },
+        {
+          "id": "tata_chakra_care_rot90_optical",
+          "image": "data/ocr_heldout_images/tata_chakra_care_rot90_optical.jpg",
+          "is_optical_transform": true,
+          "language": "en",
+          "tags": [
+            "rotated_90",
+            "dot_matrix"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 236.0,
+          "stage_timings_ms": null,
+          "cer": 0.9918,
+          "wer": 1.0,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "mrp": {
+              "truth": "240.00",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "batch_number": {
+              "truth": "29EE137",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "net_quantity": {
+              "truth": "250g",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "mfg_or_pkd_date": {
+              "truth": "29/07/24",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "licence_registrations": {
+              "truth": "10014031001025",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "tata_agni_masala_mixed_orient",
+          "image": "data/ocr_heldout_images/tata_agni_masala_mixed_orient.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "dot_matrix",
+            "mixed_orientation",
+            "crinkled_pouch"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 415.9,
+          "stage_timings_ms": null,
+          "cer": 1.5,
+          "wer": 1.5,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "mrp": {
+              "truth": "65.00",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "mfg_or_pkd_date": {
+              "truth": "10/03/25",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "expiry_or_best_before": {
+              "truth": "09/03/26",
+              "pred": null,
+              "status": null,
+              "candidates": null,
+              "match": false
+            },
+            "licence_registrations": {
+              "truth": "10014031001025",
+              "pred": "FSSAI: 10015026000723",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": false
+            },
+            "inclusive_of_taxes": {
+              "truth": true,
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "cadbury_bournvita_stamp_glare",
+          "image": "data/ocr_heldout_images/cadbury_bournvita_stamp_glare.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "dot_matrix",
+            "glare",
+            "mrp_absent"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 210.9,
+          "stage_timings_ms": null,
+          "cer": 0.9143,
+          "wer": 1.413,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "batch_number": {
+              "truth": "W71125",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "mfg_or_pkd_date": {
+              "truth": "25/11/17",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "catch_blacksalt_clear_curved",
+          "image": "data/ocr_heldout_images/catch_blacksalt_clear_curved.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "curved_surface",
+            "clear_en",
+            "mrp_placeholder"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 234.1,
+          "stage_timings_ms": null,
+          "cer": 0.841,
+          "wer": 0.9778,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "net_quantity": {
+              "truth": "200g",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "licence_registrations": {
+              "truth": "10019011006679",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "inclusive_of_taxes": {
+              "truth": true,
+              "pred": "Inclusive of all taxes",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            }
+          }
+        },
+        {
+          "id": "catch_blacksalt_blur_lowres",
+          "image": "data/ocr_heldout_images/catch_blacksalt_blur_lowres.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "blurred",
+            "curved_surface",
+            "mrp_placeholder"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 211.4,
+          "stage_timings_ms": null,
+          "cer": 0.9939,
+          "wer": 1.0,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "net_quantity": {
+              "truth": "200g",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "inclusive_of_taxes": {
+              "truth": true,
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "frooti_packaging_shadow",
+          "image": "data/ocr_heldout_images/frooti_packaging_shadow.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "shadow",
+            "multi_fssai"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 535.6,
+          "stage_timings_ms": null,
+          "cer": 0.6308,
+          "wer": 0.8958,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "licence_registrations": {
+              "truth": "10012064000101",
+              "pred": "FSSAI: 10012064000101",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            }
+          }
+        },
+        {
+          "id": "parle_hideandseek_glare_foil",
+          "image": "data/ocr_heldout_images/parle_hideandseek_glare_foil.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "glare",
+            "low_contrast",
+            "metallic_foil"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 136.1,
+          "stage_timings_ms": null,
+          "cer": 0.769,
+          "wer": 0.9535,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "patanjali_divyajal_dark_lowcontrast",
+          "image": "data/ocr_heldout_images/patanjali_divyajal_dark_lowcontrast.jpg",
+          "is_optical_transform": false,
+          "language": "en",
+          "tags": [
+            "low_contrast",
+            "curved_surface",
+            "low_resolution"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 59.3,
+          "stage_timings_ms": null,
+          "cer": 0.5702,
+          "wer": 0.8667,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "baidyanath_noni_bilingual_hi_en",
+          "image": "data/ocr_heldout_images/baidyanath_noni_bilingual_hi_en.jpg",
+          "is_optical_transform": false,
+          "language": "mixed",
+          "tags": [
+            "mixed_en_hi",
+            "curved_surface",
+            "glare"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 304.9,
+          "stage_timings_ms": null,
+          "cer": 0.5972,
+          "wer": 0.7545,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "everest_panipuri_bilingual_hi_en",
+          "image": "data/ocr_heldout_images/everest_panipuri_bilingual_hi_en.jpg",
+          "is_optical_transform": false,
+          "language": "mixed",
+          "tags": [
+            "mixed_en_hi",
+            "clear_print",
+            "multi_numeric"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 286.0,
+          "stage_timings_ms": null,
+          "cer": 1.1771,
+          "wer": 1.2857,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "licence_registrations": {
+              "truth": "10012022000526",
+              "pred": "FSSAI: 10012022000526",
+              "status": "EXTRACTED_AND_FORMAT_VALIDATED",
+              "candidates": null,
+              "match": true
+            }
+          }
+        },
+        {
+          "id": "nimbu_bhujiya_bilingual_hi_en",
+          "image": "data/ocr_heldout_images/nimbu_bhujiya_bilingual_hi_en.jpg",
+          "is_optical_transform": false,
+          "language": "mixed",
+          "tags": [
+            "mixed_en_hi",
+            "pouch_crease"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 223.5,
+          "stage_timings_ms": null,
+          "cer": 0.8959,
+          "wer": 1.1607,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "sanjay_namkeen_rot_bilingual",
+          "image": "data/ocr_heldout_images/sanjay_namkeen_rot_bilingual.jpg",
+          "is_optical_transform": false,
+          "language": "mixed",
+          "tags": [
+            "mixed_en_hi",
+            "mixed_orientation",
+            "glare"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 189.9,
+          "stage_timings_ms": null,
+          "cer": 0.5265,
+          "wer": 0.6667,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {
+            "batch_number": {
+              "truth": "PNB-18",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "mfg_or_pkd_date": {
+              "truth": "05/06/2026",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            },
+            "expiry_or_best_before": {
+              "truth": "04/10/2026",
+              "pred": null,
+              "status": null,
+              "candidates": null,
+              "match": false
+            },
+            "licence_registrations": {
+              "truth": "10016051001872",
+              "pred": null,
+              "status": "NOT_VISIBLE_ON_IMAGE",
+              "candidates": null,
+              "match": false
+            }
+          }
+        },
+        {
+          "id": "rambandhu_papad_hindi",
+          "image": "data/ocr_heldout_images/rambandhu_papad_hindi.jpg",
+          "is_optical_transform": false,
+          "language": "hi",
+          "tags": [
+            "hindi_dominant",
+            "glare",
+            "curved_surface"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 177.5,
+          "stage_timings_ms": null,
+          "cer": 1.0,
+          "wer": 1.0,
+          "mean_conf": 0.0,
+          "detected_scripts": [],
+          "fields": {}
+        },
+        {
+          "id": "kolhapuri_darbar_hindi_bilingual",
+          "image": "data/ocr_heldout_images/kolhapuri_darbar_hindi_bilingual.jpg",
+          "is_optical_transform": false,
+          "language": "mixed",
+          "tags": [
+            "hindi_dominant",
+            "mixed_en_hi",
+            "glare"
+          ],
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "rot_deg": 0,
+          "latency_ms": 180.8,
+          "stage_timings_ms": null,
+          "cer": 0.7,
+          "wer": 0.6667,
+          "mean_conf": 0.88,
+          "detected_scripts": [
+            "Latin"
+          ],
+          "fields": {}
+        },
+        {
+          "id": "neg_ctrl_apple_airpods",
+          "type": "negative_control",
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "ocr_skipped": false
+        },
+        {
+          "id": "neg_ctrl_puma_shoes",
+          "type": "negative_control",
+          "classification_status": "NO_PACKAGING_IMAGE",
+          "ocr_skipped": true
+        },
+        {
+          "id": "neg_ctrl_britex_watch",
+          "type": "negative_control",
+          "classification_status": "PACKAGING_IMAGE_FOUND",
+          "ocr_skipped": false
+        }
+      ]
+    }
+  }
+}

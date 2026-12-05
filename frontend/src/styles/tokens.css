@@ -1,32 +1,46 @@
 :root {
-  /* Design Tokens */
-  --ink: #16131F;
-  --canvas: #F8EDF2;
-  --heather: #F0D9E4;
-  --accent: #6B2D5C;
-  --accent-hi: #8E3F7A;
-  --line: rgba(193, 160, 172, 0.35);
-  --text-2: #4A3F4B;
-  --text-3: #6F5B68;           /* text-3 replaces #806C79 for AA contrast */
-  --ok-bg: #E3F4EC;
-  --ok-ink: #0B5B3B;
-  --ok: #12A36B;
-  --warn-bg: #FCF1D9;
-  --warn-ink: #7A4B00;
-  --warn: #E09A12;
-  --bad-bg: #FDE4E4;
-  --bad-ink: #8C1D2B;
-  --bad: #D63B4B;             /* coral-red, distinct from brand rose */
-  --info-bg: #E8E6FB;
-  --info-ink: #3B3596;
-  --info: #6A63E0;
-  --ring: 0 0 0 3px rgba(107, 45, 92, 0.18);
+  /* Editorial Light Design Tokens — Warm Cream, Oatmeal, Dusty Blush & Muted Sage */
+  --ink: #39322D;                 /* Primary Heading Text (Espresso Bark) */
+  --canvas: #F8F4EE;              /* Primary Page Background (Warm Cream) */
+  --canvas-secondary: #F1E8DD;    /* Secondary Container Background (Oatmeal Beige) */
+  --surface-card: #FFFCF8;        /* Primary Card Surface (Warm Ivory Paper) */
+  --surface-elevated: #F7F0E9;    /* Elevated / Active Card Surface (Soft Stone Cream) */
+  --heather: #EADDE0;             /* Soft Dusty Blush Accent Surface */
+  --sage-soft: #DCE3D8;           /* Muted Sage Accent Surface */
+  --taupe: #B8A99A;               /* Warm Taupe Neutral Accent */
+
+  --accent: #7A5448;              /* Warm Clay Editorial Accent */
+  --accent-hi: #5E3F35;           /* Deep Clay Hover Accent */
+  --line: #E8DED3;                /* Hairline Card Border */
+  --divider: #E8DCD0;             /* Divider Border */
+
+  --text-2: #51463E;              /* Body / Subheading Text */
+  --text-3: #82776E;              /* Secondary / Caption Text */
+
+  /* Muted Semantic Status Palette */
+  --ok-bg: #DCE3D8;               /* Muted Sage Background */
+  --ok-ink: #35543E;              /* Forest Sage Ink */
+  --ok: #5B7D65;                  /* Muted Sage Border / Dot */
+
+  --warn-bg: #F5E9D3;             /* Soft Ochre Background */
+  --warn-ink: #7F531D;            /* Warm Ochre Ink */
+  --warn: #B88641;                /* Soft Amber / Ochre */
+
+  --bad-bg: #F4DFDB;              /* Soft Rosewood Background */
+  --bad-ink: #8E3D31;             /* Muted Terracotta Ink */
+  --bad: #B65D4F;                 /* Terracotta Accent */
+
+  --info-bg: #EFE7DF;             /* Warm Stone Neutral */
+  --info-ink: #51463E;            /* Deep Taupe Ink */
+  --info: #8C7B6E;                /* Warm Taupe Accent */
+
+  --ring: 0 0 0 3px rgba(184, 169, 154, 0.35);
 
   /* Compatibility & Semantic Aliases */
   --color-canvas-bg: var(--canvas);
-  --color-canvas-subtle: #FAF3F6;
-  --color-surface-white: #FFFFFF;
-  --color-surface-tint: #FDFBFC;
+  --color-canvas-subtle: var(--canvas-secondary);
+  --color-surface-white: var(--surface-card);
+  --color-surface-tint: var(--surface-elevated);
   --color-border-subtle: var(--line);
   --color-border-focus: var(--ink);
 
@@ -34,32 +48,32 @@
   --color-plum-dark: var(--text-2);
   --color-plum-muted: var(--text-3);
   --color-plum-blush: var(--heather);
-  --color-plum-mauve: #C1A0AC;
-  --color-plum-lavender: var(--heather);
+  --color-plum-mauve: var(--taupe);
+  --color-plum-lavender: var(--canvas-secondary);
   --color-plum-accent: var(--accent);
   --color-plum-accent-hover: var(--accent-hi);
 
   --color-risk-low: var(--ok-ink);
   --color-risk-low-bg: var(--ok-bg);
-  --color-risk-low-border: #A7F3D0;
+  --color-risk-low-border: #C1D0BC;
   --color-risk-moderate: var(--warn-ink);
   --color-risk-moderate-bg: var(--warn-bg);
-  --color-risk-moderate-border: #FDE68A;
+  --color-risk-moderate-border: #E5CFA8;
   --color-risk-elevated: var(--bad-ink);
   --color-risk-elevated-bg: var(--bad-bg);
-  --color-risk-elevated-border: #FECDD3;
+  --color-risk-elevated-border: #E0BFB8;
   --color-risk-sparse: var(--text-2);
-  --color-risk-sparse-bg: var(--canvas);
-  --color-risk-sparse-border: var(--line);
+  --color-risk-sparse-bg: var(--info-bg);
+  --color-risk-sparse-border: var(--divider);
 
   /* Surfaces & Elevations */
-  --radius-card: 24px;
-  --radius-card-sm: 16px;
-  --radius-modal: 24px;
+  --radius-card: 20px;
+  --radius-card-sm: 14px;
+  --radius-modal: 22px;
   --radius-button: 12px;
-  --shadow-soft: 0 2px 8px rgba(22, 19, 31, 0.04);
-  --shadow-card: 0 8px 24px rgba(22, 19, 31, 0.06);
-  --shadow-card-elevated: 0 16px 36px rgba(22, 19, 31, 0.08);
+  --shadow-soft: 0 2px 10px rgba(57, 50, 45, 0.035);
+  --shadow-card: 0 6px 22px rgba(57, 50, 45, 0.045);
+  --shadow-card-elevated: 0 14px 32px rgba(57, 50, 45, 0.065);
 
   /* Animation Timings */
   --duration-interaction: 150ms;

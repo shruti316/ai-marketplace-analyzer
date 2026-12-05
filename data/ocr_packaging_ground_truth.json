@@ -1,0 +1,262 @@
+[
+  {
+    "id": "tata_agni_clear_en",
+    "image_path": "data/ocr_benchmark_images/8901052034598_ingredients_en.jpg",
+    "category": "food",
+    "condition_tags": ["clear_english", "multi_numeric"],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "TATA TEA AGNI JOSH JAGAYE HAR ROZ SPECIAL Leaf Blend NET QUANTITY: 100 g BN Date of Packaging Use By 18II62C 18/03/25 17/03/26 Ingredients: Tea (99%), Natural Flavour (Rs. 0.40/g) FLAVOURED TEA MASALA (MAX 1%) REGISTRATION NO.: F-07/16 MRP ₹ 40.00 Incl. of all taxes fssai Mkt by: Tata Consumer Products Limited, 1, Bishop Lefroy Road, Kolkata, West Bengal - 700 020. Lic. No. 10014031001025 Mfg by: For mfg. unit details, read the letter at third place in batch code (BN) and see below: (I) White Cliff Tea (P) Ltd., A. B. Main Road, Rao Khedi Village, Behind Centre Point Petrol Pump, Manglia Post, Indore, Madhya Pradesh - 453 771. Lic. No. 10015026000723 (T) Tewari Warehousing Co. Pvt. Ltd., 20, Coal Berth Road, Kolkata - 700 088. Lic. No. 10012031000059 (G) Amalgamated Plantations Private Limited, Plot No. DL01, Gopalpur Industrial Park, Chamakhandi, Chatrapur, Ganjam, Odisha - 761 020. Lic. No. 10021032000004 CONSUMER CARE DETAILS: CUSTOMER CARE EXECUTIVE, TATA CONSUMER PRODUCTS LTD., KIRLOSKAR BUSINESS PARK, HEBBAL, BENGALURU - 560 024, KARNATAKA. TOLL FREE NUMBER: 1800 108 4488 EMAIL: care@tataconsumer.com",
+    "expected_fields": {
+      "mrp": "₹40.00",
+      "net_quantity": "100 g",
+      "batch_number": "18I162C",
+      "mfg_or_pkd_date": "18/03/25",
+      "manufacturer": "Tata Consumer Products Limited",
+      "licence_registrations": "10014031001025"
+    }
+  },
+  {
+    "id": "nescafe_soft_scratched",
+    "image_path": "data/ocr_benchmark_images/89006733_ing.jpg",
+    "category": "food",
+    "condition_tags": ["blurred", "partially_obscured", "clear_english"],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "INGREDIENT: COFFEE BEANS. BEST BEFORE 12 MONTHS FROM MANUFACTURE. MFG. BY: NESTLE INDIA LIMITED, 100/101, WORLD TRADE CENTRE, BARAKHAMBA LANE, NEW DELHI-110 001 AT: KIADB INDUSTRIAL AREA, NANJANGUD, MYSORE (KARNATAKA)-571 302, LIC. NO. 10012043000066 MRP: ₹ 70.00 (INCLUSIVE OF ALL TAXES) For MFD and Lot No.: Refer to bottom of jar.",
+    "expected_fields": {
+      "mrp": "₹70.00",
+      "manufacturer": "NESTLE INDIA LIMITED",
+      "licence_registrations": "10012043000066"
+    }
+  },
+  {
+    "id": "britannia_milkbikis_multi_numeric",
+    "image_path": "data/ocr_benchmark_images/8901063012493_packaging_en.jpg",
+    "category": "food",
+    "condition_tags": ["multi_numeric", "clear_english"],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "MRP ₹ (INCL. OF ALL TAXES) PKD. 05.00 ₹ 0.14/g USE BY 24/05/25 21/10/25 LOT No. B05259F 1511 21:34 25111524117128 PP",
+    "expected_fields": {
+      "mrp": "₹05.00",
+      "batch_number": "B05259F",
+      "mfg_or_pkd_date": "24/05/25"
+    }
+  },
+  {
+    "id": "britannia_green_glare_obscured",
+    "image_path": "data/ocr_benchmark_images/8901063014282_packaging_en.jpg",
+    "category": "food",
+    "condition_tags": ["glare", "partially_obscured"],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "BISCUITS NET WEIGHT 150 g + 13 g MRP. ₹ (INCL., OF ALL TAXES) PKD. 08/ USE BY. 07/ LOT No. A09 MACHINE CODE. 201 OTHER STORE IN A DRY PLACE A CLEAN AIRTIGHT CONT 01129",
+    "expected_fields": {
+      "net_quantity": "150 g"
+    }
+  },
+  {
+    "id": "britannia_green_back_glare",
+    "image_path": "data/ocr_benchmark_images/8901063014282_ingredients_en.jpg",
+    "category": "food",
+    "condition_tags": ["glare", "clear_english"],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "Lic. No. 10015043001129 Offer valid till stocks last. Non-promo packs are also available in the market. A CLEAN AIRTIGHT CONTAINER ONCE OPENED. Lic. No. 10013021000911 Lic. No. 10018022007587 INGREDIENTS: REFINED WHEAT FLOUR (MAIDA) (66%), SUGAR, REFINED PALM OIL, MILK PRODUCTS [MILK SOLIDS & SWEETENED CONDENSED PARTLY SKIMMED MILK], INVERT SUGAR SYRUP, RAISING AGENTS [503(ii) & 500(ii)], IODIZED SALT, EMULSIFIERS [471 & 322(i)], ARTIFICIAL (MILK, BUTTER & VANILLA) FLAVOURING SUBSTANCES, VITAMINS* AND DOUGH CONDITIONER (223). CONTAINS WHEAT, MILK, SOYA AND SULPHITE. For feedback - Contact: Executive, Consumer Care Cell, 1-800-4254449/1-800-30004530 (Toll free) Britannia Industries Ltd., Prestige Shanthiniketan, Tower C, Whitefield, Bangalore-560048, Karnataka.",
+    "expected_fields": {
+      "licence_registrations": "10015043001129"
+    }
+  },
+  {
+    "id": "tata_chakra_glare",
+    "image_path": "data/ocr_benchmark_images/8901052020706_ingredients_en.jpg",
+    "category": "food",
+    "condition_tags": ["glare"],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "Ingredients: Tea (98.5%), Natural Flavour FLAVOURED TEA ROSE (MAX 1.5%), REGISTRATION NO.: F-07/16 Pkg. Mtrl. Mfd. By: SHRINATH ROTOPACK PVT.LTD., CPCB Regn. No.: PR-25",
+    "expected_fields": {
+      "manufacturer": "SHRINATH ROTOPACK"
+    }
+  },
+  {
+    "id": "maggi_sauce_bottle_glare",
+    "image_path": "data/ocr_benchmark_images/89009727_ing.jpg",
+    "category": "food",
+    "condition_tags": ["glare", "multi_numeric"],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "Lic. No. 10012011000168 Tomato Sauce INGREDIENTS: Water, Sugar, Tomato Paste (24.2%), Iodised Salt, Acidity Regulator (260), Thickeners (1422 & 415), Preservative (211) and Mixed Spices. May Contains Milk & Nut. Store in a cool dry and hygienic place. Keep Neck Clean And Close The Cap Immediately After Use. Refrigerate (at 3-8°C) after opening & use within 3 months. 8900 9727 44121521/LC00145231(0)/00 NET QUANTITY: 200g",
+    "expected_fields": {
+      "net_quantity": "200g",
+      "licence_registrations": "10012011000168"
+    }
+  },
+  {
+    "id": "britannia_nutrition_clear",
+    "image_path": "data/ocr_benchmark_images/8901063012660_ingredients_en.jpg",
+    "category": "food",
+    "condition_tags": ["clear_english", "multi_numeric"],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "INGREDIENTS: WHEAT FLOUR (ATTA) (63%), SUGAR, REFINED PALM OIL, MILK PRODUCTS (3.4%) [SWEETENED CONDENSED PARTLY SKIMMED MILK & MILK SOLIDS], INVERT SUGAR SYRUP, RAISING AGENTS [503(ii) & 500(ii)], IODISED SALT, EMULSIFIERS [322(i), 471 & 481(i)], CALCIUM SALT, NATURE IDENTICAL & ARTIFICIAL (MILK) FLAVOURING SUBSTANCES, VITAMINS* AND POTASSIUM IODATE. (Numbers in brackets as per International Numbering System) CONTAINS WHEAT, MILK AND SOYA. STORE IN A COOL, HYGIENIC AND DRY PLACE. TRANSFER CONTENTS TO A CLEAN AIRTIGHT CONTAINER ONCE OPENED. NUTRITION INFORMATION Serving Size: 15.6 g (approx. 3 Biscuits) No. of Servings per pack - About 32 Per Serve Approx. Values per 100 g (%) RDA Energy 471 kcal 4 Protein 8.3 g Carbohydrate 72 g of which Total Sugars 23.1 g Added Sugars 21.6 g 7 Dietary Fibre 5.3 g Total Fat 17.8 g 4",
+    "expected_fields": {}
+  },
+  {
+    "id": "aashirvaad_atta_clear",
+    "image_path": "data/ocr_benchmark_images/8901725121747_ing.jpg",
+    "category": "food",
+    "condition_tags": ["clear_english", "glare"],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "901725 121747 INGREDIENT: WHOLE WHEAT CONTAINS WHEAT MAY CONTAINS SOY, OATS. MADE IN INDIA",
+    "expected_fields": {}
+  },
+  {
+    "id": "mtr_rasam_mixed_hi_en",
+    "image_path": "data/ocr_benchmark_images/8901042954738_ing.jpg",
+    "category": "food",
+    "condition_tags": ["mixed_language", "glare", "multi_numeric"],
+    "language": "mixed",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "Rasam Powder Garnish with chopped coriander leaves. Lot No. Mfd. Use By 23D06C 05:34 06/04/2023 05/04/2024 ₹145.00/0.73 Per g ₹160.00/0.80 Per g KAR/AP/TN/ODI/TS ROI/GOA Feedback and Queries: Write to the Consumer Care Cell at the Manufacturer's address or call on toll free no. 1800-103-7455 Email us at feedback@mtrfoods.com Manufactured & Packed by PVT. LTD., #80, Bommasandra Area, Hebbagodi, Bengaluru-560 099, Karnataka.",
+    "expected_fields": {
+      "mrp": "₹145.00",
+      "batch_number": "23D06C",
+      "mfg_or_pkd_date": "06/04/2023",
+      "manufacturer": "PVT. LTD."
+    }
+  },
+  {
+    "id": "patanjali_chyawanprash_bilingual",
+    "image_path": "data/ocr_benchmark_images/8906021883191_ingredients_en.jpg",
+    "category": "cosmetics",
+    "condition_tags": ["mixed_language", "hindi_devanagari", "glare"],
+    "language": "mixed",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "Composition :- Each 10g contains दशमूल (Dashmool) 450 mg अश्वगंधा (Withania somnifera) बरेटी (Sida cordifolia) 45 mg मुलेठी (Glycyrrhiza glabra) मुग्धा (Phaseolus tribulus) 45 mg पिपला मूल (Piper longum) पिप्पली छोटी (Piper longum) 55 mg सतावर (Asparagus racemosus) माषपर्णी (Teramnus labialis) 45 mg चव्य (Piper retrofractum) काकड़ाश्रृंगी (Pistacia integerrima) 45 mg चित्रक मूल (Plumbago zeylanica) भूमि आंवला (Phyllanthus niruri) 45 mg सोंठ (Zingiber officinale) द्राक्षा (Vitis vinifera) 25 mg वराहीकंद (Dioscorea bulbifera) जीवन्ती (Leptadenia reticulata) 45 mg आंवला पिष्टी (Emblica officinalis) हरड़ (Terminalia chebula) 45 mg घृत (Ghee) गिलोय (Tinospora cordifolia) 45 mg चीनी (Saccharum officinarum) ऋद्धि (Habenaria intermedia) 45 mg प्रक्षेप द्रव्य जीवक (Malaxis acuminata) 45 mg वंशलोचन (Bambusa arundinacea) कचूर (Curcuma zedoaria) 45 mg पिप्पली छोटी (Piper longum) नागरमोथा (Cyperus rotundus) 45 mg दालचीनी (Cinnamomum zeylanicum) पुनर्नवा (Boerhaavia diffusa) 45 mg लघुएला (Elettaria cardamomum) मेदा (Polygonatum cirrhifolium) 45 mg तेजपत्र (Cinnamomum tamala) नीलोत्पल (Nymphaea nouchali) 45 mg नागकेशर (Mesua ferrea) विदारीकंद (Pueraria tuberosa) 45 mg केशर (Crocus sativus) अडूसा (Adhatoda vasica) 90 mg गोदंती भस्म (Calcined calcium sulphate) काकोली (Roscoea alpina) 45 mg अभ्रक भस्म (Calcined Mica) काकनासा (Martynia diandra) 45 mg लौंग (Syzygium aromaticum) काली मिर्च (Piper nigrum) Mfg. Lic. No. : Uttra/Ayu-181/2009 Net Weight : 1 kg शुद्ध मात्रा : 1 किलो ग्राम Batch No. बैच संख्या Manufacturing Date उत्पादन की तिथि Expiry Date समाप्ति की तिथि MRP ₹ अधिकतम खुदरा मूल्य (सभी कर सहित) Samsung Dual Camera Shot with Samsung Galaxy M20",
+    "expected_fields": {
+      "net_quantity": "1 kg",
+      "licence_registrations": "Uttra/Ayu-181/2009"
+    }
+  },
+  {
+    "id": "patanjali_front_hindi",
+    "image_path": "data/ocr_benchmark_images/8906021883191_front_hi.jpg",
+    "category": "cosmetics",
+    "condition_tags": ["hindi_devanagari", "mixed_language"],
+    "language": "hi",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "स्पेशल पतंजलि च्यवनप्राश केशर युक्त CHYAWANPRASH with Saffron पतंजलि आयुर्वेद का उत्पाद",
+    "expected_fields": {}
+  },
+  {
+    "id": "munch_blurred_lowres",
+    "image_path": "data/ocr_benchmark_images/89008294_nut.jpg",
+    "category": "food",
+    "condition_tags": ["blurred", "low_resolution", "multi_numeric"],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "Nutrition Facts about 3 servings per container Serving size 3 wafers (27g) Amount per serving Calories 130 % Daily Value Total Fat 6g 6% Saturated Fat 13% Trans Fat 0g Cholesterol 0mg 0% Sodium 30mg 1% Total Carbohydrate 19g 7% Dietary Fiber less than 1g 2% Total Sugars 11g Includes 11g Added Sugars 22% Protein 1g Vitamin D 0mcg 0%",
+    "expected_fields": {}
+  },
+  {
+    "id": "maggi_atta_rotated_natural",
+    "image_path": "data/ocr_benchmark_images/8901058009699_ing.jpg",
+    "category": "food",
+    "condition_tags": ["rotated", "partially_obscured"],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "INGREDIENTS: Noodles: Wheat flour (Atta) (84.2%), Palm oil, Iodized salt, Wheat gluten, Thickeners (508 & 412), Humectants (451(i) & 452(ii)) and Acidity regulators (501(i) & 500(i)). Masala TASTEMAKER: Dehydrated Vegetables (22%), Mixed spices (20.3%), Onion powder, Garlic powder, Red chilli powder, Coriander powder, Turmeric powder, Ginger powder, Aniseed powder, Black pepper powder, Cumin powder, Sugar, Iodised salt, Thickener (508), Palm oil, Flavour enhancer (635), Yeast extract powder. WECARE@IN.NESTLE.COM 1800 103 1947",
+    "expected_fields": {}
+  },
+  {
+    "id": "mtr_chana_partially_obscured",
+    "image_path": "data/ocr_benchmark_images/8901042954875_pkg.jpg",
+    "category": "food",
+    "condition_tags": ["partially_obscured", "mixed_language"],
+    "language": "mixed",
+    "is_packaging_image": true,
+    "is_optical_transform": false,
+    "ground_truth_text": "KLA INDIA PRIVATE Idl. Area, Hebbagodi, Karnataka. भारत OTHER 21:15 Feedback Write to Cell at address 1800-1 Email feedba",
+    "expected_fields": {}
+  },
+  {
+    "id": "tata_agni_rot90_optical",
+    "image_path": "data/ocr_benchmark_images/8901052034598_rot90.jpg",
+    "category": "food",
+    "condition_tags": ["rotated", "clear_english"],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": true,
+    "ground_truth_text": "TATA TEA AGNI JOSH JAGAYE HAR ROZ SPECIAL Leaf Blend NET QUANTITY: 100 g BN Date of Packaging Use By 18II62C 18/03/25 17/03/26 Ingredients: Tea (99%), Natural Flavour (Rs. 0.40/g) FLAVOURED TEA MASALA (MAX 1%) REGISTRATION NO.: F-07/16 MRP ₹ 40.00 Incl. of all taxes fssai Mkt by: Tata Consumer Products Limited, 1, Bishop Lefroy Road, Kolkata, West Bengal - 700 020. Lic. No. 10014031001025 Mfg by: For mfg. unit details, read the letter at third place in batch code (BN) and see below: (I) White Cliff Tea (P) Ltd., A. B. Main Road, Rao Khedi Village, Behind Centre Point Petrol Pump, Manglia Post, Indore, Madhya Pradesh - 453 771. Lic. No. 10015026000723 (T) Tewari Warehousing Co. Pvt. Ltd., 20, Coal Berth Road, Kolkata - 700 088. Lic. No. 10012031000059 (G) Amalgamated Plantations Private Limited, Plot No. DL01, Gopalpur Industrial Park, Chamakhandi, Chatrapur, Ganjam, Odisha - 761 020. Lic. No. 10021032000004 CONSUMER CARE DETAILS: CUSTOMER CARE EXECUTIVE, TATA CONSUMER PRODUCTS LTD., KIRLOSKAR BUSINESS PARK, HEBBAL, BENGALURU - 560 024, KARNATAKA. TOLL FREE NUMBER: 1800 108 4488 EMAIL: care@tataconsumer.com",
+    "expected_fields": {
+      "mrp": "₹40.00",
+      "net_quantity": "100 g",
+      "batch_number": "18I162C",
+      "licence_registrations": "10014031001025"
+    }
+  },
+  {
+    "id": "tata_agni_blur_lowres_optical",
+    "image_path": "data/ocr_benchmark_images/8901052034598_blur_lowres.jpg",
+    "category": "food",
+    "condition_tags": ["blurred", "low_resolution"],
+    "language": "en",
+    "is_packaging_image": true,
+    "is_optical_transform": true,
+    "ground_truth_text": "TATA TEA AGNI JOSH JAGAYE HAR ROZ SPECIAL Leaf Blend NET QUANTITY: 100 g BN Date of Packaging Use By 18II62C 18/03/25 17/03/26 Ingredients: Tea (99%), Natural Flavour (Rs. 0.40/g) FLAVOURED TEA MASALA (MAX 1%) REGISTRATION NO.: F-07/16 MRP ₹ 40.00 Incl. of all taxes fssai Mkt by: Tata Consumer Products Limited, 1, Bishop Lefroy Road, Kolkata, West Bengal - 700 020. Lic. No. 10014031001025 Mfg by: For mfg. unit details, read the letter at third place in batch code (BN) and see below: (I) White Cliff Tea (P) Ltd., A. B. Main Road, Rao Khedi Village, Behind Centre Point Petrol Pump, Manglia Post, Indore, Madhya Pradesh - 453 771. Lic. No. 10015026000723 (T) Tewari Warehousing Co. Pvt. Ltd., 20, Coal Berth Road, Kolkata - 700 088. Lic. No. 10012031000059 (G) Amalgamated Plantations Private Limited, Plot No. DL01, Gopalpur Industrial Park, Chamakhandi, Chatrapur, Ganjam, Odisha - 761 020. Lic. No. 10021032000004 CONSUMER CARE DETAILS: CUSTOMER CARE EXECUTIVE, TATA CONSUMER PRODUCTS LTD., KIRLOSKAR BUSINESS PARK, HEBBAL, BENGALURU - 560 024, KARNATAKA. TOLL FREE NUMBER: 1800 108 4488 EMAIL: care@tataconsumer.com",
+    "expected_fields": {
+      "mrp": "₹40.00",
+      "net_quantity": "100 g"
+    }
+  },
+  {
+    "id": "neg_ctrl_sonata_watch",
+    "image_path": "data/reference_catalog_images/sonata_77083pp01.jpg",
+    "category": "watches",
+    "condition_tags": ["negative_control_product_photo"],
+    "language": "en",
+    "is_packaging_image": false,
+    "is_optical_transform": false,
+    "ground_truth_text": "",
+    "expected_fields": {}
+  },
+  {
+    "id": "neg_ctrl_kielz_boots",
+    "image_path": "data/reference_catalog_images/kielz_ladies_boots.jpg",
+    "category": "footwear",
+    "condition_tags": ["negative_control_product_photo"],
+    "language": "en",
+    "is_packaging_image": false,
+    "is_optical_transform": false,
+    "ground_truth_text": "",
+    "expected_fields": {}
+  },
+  {
+    "id": "neg_ctrl_boat_headphones",
+    "image_path": "data/reference_catalog_images/boat_rockerz_450_blk.jpg",
+    "category": "electronics",
+    "condition_tags": ["negative_control_product_photo"],
+    "language": "en",
+    "is_packaging_image": false,
+    "is_optical_transform": false,
+    "ground_truth_text": "",
+    "expected_fields": {}
+  }
+]

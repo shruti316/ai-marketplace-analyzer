@@ -38,3 +38,8 @@ services:
         sync: false
       - key: DB_SSL
         value: "true"
+      # Dedicated Migration Credentials (Least-Privilege Separation for Schema Migrations)
+      - key: MIGRATION_DB_USER
+        sync: false
+      - key: MIGRATION_DB_PASSWORD
+        sync: false

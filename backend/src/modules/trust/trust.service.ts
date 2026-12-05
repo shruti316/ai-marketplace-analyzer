@@ -12,6 +12,10 @@ export class TrustService {
   async getProductTrustAssessment(productId: string, preferCached = false): Promise<unknown> {
     const product = await catalogRepository.findProductById(productId);
 
+    if (!product) {
+      throw new NotFoundError(`Product not found with ID "${productId}"`, 'PRODUCT_NOT_FOUND');
+    }
+
     if (preferCached && product) {
       const cached = await trustRepository.findLatestByProductId(productId);
       if (cached) {
@@ -31,10 +35,6 @@ export class TrustService {
       };
     } catch (hfErr) {
       // Gracefully continue to secondary engine or database fallback
-    }
-
-    if (!product) {
-      throw new NotFoundError(`Product not found with ID "${productId}"`, 'PRODUCT_NOT_FOUND');
     }
 
     // 2. Secondary: Live Internal Python Engine

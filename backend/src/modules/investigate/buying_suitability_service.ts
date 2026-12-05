@@ -123,6 +123,11 @@ export class BuyingSuitabilityService {
       reasonsCaution.push('Customer feedback indicates recurring durability and material degradation concerns');
       reasonsCaution.push('Competing offerings in this category deliver superior long-term reliability');
       rawSuitability = Math.min(rawSuitability, 60);
+    } else if (!price || price <= 0 || engineATrustScore < 58) {
+      category = 'NOT_ENOUGH_EVIDENCE';
+      title = 'Insufficient Evidence — Manual Verification Advised';
+      reasonsCaution.push('Automated price or verified buyer review evidence is unavailable for this listing.');
+      rawSuitability = Math.min(rawSuitability, 52);
     } else if (rawSuitability >= 75) {
       category = 'STRONG_OPTION';
       title = 'Strong Buying Option';

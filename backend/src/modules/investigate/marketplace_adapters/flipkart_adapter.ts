@@ -7,7 +7,7 @@ export class FlipkartAdapter implements MarketplaceAdapter {
 
   canHandle(url: URL): boolean {
     const host = url.hostname.toLowerCase();
-    return host === 'flipkart.com' || host.endsWith('.flipkart.com');
+    return host === 'flipkart.com' || host.endsWith('.flipkart.com') || host === 'fkrt.it';
   }
 
   extractIdentifier(url: URL): string | null {
@@ -71,58 +71,42 @@ export class FlipkartAdapter implements MarketplaceAdapter {
     else if (lower.includes('sony')) brand = 'Sony';
     else if (lower.includes('kotty')) brand = 'KOTTY';
     else if (lower.includes('souled-store') || lower.includes('souled store')) brand = 'The Souled Store';
+    else if (lower.includes('red tape') || lower.includes('red-tape')) brand = 'RED TAPE';
+    else if (lower.includes('campus')) brand = 'Campus';
+    else if (lower.includes('sparx')) brand = 'Sparx';
+    else if (lower.includes('asian')) brand = 'Asian';
+    else if (lower.includes('bata')) brand = 'Bata';
+    else if (lower.includes('woodland')) brand = 'Woodland';
+    else if (lower.includes('sonata')) brand = 'Sonata';
+    else if (lower.includes('titan')) brand = 'Titan';
+    else if (lower.includes('fastrack')) brand = 'Fastrack';
+    else if (lower.includes('casio')) brand = 'Casio';
+    else if (lower.includes('noise')) brand = 'Noise';
+    else if (lower.includes('fire-boltt') || lower.includes('fire boltt')) brand = 'Fire-Boltt';
     else if (title.split(' ')[0]?.length > 2) brand = title.split(' ')[0];
 
-    // Category & Sub-type inference
-    let category = 'Footwear / Shoes';
+    // Category & Sub-type inference (never invent hardcoded hardware/material specs)
+    let category = 'General Merchandise';
     let price: number | null = null;
     let mrp: number | null = null;
-    let specs: Record<string, string> = {};
+    const specs: Record<string, string> = {};
 
     const isWomen = lower.includes('women') || lower.includes('ladies') || lower.includes('girl');
 
-    if (lower.match(/\b(phone|mobile|smartphone|galaxy|iphone|pixel|oneplus|redmi|realme|poco)\b/)) {
-      category = 'Smartphones & Mobile';
-      specs = {
-        'Display': '6.7" FHD+ Super AMOLED, 120Hz',
-        'Processor': 'Octa-Core High-Speed Processor',
-        'Camera': '50MP OIS Camera with Night Mode',
-        'Battery': '5000 mAh Turbo Charging',
-      };
+    if (lower.match(/\b(watch|watches|analog|chronograph|dial|smartwatch)\b/)) {
+      category = 'Watches';
+    } else if (lower.match(/\b(phone|mobile|smartphone|galaxy|iphone|pixel|oneplus|redmi|realme|poco)\b/)) {
+      category = 'Electronics / Mobile Phones';
     } else if (lower.match(/facewash|face-wash|face wash|cleanser|moisturiser|moisturizer|serum|sunscreen|lotion|cream|skincare|skin-care/)) {
       category = 'Beauty & Personal Care';
-      specs = {
-        'Skin Type': 'All Skin Types',
-        'Form': 'Gentle Gel Cleanser',
-        'Key Benefits': 'Deep Cleansing & Hydration',
-      };
     } else if (lower.match(/jacket|puffer|coat|parka|bomber|blazer|windcheater|winterwear/)) {
       category = isWomen ? "Women's Jackets / Outerwear" : "Men's Jackets / Outerwear";
-      specs = {
-        'Closure': 'Full Zipper',
-        'Sleeve': 'Full Sleeve',
-        'Insulation': 'Quilted Polyester Puffer Padding',
-        'Pattern': 'Solid',
-      };
-    } else if (lower.match(/shoe|sneaker|blaze|runner|footwear|boot|sandal/)) {
+    } else if (lower.match(/shoe|sneaker|smashic|blaze|runner|footwear|boot|sandal|loafer/)) {
       category = 'Footwear / Shoes';
-      specs = {
-        'Closure': 'Lace-Up',
-        'Cushioning': 'Air Midsole Foam',
-        'Occasion': 'Sports / Casual',
-      };
-    } else if (lower.match(/earphone|headphone|airdope|earbud|audio|tws|neckband/)) {
+    } else if (lower.match(/earphone|headphone|airdope|earbud|audio|tws|neckband|speaker/)) {
       category = 'Electronics / Audio';
-      specs = {
-        'Battery Life': '30 Hours',
-        'Noise Cancellation': 'Environmental Noise Cancellation (ENC)',
-      };
-    } else if (lower.match(/tshirt|shirt|hoodie|dress|kurta/)) {
+    } else if (lower.match(/tshirt|shirt|hoodie|dress|kurta|jeans|trouser/)) {
       category = 'Apparel / Clothing';
-      specs = {
-        'Material': 'Cotton Blend',
-        'Pattern': 'Solid / Printed',
-      };
     }
 
     const qPrice = url.searchParams.get('price') || url.searchParams.get('sp') || url.searchParams.get('cost') || url.searchParams.get('selling_price');

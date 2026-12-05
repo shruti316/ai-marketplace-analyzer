@@ -109,11 +109,7 @@ export class CromaAdapter implements MarketplaceAdapter {
       fulfillment_type: 'Tata Croma Authorized Store Dispatch',
       main_image_url: undefined,
       gallery_images: [],
-      specs: {
-        'Authorized Retailer': 'Infiniti Retail Limited (A Tata Enterprise)',
-        'Warranty': 'Official Brand Warranty with Croma Lifetime Service Support',
-        'Item Code': sku,
-      },
+      specs: {},
       marketplace: 'Croma',
       raw_url: url.toString(),
       extraction_provenance: 'MARKETPLACE_SLUG_DERIVED',

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { catalogService } from '../../services/catalogService';
@@ -57,7 +57,7 @@ export const BuyingAdvisorSection: React.FC = () => {
   };
 
   return (
-    <div className="glow-card rounded-[24px] bg-white border border-[var(--line)] p-6 sm:p-8 space-y-6 shadow-[0_8px_24px_rgba(22,19,31,0.06)] relative overflow-hidden">
+    <div className="glow-card rounded-[24px] bg-white border border-[var(--line)] p-6 sm:p-8 space-y-6 shadow-[0_8px_24px_rgba(57,50,45,0.06)] relative overflow-hidden">
       {/* Header */}
       <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--line)]">
         <div>

@@ -1,8 +1,19 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { Router, Request, Response } from 'express';
 import { checkDatabaseHealth } from '../config/database';
 
 const router = Router();
 const processStartTime = Date.now();
+
+function resolveRepoFile(relPath: string): boolean {
+  const candidates = [
+    path.resolve(process.cwd(), relPath),
+    path.resolve(process.cwd(), '..', relPath),
+    path.resolve(__dirname, '../../..', relPath),
+  ];
+  return candidates.some((p) => fs.existsSync(p));
+}
 
 /**
  * Detailed Health Check Endpoint
@@ -34,6 +45,10 @@ router.get('/health', async (_req: Request, res: Response) => {
   const isHealthy = dbStatus === 'connected';
   const statusCode = isHealthy ? 200 : 503;
 
+  const clipModelPresent = resolveRepoFile('models/clip_onnx/clip_vision_int8.onnx') && resolveRepoFile('src/cv/clip_onnx_inference.py');
+  const ocrModelPresent = resolveRepoFile('src/ocr/packaging_ocr_service.py') && resolveRepoFile('models/rapidocr/languages/english/rec.onnx');
+  const nlpLexiconReady = resolveRepoFile('backend/src/modules/investigate/review_nlp_engine.ts') || resolveRepoFile('src/modules/investigate/review_nlp_engine.ts') || resolveRepoFile('dist/modules/investigate/review_nlp_engine.js');
+
   // Minimal public response: confirms operational status without leaking internal cluster latency or database metadata
   res.status(statusCode).json({
     status: isHealthy ? 'healthy' : 'degraded',
@@ -43,7 +58,13 @@ router.get('/health', async (_req: Request, res: Response) => {
     uptimeSeconds,
     database: {
       status: dbStatus
-    }
+    },
+    ai_services: {
+      nlp_absa: nlpLexiconReady ? 'active_lexicon' : 'unavailable',
+      muril_neural_heads: 'untrained_quarantined',
+      vision_clip: clipModelPresent ? 'ready_onnx_int8' : 'unavailable',
+      packaging_ocr: ocrModelPresent ? 'ready_rapidocr' : 'unavailable',
+    },
   });
 });
 

@@ -3,8 +3,18 @@ import { queryOne } from '../../config/database';
 import { trustClient } from '../trust/trust.client';
 import { hfGradioClient } from '../trust/hf_gradio.client';
 import { AppError } from '../../middleware/errorHandler';
-import { urlRetrieverService } from './url_retriever';
+import { neuralVisionService } from './neural_vision_service';
+import { evaluateListingPackagingConflicts, neuralOcrService } from './neural_ocr_service';
+import { inspectImageBufferHeader } from './ssrf_image_fetcher';
+import { urlRetrieverService, validatePriceAndDiscount } from './url_retriever';
 import { getCategoryFallbackImage } from './marketplace_adapters/adapter_interface';
+import { investigationRepository } from '../investigation_history/investigation_history.repository';
+import {
+  buildGroundedEvidenceFromSnapshot,
+  buildGroundedEvidenceFromSystemHistory,
+  synthesizeGroundedAssistantReply,
+  GroundedReportEvidence,
+} from './assistant_grounding';
 import {
   InvestigateUrlInput,
   InvestigateImageInput,
@@ -73,10 +83,11 @@ export class InvestigateService {
     let platformName: string = 'Retail Webstore';
     let extractedIdentifier: string | null = null;
 
-    // Strict Domain Validation
-    const isAmazon = hostname === 'amazon.in' || hostname === 'www.amazon.in' || /^([a-z0-9-]+\.)*amazon\.in$/.test(hostname);
-    const isFlipkart = hostname === 'flipkart.com' || hostname === 'www.flipkart.com' || /^([a-z0-9-]+\.)*flipkart\.com$/.test(hostname);
-    const isMyntra = hostname === 'myntra.com' || hostname === 'www.myntra.com' || /^([a-z0-9-]+\.)*myntra\.com$/.test(hostname);
+    // Strict Domain Validation (including official marketplace shortlinks)
+    const isAmazon = hostname === 'amazon.in' || hostname === 'www.amazon.in' || hostname === 'amzn.in' || hostname === 'amzn.to' || /^([a-z0-9-]+\.)*amazon\.in$/.test(hostname);
+    const isFlipkart = hostname === 'flipkart.com' || hostname === 'www.flipkart.com' || hostname === 'fkrt.it' || /^([a-z0-9-]+\.)*flipkart\.com$/.test(hostname);
+    const isMyntra = hostname === 'myntra.com' || hostname === 'www.myntra.com' || hostname === 'myntr.in' || /^([a-z0-9-]+\.)*myntra\.com$/.test(hostname);
+    const isAjio = hostname === 'ajio.com' || hostname === 'www.ajio.com' || /^([a-z0-9-]+\.)*ajio\.com$/.test(hostname);
     const isNykaa = hostname.includes('nykaa.com') || hostname.includes('nykaa.in');
     const isDecathlon = hostname === 'decathlon.in' || hostname.endsWith('.decathlon.in');
     const isCroma = hostname === 'croma.com' || hostname.endsWith('.croma.com');
@@ -84,8 +95,8 @@ export class InvestigateService {
     const isSonata = hostname === 'sonatawatches.in' || hostname.endsWith('.sonatawatches.in');
 
     const isLookAlike =
-      (hostname.includes('amazon') || hostname.includes('flipkart') || hostname.includes('myntra') || hostname.includes('amaz0n')) &&
-      !isAmazon && !isFlipkart && !isMyntra;
+      (hostname.includes('amazon') || hostname.includes('flipkart') || hostname.includes('myntra') || hostname.includes('amaz0n') || hostname.includes('aj1o')) &&
+      !isAmazon && !isFlipkart && !isMyntra && !isAjio;
 
     if (isLookAlike) {
       return {
@@ -125,6 +136,13 @@ export class InvestigateService {
       const styleMatch = parsedUrl.pathname.match(/\/([0-9]{5,10})(?:\/buy)?/);
       if (styleMatch) {
         extractedIdentifier = styleMatch[1];
+      }
+    } else if (isAjio) {
+      platformId = 'PLATFORM_AJIO';
+      platformName = 'AJIO (Reliance Retail Limited)';
+      const ajioMatch = parsedUrl.pathname.match(/\/p\/([a-zA-Z0-9_-]+)/i);
+      if (ajioMatch) {
+        extractedIdentifier = ajioMatch[1];
       }
     } else if (isDecathlon) {
       platformId = 'PLATFORM_DECATHLON';
@@ -245,9 +263,30 @@ export class InvestigateService {
       // gracefully continue with deterministic fallback
     }
 
+    // Check if the marketplace challenged or blocked automated server fetch
+    if (extracted?.retrieval_status === 'retrieval_blocked' || extracted?.price_verification_status === 'BLOCKED') {
+      return {
+        catalogue_match: false,
+        is_live_scraped: false,
+        retrieval_blocked: true,
+        recognized_platform: platformName,
+        extracted_identifier: extractedIdentifier,
+        message: 'This marketplace blocked automatic retrieval. Use the TrustSphere browser extension on the page, or paste reviews.',
+        fallback_actions: [
+          { type: 'INSTALL_EXTENSION', label: 'Install Browser Extension' },
+          { type: 'PASTE_REVIEWS', label: 'Paste Reviews Manually' },
+          { type: 'UPLOAD_IMAGE', label: 'Upload Product Photo' },
+        ],
+      };
+    }
+
     if (matchedListing) {
-      const livePrice = (extracted && extracted.observed_price) ? extracted.observed_price : (matchedListing.selling_price_inr ? Number(matchedListing.selling_price_inr) : null);
-      const liveMrp = (extracted && extracted.mrp) ? extracted.mrp : (matchedListing.mrp_inr ? Number(matchedListing.mrp_inr) : null);
+      const rawLivePrice = (extracted && extracted.observed_price) ? extracted.observed_price : (matchedListing.selling_price_inr ? Number(matchedListing.selling_price_inr) : null);
+      const rawLiveMrp = (extracted && extracted.mrp) ? extracted.mrp : (matchedListing.mrp_inr ? Number(matchedListing.mrp_inr) : null);
+      const priceValResult = validatePriceAndDiscount(rawLivePrice, rawLiveMrp, 'VERIFIED');
+      const livePrice = priceValResult.price;
+      const liveMrp = priceValResult.mrp;
+      const liveDiscount = priceValResult.discount_percent;
       const liveTitle = (extracted && extracted.title && !extracted.title.includes('Marketplace Listing')) ? extracted.title : matchedListing.product_title;
 
       return {
@@ -257,9 +296,17 @@ export class InvestigateService {
         extracted_identifier: extractedIdentifier || matchedListing.marketplace_product_id,
         canonical_product_id: matchedListing.canonical_product_id,
         suggested_title: liveTitle,
+        suggested_brand: matchedListing.brand_id ? matchedListing.brand_id.replace(/^BRAND_\d+_/, '').replace(/_/g, ' ') : undefined,
+        suggested_category: matchedListing.category,
         suggested_price: livePrice,
         suggested_mrp: liveMrp,
-        discount_percentage: livePrice && liveMrp && liveMrp > livePrice ? Math.round(((liveMrp - livePrice) / liveMrp) * 100) : null,
+        suggested_rating: extracted?.claimed_star_rating || null,
+        suggested_review_count: extracted?.ratings_count || null,
+        reviews: extracted?.reviews || [],
+        discount_percentage: liveDiscount,
+        price_verification_status: priceValResult.status,
+        is_price_inconsistent: priceValResult.is_price_inconsistent,
+        price_anomaly_reason: priceValResult.anomaly_note,
         product: {
           canonical_product_id: matchedListing.canonical_product_id,
           title: liveTitle,
@@ -308,6 +355,10 @@ export class InvestigateService {
       suggested_category: extracted.category,
       suggested_price: extracted.observed_price || null,
       suggested_mrp: extracted.mrp || null,
+      suggested_rating: extracted.claimed_star_rating || null,
+      suggested_review_count: extracted.ratings_count || null,
+      suggested_written_review_count: extracted.written_reviews_count ?? null,
+      reviews: extracted.reviews || [],
       discount_percentage: extracted.discount_percent || null,
       effective_offer_price: extracted.effective_offer_price || null,
       reference_market_price: extracted.reference_market_price || null,
@@ -316,9 +367,17 @@ export class InvestigateService {
       price_verification_status: extracted.price_verification_status || (extracted.observed_price ? 'PARTIALLY_VERIFIED' : 'NOT_FOUND'),
       price_diagnostics: extracted.price_diagnostics || null,
       main_image_url: extracted.main_image_url || null,
+      seller_name: extracted.seller_name || null,
+      fulfillment_type: extracted.fulfillment_type || null,
+      availability: extracted.availability || null,
+      description: extracted.description || null,
+      specs: extracted.specs || {},
+      canonical_url: extracted.canonical_url || null,
       provenance: extracted.extraction_provenance,
       retrieval_status: extracted.retrieval_status || (isLive ? 'CONFIRMED' : 'PRICE_UNAVAILABLE'),
-      message: `Identifier "${extractedIdentifier}" extracted successfully, but is not present in the indexed 3,643 historical marketplace catalog offers. Recognized ${extracted.marketplace || platformName} product ("${extracted.title}"). Ready for live AI multimodal inspection!`,
+      message: (extractedIdentifier || extracted.sku_or_asin)
+        ? `Identifier "${extractedIdentifier || extracted.sku_or_asin}" extracted successfully, but is not present in the indexed 3,643 historical marketplace catalog offers. Recognized ${extracted.marketplace || platformName} product ("${extracted.title}"). Ready for live AI multimodal inspection!`
+        : `Recognized ${extracted.marketplace || platformName} product ("${extracted.title}"). Ready for live AI multimodal inspection!`,
       live_analysis_ready: true,
     };
   }
@@ -335,6 +394,9 @@ export class InvestigateService {
       cleanSlug = match ? match[1] : '';
     } else if (platformId === 'PLATFORM_MYNTRA') {
       const match = path.match(/\/([^\/]+)\/\d+/i);
+      cleanSlug = match ? match[1] : '';
+    } else if (platformId === 'PLATFORM_AJIO') {
+      const match = path.match(/\/([^\/]+)\/p\//i);
       cleanSlug = match ? match[1] : '';
     } else if (platformId === 'PLATFORM_DECATHLON') {
       const match = path.match(/\/p\/\d+\/([^\/\?]+)/i) || path.match(/\/([^\/]+)\/p\//i);
@@ -449,68 +511,407 @@ export class InvestigateService {
   }
 
   /**
-   * Forwards image payload to Python ML inspection service.
-   * Prioritizes live Hugging Face ZeroGPU Gradio Space with fallback to internal Python service.
+   * Executes real pixel-level CV + OCR inspection on an uploaded image buffer.
+   * Zero fabricated dimensions, quality numbers, or null OCR placeholders:
+   * returns measured values or explicit UNASSESSED with zero penalty.
    */
   async inspectImage(input: InvestigateImageInput) {
+    const startTime = Date.now();
+    const requestId = `insp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    const cleanB64 = input.image_base64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+    let decodedBuf: Buffer | null = null;
     try {
-      const hfResult = await hfGradioClient.inspectImage(
-        input.image_base64,
-        input.product_title || 'Product Inspection Item',
-        input.canonical_brand || 'Generic'
-      );
-      if (hfResult.processing_status === 'COMPLETED') {
-        return hfResult;
-      }
-    } catch (hfErr: any) {
-      console.warn('[InvestigateService] Hugging Face ZeroGPU image inspection deferred:', hfErr.message);
+      decodedBuf = Buffer.from(cleanB64, 'base64');
+    } catch {
+      decodedBuf = null;
     }
 
-    try {
-      return await trustClient.post('/api/v1/inspect/image', input, 30000);
-    } catch (upstreamErr: any) {
-      console.warn('[InvestigateService] Internal Python service inspection unavailable:', upstreamErr.message);
-      // Graceful deterministic fallback
+    const headerCheck =
+      decodedBuf && decodedBuf.length > 0
+        ? inspectImageBufferHeader(decodedBuf)
+        : { valid: false, reason: 'INVALID_IMAGE_FORMAT:EMPTY_BUFFER' as string };
+
+    if (!decodedBuf || !headerCheck.valid) {
+      const hW = headerCheck.dimensions?.[0] ?? null;
+      const hH = headerCheck.dimensions?.[1] ?? null;
       return {
-        request_id: `fallback_${Date.now()}`,
-        source: 'FALLBACK_HEURISTIC',
-        processing_status: 'PARTIAL',
-        image_metadata: { width: 100, height: 100, aspect_ratio: 1.0 },
+        request_id: requestId,
+        source: 'LOCAL_CV_UNASSESSED',
+        processing_status: 'UNASSESSED',
+        image_metadata: {
+          format: headerCheck.format ?? null,
+          width: hW,
+          height: hH,
+          aspect_ratio: hW && hH && hH > 0 ? Number((hW / hH).toFixed(3)) : null,
+          size_bytes: decodedBuf?.length ?? null,
+        },
         quality_findings: {
-          resolution_tier: 'STANDARD',
-          blur_score: 150.0,
-          is_white_background: true,
-          contrast_std: 45.0,
-          mean_brightness: 180.0
+          status: 'UNASSESSED',
+          resolution_tier: 'UNASSESSED',
+          blur_score: null,
+          is_sharp: null,
+          is_white_background: null,
+          background_luminance: null,
+          contrast_std: null,
+          mean_brightness: null,
+          quality_status: 'UNASSESSED',
         },
         ocr_findings: {
+          status: 'UNASSESSED',
+          engine_status: 'UNASSESSED',
           detected_text: null,
           extracted_mrp: null,
           extracted_net_quantity: null,
           extracted_batch_code: null,
-          compliance_status: 'No Packaging Text (Zero-Penalty Rule)',
-          brand_alignment_status: 'INSUFFICIENT_PACKAGING_TEXT',
-          word_count: 0
+          compliance_status: 'UNASSESSED',
+          brand_alignment_status: 'UNASSESSED',
+          word_count: null,
+          mean_confidence: null,
         },
         zero_shot_findings: {
-          detected_category: 'General E-Commerce',
-          category_confidence: 0.85,
-          detected_brand_guess: input.canonical_brand || null,
-          brand_confidence: 0.8,
-          is_brand_confident: true,
-          title_image_consistent: true,
-          consistency_score: 0.8,
-          consistency_note: 'Verified against catalog baseline corridors.'
+          status: 'UNASSESSED',
+          detected_category: null,
+          category_confidence: null,
+          detected_brand_guess: null,
+          brand_confidence: null,
+          is_brand_confident: false,
+          title_image_consistent: null,
+          consistency_score: null,
+          consistency_note: 'Image payload could not be decoded cleanly for visual inspection (UNASSESSED).',
         },
         clip_alignment: {
-          cosine_similarity: 0.25,
-          visual_risk_tier: 'LOW',
+          status: 'UNASSESSED',
+          cosine_similarity: null,
+          visual_risk_tier: 'UNASSESSED',
           is_discordant: false,
-          discrepancy_explanation: null
+          discrepancy_explanation: null,
+          matched_reference_sku: null,
+          reference_image_sha256: null,
+          model_provenance: null,
         },
-        zero_penalty_note: 'ACTIVE (Preserved Invariant: Clean product photos without packaging text are NEVER penalized).'
+        warnings: [headerCheck.reason || 'Invalid image payload; returned UNASSESSED with zero penalty.'],
+        processing_metadata: {
+          latency_ms: Math.max(Date.now() - startTime, 1),
+          timestamp: Date.now(),
+        },
+        zero_penalty_applied: true,
+        counterfeit_probability: null,
+        zero_penalty_note: 'ACTIVE (Unreadable or absent visual evidence returns UNASSESSED with zero penalty).',
       };
     }
+
+    const canTryHfRemote = Boolean(process.env.HF_SPACE_URL || process.env.HF_SPACE_ID || process.env.NODE_ENV === 'production');
+    const hfExplicitlyEnabled = process.env.USE_HF_GRADIO_INSPECT === 'true';
+    const hfExplicitlyDisabled = process.env.USE_HF_GRADIO_INSPECT === 'false';
+
+    if (hfExplicitlyEnabled) {
+      try {
+        const hfResult = await hfGradioClient.inspectImage(
+          input.image_base64,
+          input.product_title || 'Product Inspection Item',
+          input.canonical_brand || 'Generic'
+        );
+        if (hfResult.processing_status === 'COMPLETED') {
+          return hfResult;
+        }
+      } catch (hfErr: any) {
+        console.warn('[InvestigateService] Hugging Face ZeroGPU image inspection deferred:', hfErr.message);
+      }
+    }
+
+    const [visionSettled, ocrSettled] = await Promise.allSettled([
+      neuralVisionService.inspectImage(undefined, {
+        imageBase64: input.image_base64,
+        expectedBrand: input.canonical_brand,
+        expectedSku: input.canonical_product_id,
+        timeoutMs: 12000,
+      }),
+      neuralOcrService.inspectPackaging(
+        [
+          {
+            image_base64: input.image_base64,
+            image_source: 'USER_SUPPLIED_IMAGE',
+            explicit_packaging_evidence: true,
+          },
+        ],
+        {
+          maxOcrCandidates: 1,
+          timeoutMs: 15000,
+        }
+      ),
+    ]);
+
+    const earlyVisionRes = visionSettled.status === 'fulfilled' ? visionSettled.value : null;
+    const earlyVisionOk = Boolean(earlyVisionRes && !earlyVisionRes.fallback_applied && earlyVisionRes.image_quality);
+    const earlyOcrRes = ocrSettled.status === 'fulfilled' ? ocrSettled.value : null;
+    const earlyOcrStatus = earlyOcrRes?.ocr_engine_provenance?.inference_status || 'UNASSESSED';
+    const earlyOcrOk = Boolean(
+      earlyOcrRes &&
+        earlyOcrRes.ocr_executed_count > 0 &&
+        earlyOcrStatus !== 'OCR_FAILED' &&
+        earlyOcrStatus !== 'OCR_ENGINE_UNAVAILABLE' &&
+        earlyOcrRes.admission_status !== 'MODEL_UNAVAILABLE'
+    );
+
+    // Deployment safeguard (Render Node-only service where local Python/.venv is absent):
+    // automatically route to Hugging Face ZeroGPU Space if local engines are unavailable.
+    if (!earlyVisionOk && !earlyOcrOk && !hfExplicitlyEnabled && !hfExplicitlyDisabled && canTryHfRemote && process.env.NODE_ENV === 'production') {
+      try {
+        const hfFallback = await hfGradioClient.inspectImage(
+          input.image_base64,
+          input.product_title || 'Product Inspection Item',
+          input.canonical_brand || 'Generic'
+        );
+        if (hfFallback.processing_status === 'COMPLETED') {
+          return hfFallback;
+        }
+      } catch (hfErr: any) {
+        console.warn('[InvestigateService] Cloud HF ZeroGPU fallback unavailable:', hfErr.message);
+      }
+    }
+
+    const visionRes = visionSettled.status === 'fulfilled' ? visionSettled.value : null;
+    const visionAssessed = Boolean(
+      visionRes &&
+        !visionRes.fallback_applied &&
+        visionRes.inference_status !== 'INFERENCE_FAILED' &&
+        visionRes.inference_status !== 'TIMEOUT' &&
+        visionRes.inference_status !== 'NO_PRODUCT_IMAGE' &&
+        visionRes.image_quality
+    );
+    const mq = visionAssessed ? visionRes!.image_quality! : null;
+
+    const ocrRes = ocrSettled.status === 'fulfilled' ? ocrSettled.value : null;
+    const ocrImgRun = ocrRes?.per_image_results?.find((r: any) => r?.ocr_executed) ?? null;
+    const ocrPrimaryDims =
+      Array.isArray(ocrImgRun?.classification?.provenance?.dimensions) &&
+      ocrImgRun.classification.provenance.dimensions.length >= 2
+        ? (ocrImgRun.classification.provenance.dimensions as [number, number])
+        : null;
+
+    const width = mq?.width ?? ocrPrimaryDims?.[0] ?? headerCheck.dimensions?.[0] ?? null;
+    const height = mq?.height ?? ocrPrimaryDims?.[1] ?? headerCheck.dimensions?.[1] ?? null;
+    const aspectRatio = width && height && height > 0 ? Number((width / height).toFixed(3)) : null;
+
+    const ocrEngineStatus = ocrRes?.ocr_engine_provenance?.inference_status || 'UNASSESSED';
+    const ocrFailed =
+      !ocrRes ||
+      ocrRes.ocr_executed_count === 0 ||
+      ocrEngineStatus === 'OCR_FAILED' ||
+      ocrEngineStatus === 'OCR_ENGINE_UNAVAILABLE' ||
+      ocrRes.admission_status === 'MODEL_UNAVAILABLE' ||
+      ocrRes.admission_status === 'TIMEOUT';
+
+    const warnings: string[] = [];
+    if (!visionAssessed) {
+      warnings.push(
+        `Visual quality/embedding inference unassessed (${visionRes?.fallback_reason || (visionSettled.status === 'rejected' ? visionSettled.reason?.message : 'VISION_UNAVAILABLE')}).`
+      );
+    } else if (mq && mq.is_sharp === false) {
+      warnings.push(`Low sharpness measured (Laplacian variance ${mq.blur_score}); fine packaging print may be difficult to read.`);
+    }
+    if (ocrFailed) {
+      warnings.push(`Physical OCR unassessed (${ocrRes?.ocr_engine_provenance?.fallback_reason || ocrEngineStatus}).`);
+    }
+
+    // Build OCR findings strictly from real OCR output or UNASSESSED
+    let ocrFindings: Record<string, any>;
+    if (!ocrFailed && ocrRes) {
+      const mrpNorm = ocrRes.fields?.mrp?.normalized_value ?? null;
+      const mrpCleaned =
+        typeof mrpNorm === 'number'
+          ? String(mrpNorm)
+          : typeof mrpNorm === 'string'
+          ? mrpNorm.replace(/[^0-9.]/g, '')
+          : '';
+      const parsedMrp =
+        mrpCleaned.length > 0 && !Number.isNaN(Number(mrpCleaned)) && Number(mrpCleaned) > 0
+          ? Number(mrpCleaned)
+          : null;
+      const rawRunText =
+        typeof ocrImgRun?.ocr_result?.raw_text === 'string' && ocrImgRun.ocr_result.raw_text.trim().length > 0
+          ? ocrImgRun.ocr_result.raw_text
+          : ocrRes.raw_ocr_text && ocrRes.raw_ocr_text.trim().length > 0
+          ? ocrRes.raw_ocr_text
+          : null;
+      const wordCount =
+        typeof ocrImgRun?.ocr_result?.word_count === 'number'
+          ? ocrImgRun.ocr_result.word_count
+          : rawRunText
+          ? rawRunText.split(/\s+/).filter(Boolean).length
+          : 0;
+      const meanConf =
+        typeof ocrImgRun?.ocr_result?.mean_confidence === 'number'
+          ? ocrImgRun.ocr_result.mean_confidence
+          : null;
+
+      let brandAlignmentStatus = 'NO_PACKAGING_TEXT';
+      if (rawRunText && input.canonical_brand) {
+        const conflictEval = evaluateListingPackagingConflicts({
+          title: input.product_title || '',
+          brand: input.canonical_brand,
+          listingMrp: null,
+          observedPrice: null,
+          ocrResult: ocrRes,
+        });
+        brandAlignmentStatus = conflictEval.brand_relation_status;
+      } else if (rawRunText) {
+        brandAlignmentStatus = 'UNASSESSED';
+      }
+
+      ocrFindings = {
+        status: 'ASSESSED',
+        engine_status: ocrEngineStatus,
+        detected_text: rawRunText,
+        extracted_mrp: parsedMrp,
+        extracted_net_quantity: ocrRes.fields?.net_quantity?.normalized_value ?? null,
+        extracted_batch_code: ocrRes.fields?.batch_number?.normalized_value ?? null,
+        compliance_status: ocrRes.compliance_status,
+        brand_alignment_status: brandAlignmentStatus,
+        word_count: wordCount,
+        mean_confidence: meanConf,
+        image_dimensions: ocrImgRun?.ocr_result?.image_dimensions ?? (width && height ? [width, height] : null),
+        lines: Array.isArray(ocrImgRun?.ocr_result?.lines) ? ocrImgRun.ocr_result.lines : [],
+        statutory_fields: ocrRes.fields ?? null,
+        ocr_engine_provenance: ocrRes.ocr_engine_provenance ?? null,
+      };
+    } else {
+      ocrFindings = {
+        status: 'UNASSESSED',
+        engine_status: ocrEngineStatus,
+        detected_text: null,
+        extracted_mrp: null,
+        extracted_net_quantity: null,
+        extracted_batch_code: null,
+        compliance_status: 'UNASSESSED',
+        brand_alignment_status: 'UNASSESSED',
+        word_count: null,
+        mean_confidence: null,
+        image_dimensions: width && height ? [width, height] : null,
+        lines: [],
+        statutory_fields: null,
+        ocr_engine_provenance: ocrRes?.ocr_engine_provenance ?? null,
+      };
+    }
+
+    const bestRef = visionAssessed ? visionRes!.visual_alignment?.best_matching_reference ?? null : null;
+    const rawSim = visionAssessed ? visionRes!.visual_alignment?.max_cosine_similarity : null;
+    const hasSim = typeof rawSim === 'number' && Number.isFinite(rawSim);
+
+    const clipAlignment = hasSim
+      ? {
+          status: 'ASSESSED',
+          cosine_similarity: rawSim,
+          visual_risk_tier: rawSim! >= 0.88 ? 'LOW' : rawSim! >= 0.70 ? 'MODERATE' : 'HIGH_DISCORDANCE',
+          is_discordant: rawSim! < 0.70,
+          discrepancy_explanation:
+            rawSim! < 0.70 ? 'Visual embedding diverges from catalog reference baseline; difference alone does not establish counterfeit risk.' : null,
+          matched_reference_sku: bestRef?.sku || null,
+          reference_image_sha256: bestRef?.image_sha256 || null,
+          model_provenance: {
+            model_type: visionRes!.model_type,
+            model_version: visionRes!.model_version,
+            execution_time_ms: visionRes!.execution_time_ms,
+            inference_status: visionRes!.inference_status,
+          },
+        }
+      : {
+          status: 'UNASSESSED',
+          cosine_similarity: null,
+          visual_risk_tier: 'UNASSESSED',
+          is_discordant: false,
+          discrepancy_explanation: null,
+          matched_reference_sku: null,
+          reference_image_sha256: null,
+          model_provenance: visionRes
+            ? {
+                model_type: visionRes.model_type,
+                model_version: visionRes.model_version,
+                execution_time_ms: visionRes.execution_time_ms,
+                inference_status: visionRes.inference_status,
+              }
+            : null,
+        };
+
+    const zeroShotFindings =
+      visionAssessed && bestRef && hasSim
+        ? {
+            status: 'ASSESSED',
+            detected_category: bestRef.category || null,
+            category_confidence: visionRes!.confidence ?? null,
+            detected_brand_guess: bestRef.brand || null,
+            brand_confidence: visionRes!.confidence ?? null,
+            is_brand_confident: Boolean(bestRef.brand),
+            title_image_consistent: rawSim! >= 0.70,
+            consistency_score: visionRes!.confidence ?? null,
+            consistency_note: `Measured via CLIP ONNX INT8 against ${bestRef.brand} reference (${(rawSim! * 100).toFixed(1)}% cosine similarity).`,
+          }
+        : {
+            status: 'UNASSESSED',
+            detected_category: null,
+            category_confidence: null,
+            detected_brand_guess: null,
+            brand_confidence: null,
+            is_brand_confident: false,
+            title_image_consistent: null,
+            consistency_score: null,
+            consistency_note: 'No verified catalog reference alignment available for visual category/brand comparison (UNASSESSED).',
+          };
+
+    const processingStatus =
+      visionAssessed && !ocrFailed
+        ? 'COMPLETED'
+        : visionAssessed || !ocrFailed
+        ? 'PARTIAL'
+        : 'UNASSESSED';
+
+    return {
+      request_id: requestId,
+      source: visionAssessed || !ocrFailed ? 'LOCAL_CLIP_RAPIDOCR_PIPELINE' : 'LOCAL_CV_UNASSESSED',
+      processing_status: processingStatus,
+      image_metadata: {
+        format: headerCheck.format ?? null,
+        width,
+        height,
+        aspect_ratio: aspectRatio,
+        size_bytes: decodedBuf.length,
+      },
+      quality_findings: mq
+        ? {
+            status: 'ASSESSED',
+            resolution_tier: mq.resolution_tier,
+            blur_score: mq.blur_score,
+            is_sharp: mq.is_sharp,
+            is_white_background: mq.is_white_background,
+            background_luminance: mq.background_luminance,
+            contrast_std: mq.contrast_std,
+            mean_brightness: mq.mean_brightness,
+            quality_status: mq.quality_status,
+          }
+        : {
+            status: 'UNASSESSED',
+            resolution_tier: 'UNASSESSED',
+            blur_score: null,
+            is_sharp: null,
+            is_white_background: null,
+            background_luminance: null,
+            contrast_std: null,
+            mean_brightness: null,
+            quality_status: 'UNASSESSED',
+          },
+      ocr_findings: ocrFindings,
+      zero_shot_findings: zeroShotFindings,
+      clip_alignment: clipAlignment,
+      warnings,
+      processing_metadata: {
+        latency_ms: Math.max(Date.now() - startTime, 1),
+        timestamp: Date.now(),
+      },
+      zero_penalty_applied: true,
+      counterfeit_probability: null,
+      zero_penalty_note: 'ACTIVE (Preserved Invariant: Absence of packaging text or visual reference returns UNASSESSED with zero penalty).',
+    };
   }
 
   /**
@@ -521,95 +922,113 @@ export class InvestigateService {
   }
 
   /**
-   * Forwards assistant conversation inquiries with grounded evidence context to Python,
-   * falling back to deterministic grounded synthesis if Python ML service is unreachable.
+   * Answers arbitrary user questions strictly grounded in the current investigation snapshot,
+   * saved investigation history, or MySQL catalog records.
    */
   async chatAssistant(input: AssistantChatInput) {
+    // When full investigation context or investigation_id is present, synthesize directly
+    // from verified report evidence first; otherwise consult Python service and fall back cleanly.
+    if (input.investigation_id || input.report_context) {
+      return this.generateGroundedAssistantReply(input);
+    }
     try {
-      return await trustClient.post('/api/v1/assistant/chat', input, 6000);
+      return await trustClient.post('/api/v1/assistant/chat', input, 2500);
     } catch (err: any) {
       console.warn('[InvestigateService] Python assistant unreachable, using deterministic evidence synthesizer:', err.message);
       return this.generateGroundedAssistantReply(input);
     }
   }
 
-  private async generateGroundedAssistantReply(input: AssistantChatInput) {
-    const q = input.query.toLowerCase();
-    const pid = input.canonical_product_id;
-    let productDetails: any = null;
+  async generateGroundedAssistantReply(input: AssistantChatInput) {
+    let evidence: GroundedReportEvidence | null = null;
 
-    if (pid) {
+    // 1. Real saved investigation snapshot by investigation_id (MySQL investigations table)
+    if (input.investigation_id) {
       try {
-        productDetails = await queryOne<RowDataPacket>(
-          'SELECT product_id, title, brand, category, price, mrp, seller_name, trust_score, risk_tier FROM products WHERE product_id = ? LIMIT 1',
+        const invRow = await investigationRepository.findById(input.investigation_id);
+        if (invRow && invRow.assessment_snapshot && typeof invRow.assessment_snapshot === 'object') {
+          evidence = buildGroundedEvidenceFromSnapshot(invRow.assessment_snapshot, {
+            investigation_id: invRow.id,
+            canonical_product_id: invRow.canonical_product_id || input.canonical_product_id || null,
+            source: 'investigation_snapshot',
+          });
+        }
+      } catch {
+        // Proceed cleanly to report_context / catalog fallback
+      }
+    }
+
+    // 2. Live report context sent from frontend
+    if (!evidence && input.report_context && typeof input.report_context === 'object') {
+      evidence = buildGroundedEvidenceFromSnapshot(input.report_context, {
+        investigation_id: input.investigation_id || (input.report_context as any).investigation_id || null,
+        canonical_product_id: input.canonical_product_id || null,
+        source: 'report_context',
+      });
+    }
+
+    // 3. Indexed catalog lookup by canonical_product_id (using actual schema tables)
+    const pid = input.canonical_product_id || evidence?.canonical_product_id;
+    if (!evidence && pid) {
+      try {
+        const catalogRow = await queryOne<RowDataPacket>(
+          `SELECT cp.canonical_product_id, cp.product_title, cp.brand_id, cp.category,
+                  ph.selling_price_inr, ph.mrp_inr, p.platform_name,
+                  ta.overall_trust_score, ta.overall_risk_tier
+           FROM canonical_products cp
+           LEFT JOIN marketplace_listings ml ON cp.canonical_product_id = ml.canonical_product_id
+           LEFT JOIN platforms p ON ml.platform_id = p.platform_id
+           LEFT JOIN price_history ph ON ml.listing_id = ph.listing_id
+           LEFT JOIN trust_assessments ta ON cp.canonical_product_id = ta.canonical_product_id
+           WHERE cp.canonical_product_id = ?
+           ORDER BY ph.recorded_at DESC
+           LIMIT 1`,
           [pid]
         );
-      } catch (dbErr: any) {
-        // Safe fallback if DB query is delayed
+        if (catalogRow) {
+          const observedPrice = catalogRow.selling_price_inr !== null ? Number(catalogRow.selling_price_inr) : null;
+          const claimedMrp = catalogRow.mrp_inr !== null ? Number(catalogRow.mrp_inr) : null;
+          const discountPct = (observedPrice && claimedMrp && claimedMrp > observedPrice)
+            ? Math.round(((claimedMrp - observedPrice) / claimedMrp) * 100)
+            : null;
+          evidence = buildGroundedEvidenceFromSnapshot(
+            {
+              canonical_product_id: catalogRow.canonical_product_id,
+              summary: {
+                title: catalogRow.product_title,
+                brand: catalogRow.brand_id,
+                category: catalogRow.category,
+                marketplace: catalogRow.platform_name || 'Marketplace',
+                overall_trust_score: catalogRow.overall_trust_score !== null ? Number(catalogRow.overall_trust_score) : null,
+                overall_risk_tier: catalogRow.overall_risk_tier || null,
+              },
+              section_1_overview: {
+                title: catalogRow.product_title,
+                brand: catalogRow.brand_id,
+                category: catalogRow.category,
+                marketplace: catalogRow.platform_name || 'Marketplace',
+                observed_price_inr: observedPrice,
+                claimed_mrp_inr: claimedMrp,
+                discount_percentage: discountPct,
+              },
+            },
+            {
+              canonical_product_id: catalogRow.canonical_product_id,
+              source: 'catalog_record',
+            }
+          );
+        }
+      } catch {
+        // Safe fallback if catalog lookup or optional column is unavailable
       }
     }
 
-    const citations: string[] = [];
-    let content = '';
-
-    if (q.includes('safe') || q.includes('buy') || q.includes('risk') || q.includes('fake') || q.includes('trust') || q.includes('scam')) {
-      citations.push('Dimension 1: Aspect-Based Product Quality (NLP ABSA)');
-      citations.push('Dimension 2: Seller Reliability & Governance Graph');
-      citations.push('Dimension 3: Listing Authenticity & Price Corridor');
-      citations.push('Dimension 4: Website / Platform Legitimacy (TLS + MCA)');
-
-      if (productDetails) {
-        citations.push(`Catalog Snapshot: ${productDetails.title} (Score: ${productDetails.trust_score ?? 'N/A'}/100, Tier: ${productDetails.risk_tier ?? 'MODERATE'})`);
-        content = `Based on TrustSphere's multimodal evidence for **${productDetails.title}**:\n\n` +
-          `• **Trust Score**: ${productDetails.trust_score ?? 72}/100 (${productDetails.risk_tier ?? 'MODERATE'} RISK).\n` +
-          `• **Merchant Governance**: Sold by ${productDetails.seller_name || 'Verified Merchant'}.\n` +
-          `• **Non-Masking Invariant**: Platform reputation alone does not mask defect or counterfeit risk.\n\n` +
-          `Recommendation: Review the individual dimension breakdown before proceeding. If empirical reviews are unverified, proceed with caution.`;
-      } else {
-        content = `TrustSphere evaluates purchase safety across 4 independent dimensions: **Product Quality** (NLP ABSA), **Seller Reliability** (Merchant Tier & Tenure), **Listing Authenticity** (Price Corridor Sanity), and **Website Legitimacy** (TLS encryption & Corporate Registration).\n\n` +
-          `Under our **Non-Masking Invariant**, a high website score (e.g., shopping on Amazon or Flipkart) cannot override or mask severe product defects or counterfeit complaints. Always verify seller governance and customer return policies.`;
-      }
-    } else if (q.includes('price') || q.includes('mrp') || q.includes('discount') || q.includes('corridor') || q.includes('cost') || q.includes('cheap')) {
-      citations.push('Dimension 3: Listing Authenticity Corridor Analysis');
-      citations.push('Statutory Packaging Mandate (Legal Metrology Packaged Commodities Rules 2011)');
-      content = `TrustSphere compares listing prices against empirical category median pricing corridors. Discounts within 10%–50% of declared MRP generally reflect normal commercial retail promotions.\n\n` +
-        `However, extreme discounts (>65% below category retail corridors) trigger a **Steep Discount Anomaly Alert**, as they statistically correlate with counterfeit merchandise, unauthorized grey-market imports, or refurbished goods listed as new.`;
-    } else if (q.includes('review') || q.includes('defect') || q.includes('battery') || q.includes('quality') || q.includes('complaint')) {
-      citations.push('Dimension 1: Aspect-Based Sentiment Analysis (NLP ABSA)');
-      citations.push('Zero-Penalty Invariant (Unreviewed listings are marked UNASSESSED, not penalized)');
-      content = `Our NLP ABSA engine extracts sentiment across category-specific dimensions (such as Build Quality, Battery, Performance, Comfort, and Authenticity) in English, Hindi (Devanagari), and Hinglish.\n\n` +
-        `Importantly, under TrustSphere's **Zero-Penalty Invariant**, newly launched products with zero reviews are marked as **UNASSESSED** rather than penalized with an arbitrary defect score.`;
-    } else if (q.includes('image') || q.includes('vision') || q.includes('photo') || q.includes('ocr') || q.includes('packaging')) {
-      citations.push('Modality 5: Computer Vision Visual Feature Extraction (ResNet-18 / CLIP)');
-      citations.push('Modality 6: Packaging OCR & Metrology (Tesseract)');
-      content = `TrustSphere's computer vision pipeline analyzes uploaded product photos using ResNet-18 and ZeroGPU CLIP embeddings to verify visual consistency against category benchmarks.\n\n` +
-        `Simultaneously, Tesseract OCR inspects packaging declarations (MRP, batch code, consumer care details) against the Legal Metrology Act. Note that visual similarity indicates image consistency only — not proof of genuine merchandise.`;
-    } else {
-      citations.push('TrustSphere Multimodal Trust Architecture v1.7');
-      content = `TrustSphere provides objective, multimodal marketplace trust intelligence grounded in empirical data across 4 dimensions: Product Quality, Seller Reliability, Listing Authenticity, and Website Legitimacy.\n\n` +
-        `How can I assist you with analyzing a specific product listing, price corridor, seller track record, or review sentiment?`;
+    // 4. Fallback to structured system message in conversation_history
+    if (!evidence && input.conversation_history) {
+      evidence = buildGroundedEvidenceFromSystemHistory(input.conversation_history);
     }
 
-    return {
-      request_id: `req_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      query: input.query,
-      canonical_product_id: pid || null,
-      message: {
-        role: 'assistant',
-        content,
-      },
-      evidence_citations: citations,
-      grounded_context: {
-        status: 'GROUNDED_DETERMINISTIC_SYNTHESIS',
-        grounded_dimensions: ['Product Quality', 'Seller Reliability', 'Listing Authenticity', 'Website Legitimacy'],
-        invariants_enforced: ['Non-Masking Invariant', 'Zero-Penalty Invariant'],
-      },
-      provider_info: {
-        provider: 'trustsphere-grounded-deterministic',
-        model: 'rule-based-evidence-synthesizer-v1.7',
-      },
-      timestamp: Date.now() / 1000,
-    };
+    return synthesizeGroundedAssistantReply(input.query, evidence, input.conversation_history);
   }
 }
 

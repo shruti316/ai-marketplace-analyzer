@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { X, ShieldCheck, LogOut } from 'lucide-react';
 import { NAV_ITEMS } from './Sidebar';
@@ -13,10 +13,14 @@ export interface MobileDrawerProps {
 export const MobileDrawer: React.FC<MobileDrawerProps> = ({ isOpen, onClose }) => {
   const location = useLocation();
   const { user, logout, isAuthenticated } = useAuth();
+  const prevPathRef = useRef(location.pathname);
 
-  // Close drawer automatically whenever route changes
+  // Close drawer only when pathname actually changes (not on initial render/callback refresh)
   useEffect(() => {
-    onClose();
+    if (prevPathRef.current !== location.pathname) {
+      prevPathRef.current = location.pathname;
+      onClose();
+    }
   }, [location.pathname, onClose]);
 
   // Prevent background scrolling when drawer is open
@@ -34,32 +38,32 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ isOpen, onClose }) =
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 md:hidden flex" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-50 lg:hidden flex" role="dialog" aria-modal="true">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-[#16131F]/30 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-[#39322D]/25 backdrop-blur-xs transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Drawer Content */}
-      <div className="relative w-4/5 max-w-xs bg-white text-[#4A3F4B] flex flex-col h-full shadow-2xl z-10 animate-slideRight border-r border-[rgba(193,160,172,0.35)]">
+      <div className="relative w-4/5 max-w-xs bg-[#FFFCF8] text-[#51463E] flex flex-col h-full shadow-2xl z-10 animate-slideRight border-r border-[#E8DED3]">
         {/* Header */}
-        <div className="flex items-center justify-between h-16 px-4 border-b border-[rgba(193,160,172,0.35)]">
+        <div className="flex items-center justify-between h-16 px-4 border-b border-[#E8DCD0]">
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#16131F] text-[#F0D9E4] shadow-xs">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#39322D] text-[#F8F4EE] shadow-xs">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div className="flex flex-col">
-              <span className="font-heading font-bold text-[#16131F] text-sm">TrustSphere</span>
-              <span className="text-[10px] text-[var(--text-3)] tracking-wider uppercase font-semibold">
-                Shopping Intelligence
+              <span className="font-editorial font-semibold text-[#39322D] text-base">TrustSphere</span>
+              <span className="text-[10px] text-[#82776E] tracking-wider uppercase font-semibold">
+                Editorial Intelligence
               </span>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-2 text-[var(--text-3)] hover:text-[#16131F] rounded-lg focus-visible:outline-none"
+            className="p-2 text-[#82776E] hover:text-[#39322D] rounded-lg focus-visible:outline-none"
             aria-label="Close menu"
           >
             <X className="w-5 h-5" />
@@ -79,8 +83,8 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ isOpen, onClose }) =
                   cn(
                     'flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium transition-colors min-h-[44px]',
                     isActive
-                      ? 'bg-[#F0D9E4] text-[#16131F] shadow-xs font-semibold border border-[rgba(193,160,172,0.40)]'
-                      : 'text-[#4A3F4B] hover:bg-[#F8EDF2] hover:text-[#16131F]'
+                      ? 'bg-[#EADDE0] text-[#39322D] shadow-2xs font-semibold border border-[#DDD0D3]'
+                      : 'text-[#51463E] hover:bg-[#F7F0E9] hover:text-[#39322D]'
                   )
                 }
               >
@@ -92,7 +96,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ isOpen, onClose }) =
         </nav>
 
         {/* Footer with User info & Logout */}
-        <div className="p-4 border-t border-[rgba(193,160,172,0.35)] bg-[#FDFBFC]">
+        <div className="p-4 border-t border-[#E8DCD0] bg-[#F7F0E9]/70">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5 truncate">
               <div className="h-9 w-9 rounded-full bg-[#F0D9E4] border border-[#C1A0AC]/40 flex items-center justify-center text-xs font-bold text-[#16131F] shrink-0">

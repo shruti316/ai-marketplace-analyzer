@@ -7,7 +7,7 @@ export class AmazonIndiaAdapter implements MarketplaceAdapter {
 
   canHandle(url: URL): boolean {
     const host = url.hostname.toLowerCase();
-    return host === 'amazon.in' || host.endsWith('.amazon.in');
+    return host === 'amazon.in' || host.endsWith('.amazon.in') || host === 'amzn.in' || host === 'amzn.to';
   }
 
   extractIdentifier(url: URL): string | null {
@@ -99,59 +99,32 @@ export class AmazonIndiaAdapter implements MarketplaceAdapter {
     else if (lower.includes('google') || lower.includes('pixel')) brand = 'Google';
     else if (lower.includes('noise')) brand = 'Noise';
     else if (lower.includes('boult')) brand = 'Boult';
+    else if (lower.includes('sonata')) brand = 'Sonata';
+    else if (lower.includes('titan')) brand = 'Titan';
+    else if (lower.includes('fastrack')) brand = 'Fastrack';
+    else if (lower.includes('casio')) brand = 'Casio';
+    else if (lower.includes('red tape') || lower.includes('red-tape')) brand = 'RED TAPE';
+    else if (lower.includes('campus')) brand = 'Campus';
     else if (title.split(' ')[0]?.length > 2) brand = title.split(' ')[0];
 
-    // Category inference
+    // Category inference from slug only (never invent hardcoded hardware/material specs)
     let category = 'General E-Commerce';
     let price: number | null = null;
     let mrp: number | null = null;
-    let specs: Record<string, string> = {};
+    const specs: Record<string, string> = {};
 
-    if (lower.match(/\b(phone|mobile|smartphone|galaxy|iphone|pixel|oneplus|redmi|realme|poco)\b/)) {
-      category = 'Smartphones & Mobile';
-      specs = {
-        'Display': '6.8" Dynamic AMOLED 2X, 120Hz',
-        'Processor': 'Octa-Core Neural AI Engine',
-        'Camera': '200MP Quad Camera with AI Nightography',
-        'Battery': '5000 mAh Super Fast Charging',
-      };
+    if (lower.match(/\b(watch|watches|analog|chronograph|dial|smartwatch)\b/)) {
+      category = 'Watches';
+    } else if (lower.match(/\b(phone|mobile|smartphone|galaxy|iphone|pixel|oneplus|redmi|realme|poco)\b/)) {
+      category = 'Electronics / Mobile Phones';
     } else if (lower.match(/facewash|face-wash|face wash|cleanser|moisturiser|moisturizer|serum|sunscreen|lotion|cream|skincare|skin-care|shampoo|conditioner|cosmetic|beauty/)) {
       category = 'Beauty & Personal Care';
-      specs = {
-        'Skin Type': 'All Skin Types / Sensitive',
-        'Item Form': 'Gel / Cream Formula',
-        'Key Actives': 'Niacinamide, Hyaluronic Acid, Vitamin C',
-        'Statutory Declaration': 'Dermatologically Tested · Paraben Free',
-      };
     } else if (lower.match(/shoe|sneaker|blaze|runner|footwear|boot|sandal|trainer/)) {
       category = 'Footwear / Shoes';
-      specs = {
-        'Closure': 'Lace-Up',
-        'Outer Material': 'Breathable Mesh & Synthetic',
-        'Sole Material': 'Durable Rubber Outsole',
-        'Target Gender': 'Men / Unisex',
-      };
-    } else if (lower.match(/earphone|headphone|airdope|earbud|audio|tws|neckband/)) {
+    } else if (lower.match(/earphone|headphone|airdope|earbud|audio|tws|neckband|speaker/)) {
       category = 'Electronics / Audio';
-      specs = {
-        'Connectivity': 'Bluetooth 5.3',
-        'Battery Life': 'Up to 35 Hours Total Playtime',
-        'Water Resistance': 'IPX5 Sweat & Splash Proof',
-      };
     } else if (lower.match(/tshirt|t-shirt|shirt|hoodie|jacket|pant|trouser|apparel|dress/)) {
       category = 'Apparel / Clothing';
-      specs = {
-        'Fabric': '100% Combed Cotton',
-        'Fit Type': 'Regular / Relaxed Fit',
-        'Care Instructions': 'Machine Wash',
-      };
-    } else if (lower.match(/watch|smartwatch|band/)) {
-      category = 'Wearables / Smartwatch';
-      specs = {
-        'Display': '1.85" HD AMOLED Display',
-        'Health Tracking': 'Heart Rate, SpO2 & Sleep Monitor',
-        'Battery': '7 Days Typical Usage',
-      };
     }
 
     const qPrice = url.searchParams.get('price') || url.searchParams.get('sp') || url.searchParams.get('cost') || url.searchParams.get('selling_price');

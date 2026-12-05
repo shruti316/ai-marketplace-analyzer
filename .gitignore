@@ -59,5 +59,8 @@ AI_Based_Marketplace_Analyzer_Source_Code*
 
 # Model training staging & backup artifacts
 models/staging/
+models/muril_onnx/*.onnx
+models/rapidocr/.cache/
+backend/tests/scratch_*.ts
 *.bak_*
 *.tsbuildinfo

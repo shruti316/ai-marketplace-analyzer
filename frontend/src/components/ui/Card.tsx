@@ -8,16 +8,16 @@ export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
 export const Card = React.forwardRef<HTMLDivElement, CardProps>(
   ({ className, variant = 'default', children, ...props }, ref) => {
     const variants = {
-      default: 'bg-white border border-[rgba(193,160,172,0.35)] shadow-[0_8px_24px_rgba(22,19,31,0.06)] text-[#16131F]',
-      elevated: 'bg-[#FDFBFC] border border-[rgba(193,160,172,0.35)] shadow-[0_16px_36px_rgba(22,19,31,0.08)] text-[#16131F]',
-      glass: 'bg-white/95 backdrop-blur-md border border-[rgba(193,160,172,0.35)] shadow-[0_8px_24px_rgba(22,19,31,0.06)] text-[#16131F]',
-      subtle: 'bg-[#FDFBFC] border border-[rgba(193,160,172,0.30)] shadow-[0_2px_8px_rgba(22,19,31,0.04)] text-[#16131F]',
+      default: 'bg-[#FFFCF8] border border-[#E8DED3] shadow-[0_6px_22px_rgba(57,50,45,0.045)] text-[#39322D]',
+      elevated: 'bg-[#F7F0E9] border border-[#E8DED3] shadow-[0_14px_32px_rgba(57,50,45,0.065)] text-[#39322D]',
+      glass: 'bg-[#FFFCF8]/95 backdrop-blur-md border border-[#E8DED3] shadow-[0_6px_22px_rgba(57,50,45,0.045)] text-[#39322D]',
+      subtle: 'bg-[#F7F0E9]/80 border border-[#E8DCD0] shadow-[0_2px_10px_rgba(57,50,45,0.035)] text-[#39322D]',
     };
 
     return (
       <div
         ref={ref}
-        className={cn('rounded-[24px] p-6 transition-all duration-150', variants[variant], className)}
+        className={cn('rounded-[20px] p-5 sm:p-6 transition-all duration-150', variants[variant], className)}
         {...props}
       >
         {children}

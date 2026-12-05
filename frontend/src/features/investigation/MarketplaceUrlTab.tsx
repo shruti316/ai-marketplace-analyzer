@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+﻿import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Globe,
@@ -41,6 +41,12 @@ interface ExtractedPreviewState {
   imageUrl?: string;
   isCatalogMatch: boolean;
   provenance: string;
+  priceStatus?: string;
+  availability?: string;
+  sellerName?: string;
+  ratingsCount?: number | null;
+  writtenReviewsCount?: number | null;
+  sampleReviewsCount?: number;
 }
 
 const ANALYSIS_STAGES = [
@@ -98,46 +104,60 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
       return;
     }
 
-    // 1. Amazon India Detection
-    if (trimmed.includes('amazon.in')) {
+    // 1. Amazon India Detection (full URL + amzn.in / amzn.to shortlinks)
+    if (trimmed.includes('amazon.in') || trimmed.includes('amzn.in') || trimmed.includes('amzn.to')) {
       const asinMatch = inputUrl.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})/i);
+      const isShort = trimmed.includes('amzn.in') || trimmed.includes('amzn.to');
       setDetectedPlatform({
         name: 'Amazon India',
         id: 'amazon_india',
         iconColor: '#FF9900',
         detectedId: asinMatch ? asinMatch[1] : undefined,
-        idType: 'ASIN',
+        idType: isShort ? 'Shortlink (Resolves ASIN)' : 'ASIN',
       });
       return;
     }
 
-    // 2. Flipkart Detection
-    if (trimmed.includes('flipkart.com')) {
+    // 2. Flipkart Detection (full URL + fkrt.it shortlink)
+    if (trimmed.includes('flipkart.com') || trimmed.includes('fkrt.it')) {
       const fsnMatch = inputUrl.match(/pid=([A-Z0-9]+)/i) || inputUrl.match(/\/p\/(itm[a-z0-9]+)/i);
       setDetectedPlatform({
         name: 'Flipkart',
         id: 'flipkart',
         iconColor: '#2874F0',
         detectedId: fsnMatch ? fsnMatch[1] : undefined,
-        idType: 'FSN / Product ID',
+        idType: trimmed.includes('fkrt.it') ? 'Shortlink (Resolves FSN)' : 'FSN / Product ID',
       });
       return;
     }
 
-    // 3. Myntra Detection
-    if (trimmed.includes('myntra.com')) {
+    // 3. Myntra Detection (full URL + myntr.in shortlink)
+    if (trimmed.includes('myntra.com') || trimmed.includes('myntr.in')) {
       const myntraMatch = inputUrl.match(/\/(\d+)\/buy/i) || inputUrl.match(/\/(\d+)(?:\?|$)/i);
       setDetectedPlatform({
         name: 'Myntra',
         id: 'myntra',
         iconColor: '#FF3F6C',
         detectedId: myntraMatch ? myntraMatch[1] : undefined,
-        idType: 'Style ID',
+        idType: trimmed.includes('myntr.in') ? 'Shortlink (Resolves Style ID)' : 'Style ID',
       });
       return;
     }
 
-    // 4. Sonata Brand Store Detection
+    // 4. AJIO Detection
+    if (trimmed.includes('ajio.com')) {
+      const ajioMatch = inputUrl.match(/\/p\/([a-zA-Z0-9_-]+)/i);
+      setDetectedPlatform({
+        name: 'AJIO (Reliance Retail)',
+        id: 'ajio',
+        iconColor: '#2C4152',
+        detectedId: ajioMatch ? ajioMatch[1] : undefined,
+        idType: 'Style Code',
+      });
+      return;
+    }
+
+    // 5. Sonata Brand Store Detection
     if (trimmed.includes('sonatawatches.in')) {
       const sonataMatch = inputUrl.match(/(?:[-_/])([a-z0-9]{8,15})\.html/i) || inputUrl.match(/([a-z0-9]{8,15})$/i);
       setDetectedPlatform({
@@ -213,7 +233,7 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
       setDetectedPlatform({
         name: hostname.replace(/^www\./, ''),
         id: 'verified_webstore',
-        iconColor: '#6366F1',
+        iconColor: '#7A5448',
         idType: 'Listing Identifier',
       });
       return;
@@ -227,6 +247,9 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
     try {
       const text = await navigator.clipboard.readText();
       analyzeUrl(text);
+      if (text && (text.startsWith('http://') || text.startsWith('https://'))) {
+        handleExtractPreview(text);
+      }
     } catch {
       // Clipboard read permission declined
     }
@@ -260,8 +283,8 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
   };
 
   // Step 1: Extract Listing Details for Editable Preview
-  const handleExtractPreview = async () => {
-    const trimmed = url.trim();
+  const handleExtractPreview = async (overrideUrl?: string) => {
+    const trimmed = (overrideUrl || url).trim();
     if (!trimmed) {
       setValidationError('Please paste or type a valid marketplace product URL.');
       return;
@@ -310,6 +333,12 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
         imageUrl,
         isCatalogMatch: isCatalog,
         provenance,
+        priceStatus: (res as any).price_verification_status,
+        availability: (res as any).availability,
+        sellerName: (res as any).seller_name,
+        ratingsCount: (res as any).suggested_review_count ?? null,
+        writtenReviewsCount: (res as any).suggested_written_review_count ?? null,
+        sampleReviewsCount: Array.isArray((res as any).reviews) ? (res as any).reviews.length : 0,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to extract listing metadata.';
@@ -368,7 +397,7 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
             <span>Product Listing URL</span>
           </span>
           <span className="text-[11px] font-mono text-[var(--text-3)]">
-            Supported: Amazon.in · Flipkart · Myntra
+            Supported: Amazon.in · Flipkart · Myntra · Croma · Decathlon · More
           </span>
         </label>
 
@@ -414,24 +443,20 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
             </span>
           </div>
         ) : (
-          <div className="flex items-center gap-2 text-[var(--text-3)]">
+          <div className="flex flex-wrap items-center gap-1.5 text-[var(--text-3)]">
             <span>Surveillance coverage:</span>
-            <span className="px-2 py-0.5 rounded bg-white border border-[var(--line)] text-[var(--text-3)] text-[11px]">
-              Amazon India
-            </span>
-            <span className="px-2 py-0.5 rounded bg-white border border-[var(--line)] text-[var(--text-3)] text-[11px]">
-              Flipkart
-            </span>
-            <span className="px-2 py-0.5 rounded bg-white border border-[var(--line)] text-[var(--text-3)] text-[11px]">
-              Myntra
-            </span>
+            {['Amazon India', 'Flipkart', 'Myntra', 'Croma', 'Decathlon', 'AJIO', 'Sonata', 'Adidas', 'Nykaa'].map((site) => (
+              <span key={site} className="px-2 py-0.5 rounded bg-white border border-[var(--line)] text-[var(--text-3)] text-[11px]">
+                {site}
+              </span>
+            ))}
           </div>
         )}
 
         {!preview && url.trim().length > 10 && (
           <button
             type="button"
-            onClick={handleExtractPreview}
+            onClick={() => handleExtractPreview()}
             disabled={isExtractingPreview || isAnalyzing}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[var(--accent)] bg-[var(--heather)]/40 hover:bg-[var(--heather)]/70 border border-[var(--line)] transition-all cursor-pointer"
           >
@@ -468,10 +493,20 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-mono px-2.5 py-1 rounded-md bg-[var(--ok-bg)] border border-[var(--ok)]/30 text-[var(--ok-ink)] flex items-center gap-1">
-                <CheckCircle2 className="w-3 h-3 text-[var(--ok)]" /> Extracted Successfully
-              </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {preview.priceStatus === 'BLOCKED' ? (
+                <span className="text-[10px] font-mono px-2.5 py-1 rounded-md bg-[var(--warn-bg)] border border-[var(--warn)]/30 text-[var(--warn-ink)] flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3 text-[var(--warn)]" /> Access Gated (Manual Entry Ready)
+                </span>
+              ) : preview.availability === 'OUT_OF_STOCK' || !preview.observedPrice ? (
+                <span className="text-[10px] font-mono px-2.5 py-1 rounded-md bg-[var(--warn-bg)] border border-[var(--warn)]/30 text-[var(--warn-ink)] flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3 text-[var(--warn)]" /> {preview.availability === 'OUT_OF_STOCK' ? 'Out of Stock / Price Unlisted' : 'Price Unlisted'}
+                </span>
+              ) : (
+                <span className="text-[10px] font-mono px-2.5 py-1 rounded-md bg-[var(--ok-bg)] border border-[var(--ok)]/30 text-[var(--ok-ink)] flex items-center gap-1">
+                  <CheckCircle2 className="w-3 h-3 text-[var(--ok)]" /> Extracted Successfully
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => setPreview(null)}
@@ -508,6 +543,22 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
                   ID: <span className="text-[var(--accent)]">{preview.identifier}</span>
                 </div>
               )}
+              {(preview.sellerName || preview.ratingsCount || preview.sampleReviewsCount) ? (
+                <div className="text-[10px] text-[var(--text-3)] bg-[var(--canvas)]/60 border border-[var(--line)] rounded-lg p-2 space-y-0.5">
+                  {preview.sellerName && (
+                    <div className="truncate" title={preview.sellerName}>
+                      Seller: <span className="font-semibold text-[var(--ink)]">{preview.sellerName}</span>
+                    </div>
+                  )}
+                  {(preview.ratingsCount || preview.sampleReviewsCount) && (
+                    <div>
+                      {preview.ratingsCount ? `${preview.ratingsCount.toLocaleString()} ratings` : ''}
+                      {preview.ratingsCount && preview.sampleReviewsCount ? ' · ' : ''}
+                      {preview.sampleReviewsCount ? `${preview.sampleReviewsCount} reviews fetched` : ''}
+                    </div>
+                  )}
+                </div>
+              ) : null}
             </div>
 
             {/* Editable Fields Column */}
@@ -706,7 +757,7 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
               variant="secondary"
               size="md"
               disabled={!url.trim() || isExtractingPreview || isAnalyzing}
-              onClick={handleExtractPreview}
+              onClick={() => handleExtractPreview()}
               isLoading={isExtractingPreview}
               rightIcon={<Edit3 className="w-3.5 h-3.5 text-[var(--accent)]" />}
               className="w-full sm:w-auto"
@@ -723,7 +774,7 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
             onClick={() => handleProceedWithInvestigation()}
             isLoading={isAnalyzing}
             rightIcon={<ArrowRight className="w-4 h-4" />}
-            className="w-full sm:w-auto bg-[#16131F] hover:bg-[#252033] text-white font-semibold shadow-xs min-h-[42px]"
+            className="w-full sm:w-auto bg-[var(--accent)] hover:bg-[var(--accent-hi)] text-white font-semibold shadow-xs min-h-[42px]"
           >
             {isAnalyzing
               ? 'Conducting Deep Investigation...'

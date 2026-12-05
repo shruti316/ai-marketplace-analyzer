@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import {
   ResponsiveContainer,
   RadarChart,
@@ -32,11 +32,11 @@ export interface MultiProductRadarChartProps {
 }
 
 const PALETTE = [
-  { stroke: '#6B2D5C', fill: '#6B2D5C', name: 'Plum (Winner)' },
-  { stroke: '#8E3F7A', fill: '#8E3F7A', name: 'Heather Rose' },
-  { stroke: '#12A36B', fill: '#12A36B', name: 'Emerald' },
-  { stroke: '#E09A12', fill: '#E09A12', name: 'Amber' },
-  { stroke: '#D63B4B', fill: '#D63B4B', name: 'Coral' },
+  { stroke: '#7A5448', fill: '#7A5448', name: 'Plum (Winner)' },
+  { stroke: '#7A5448', fill: '#7A5448', name: 'Heather Rose' },
+  { stroke: '#5B7D65', fill: '#5B7D65', name: 'Emerald' },
+  { stroke: '#B88641', fill: '#B88641', name: 'Amber' },
+  { stroke: '#B65D4F', fill: '#B65D4F', name: 'Coral' },
 ];
 
 export const MultiProductRadarChart: React.FC<MultiProductRadarChartProps> = ({
@@ -103,16 +103,16 @@ export const MultiProductRadarChart: React.FC<MultiProductRadarChartProps> = ({
       <div className="h-72 w-full">
         <ResponsiveContainer width="100%" height="100%">
           <RadarChart data={radarData} margin={{ top: 10, right: 30, left: 30, bottom: 10 }}>
-            <PolarGrid stroke="rgba(193,160,172,0.3)" />
+            <PolarGrid stroke="rgba(184,169,154,0.3)" />
             <PolarAngleAxis
               dataKey="dimension"
-              tick={{ fill: '#4A3F4B', fontSize: 11, fontWeight: 600 }}
+              tick={{ fill: '#51463E', fontSize: 11, fontWeight: 600 }}
             />
             <PolarRadiusAxis
               angle={90}
               domain={[0, 100]}
-              tick={{ fill: '#6F5B68', fontSize: 9 }}
-              stroke="rgba(193,160,172,0.35)"
+              tick={{ fill: '#82776E', fontSize: 9 }}
+              stroke="rgba(184,169,154,0.35)"
             />
             <Tooltip
               content={({ active, payload }) => {

@@ -1,6 +1,7 @@
 import { URL } from 'node:url';
 import { ReviewNlpReport } from './review_nlp_engine';
 import { ValidatedPriceItem, PriceVerificationStatus } from './marketplace_adapters/adapter_interface';
+import { findVerifiedCorporateEntity } from './seller_trust_service';
 
 export type RiskLevel = 'MINIMAL_RISK' | 'MODERATE_RISK' | 'HIGH_OBSERVED_RISK' | 'CRITICAL_RISK';
 
@@ -80,6 +81,10 @@ export interface FiveDimensionInput {
   mrp?: number | null;
   effectiveOfferPrice?: number | null;
   referenceMarketPrice?: number | null;
+  mrpReferenceMedian?: number | null;
+  sellingReferenceMedian?: number | null;
+  mrpCorridorStatus?: 'ESTABLISHED' | 'INSUFFICIENT_COMPARABLE_EVIDENCE';
+  sellingCorridorStatus?: 'ESTABLISHED' | 'INSUFFICIENT_COMPARABLE_EVIDENCE';
   priceVerificationStatus?: PriceVerificationStatus;
   validatedPrice?: ValidatedPriceItem | null;
   sellerName?: string | null;
@@ -89,7 +94,12 @@ export interface FiveDimensionInput {
   ratingsCount?: number | null;
   nlpReport?: ReviewNlpReport | null;
   hasVisionProvided?: boolean;
+  hasVisualComparison?: boolean;
+  visualComparisonSimilarity?: number | null;
+  hasVisionForensics?: boolean;
+  hasVerifiedOcrMetrology?: boolean;
   hasOcrExtracted?: boolean;
+  reviewCount?: number;
 }
 
 export class DecoupledTrustEngine {
@@ -152,6 +162,12 @@ export class DecoupledTrustEngine {
     let qualityScore = 70; // baseline
     let confidence = 0.50;
 
+    const hasHighVolumeStrongStars = Boolean(
+      hasStars && claimedStarRating! >= 4.2 && (ratingsCount ?? 0) >= 100
+    );
+    const analyzedCount = nlpReport?.reviews_analyzed_count || 0;
+    const counterfeitCount = nlpReport?.suspicious_patterns?.counterfeit_complaints_count ?? 0;
+
     if (hasNlp && nlpReport) {
       const sat = nlpReport.satisfaction_index ?? 50;
       const negPct = nlpReport.sentiment_distribution.negative_percentage;
@@ -164,24 +180,42 @@ export class DecoupledTrustEngine {
       if (posPct >= 70) {
         positiveSignals.push(`Strong customer sentiment: ${posPct}% positive feedback across analyzed reviews`);
       }
-      if (negPct >= 30) {
+      if (negPct >= 30 && !(hasHighVolumeStrongStars && analyzedCount < 15 && negPct < 50 && counterfeitCount < 2)) {
         riskFactors.push(`Elevated dissatisfaction: ${negPct}% of reviews express critical sentiment`);
+      } else if (negPct >= 30) {
+        riskFactors.push(`Small-sample review caution: ${negPct}% dissatisfaction in ${analyzedCount} retrieved reviews (aggregate ★ ${claimedStarRating?.toFixed(1)} across ${(ratingsCount || 0).toLocaleString()} ratings)`);
       }
 
-      // Check aspect defect risks
+      // Check aspect defect risks with sample-size and aggregate-rating weighting
+      const totalReviewed = Math.max(1, analyzedCount || 1);
+      const isIsolatedSmallSampleCaution = Boolean(
+        hasHighVolumeStrongStars && analyzedCount < 15 && negPct < 50 && counterfeitCount < 2
+      );
+
       nlpReport.aspects.forEach((aspect) => {
         if (aspect.status === 'EVALUATED') {
           if (aspect.sentiment_label === 'POSITIVE' && aspect.mention_count >= 2) {
             positiveSignals.push(`Positive feedback on ${aspect.display_name} (${aspect.satisfaction_pct}% satisfaction)`);
-          } else if (aspect.defect_risk_level === 'HIGH') {
-            riskFactors.push(`High defect complaints reported in ${aspect.display_name}`);
-            qualityScore = Math.min(qualityScore, 38);
-          } else if (aspect.defect_risk_level === 'MODERATE') {
-            riskFactors.push(`Moderate concerns reported regarding ${aspect.display_name}`);
-            qualityScore -= 8;
+          } else if (aspect.defect_risk_level === 'HIGH' && aspect.negative_mentions >= 2) {
+            if (isIsolatedSmallSampleCaution) {
+              riskFactors.push(`Small-sample negative mentions in ${aspect.display_name} (${aspect.negative_mentions}/${totalReviewed} reviews)`);
+              qualityScore -= 5;
+            } else {
+              riskFactors.push(`High defect complaints reported in ${aspect.display_name}`);
+              qualityScore = Math.min(qualityScore, 38);
+            }
+          } else if (aspect.defect_risk_level === 'HIGH' || (aspect.defect_risk_level === 'MODERATE' && aspect.negative_mentions / totalReviewed >= 0.12)) {
+            riskFactors.push(`Concerns reported regarding ${aspect.display_name}`);
+            qualityScore -= 3;
           }
         }
       });
+
+      // Treat rating-review discordance as low-weight caution unless corroborated by duplicates or counterfeits
+      if (nlpReport.suspicious_patterns?.rating_review_dissonance_detected && counterfeitCount < 2 && (nlpReport.duplicate_review_indicators?.duplicate_clusters_found ?? 0) === 0) {
+        riskFactors.push('Minor caution: Divergence observed between headline rating and small extracted review text sample');
+        qualityScore -= 4;
+      }
     }
 
     if (hasStars) {
@@ -197,12 +231,16 @@ export class DecoupledTrustEngine {
         riskFactors.push(`Low retailer aggregate rating: ★ ${stars.toFixed(1)} / 5.0${ratingsCount ? ` (${ratingsCount.toLocaleString()} ratings)` : ''} indicates ~${dissatEst}% customer dissatisfaction`);
       }
 
-      // Blend star score with NLP sentiment if both present
+      // Blend star score with NLP sentiment proportional to evidence mass
       const starEquivScore = Math.round(((stars - 1) / 4.0) * 100);
-      if (hasNlp) {
-        if (stars <= 3.7) {
-          // Case B Grounding: Don't let a small text sample whitewash poor star ratings
-          qualityScore = Math.round(starEquivScore * 0.75 + qualityScore * 0.25);
+      if (hasNlp && nlpReport) {
+        const negPct = nlpReport.sentiment_distribution.negative_percentage;
+        if (stars <= 3.7 && (ratingsCount === undefined || ratingsCount === null || ratingsCount >= 10)) {
+          // Grounding: don't let tiny positive text sample override poor verified ratings
+          qualityScore = Math.round(starEquivScore * 0.72 + qualityScore * 0.28);
+        } else if (hasHighVolumeStrongStars && analyzedCount < 15 && negPct < 55 && counterfeitCount < 2) {
+          // Grounding: small mixed/negative text sample shouldn't crush thousands of 4.2+ ratings
+          qualityScore = Math.round(starEquivScore * 0.65 + qualityScore * 0.35);
         } else {
           qualityScore = Math.round(qualityScore * 0.65 + starEquivScore * 0.35);
         }
@@ -242,12 +280,16 @@ export class DecoupledTrustEngine {
    * Evaluated on merchant tier, fulfillment type, marketplace governance, and seller tenure.
    */
   public evaluateSellerReliability(input: FiveDimensionInput): DimensionEvaluation {
-    const { sellerName, sellerRating, fulfillmentType, platformName } = input;
+    const { sellerName, sellerRating, fulfillmentType, platformName, brand, url } = input;
     const positiveSignals: string[] = [];
     const riskFactors: string[] = [];
     const missingData: string[] = [];
 
-    const hasSellerName = Boolean(sellerName && sellerName.trim() && sellerName !== 'Third-Party Marketplace Seller' && sellerName !== 'Marketplace Seller');
+    const brandClean = (brand || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const isDirectDtcDomain = Boolean(url && brandClean.length >= 3 && url.hostname.toLowerCase().replace(/[^a-z0-9]/g, '').includes(brandClean));
+    const effectiveSellerName = sellerName || (isDirectDtcDomain ? `${brand} Direct Store` : null);
+
+    const hasSellerName = Boolean(effectiveSellerName && effectiveSellerName.trim() && effectiveSellerName !== 'Third-Party Marketplace Seller' && effectiveSellerName !== 'Marketplace Seller');
     const hasSellerRating = typeof sellerRating === 'number' && sellerRating > 0;
 
     if (!hasSellerName && !hasSellerRating && (!fulfillmentType || fulfillmentType === 'null')) {
@@ -266,48 +308,51 @@ export class DecoupledTrustEngine {
       };
     }
 
-    let score = 75; // baseline
-    let confidence = 0.70;
-    const sName = (sellerName || '').toLowerCase();
+    let score = 50; // Strict neutral baseline
+    let confidence = 0.50;
+    const sName = (effectiveSellerName || '').toLowerCase().trim();
+    const brandLower = (brand || '').toLowerCase().trim();
 
-    // 1. Brand Flagship or Direct Store
+    // 1. Query independent verified corporate registry
+    const matchedEntity = findVerifiedCorporateEntity(effectiveSellerName);
+
+    // Strict Direct Brand Flagship: DTC domain OR verified corporate entity with matching brand affiliation
     const isBrandDirect =
-      sName.includes('decathlon') ||
-      sName.includes('apple') ||
-      sName.includes('nike') ||
-      sName.includes('croma') ||
-      sName.includes('adidas') ||
+      isDirectDtcDomain ||
+      (matchedEntity !== null &&
+       matchedEntity.entity_type === 'DIRECT_BRAND_MANUFACTURER' &&
+       (matchedEntity.brand_affiliations.length === 0 ||
+        matchedEntity.brand_affiliations.some(b => brandLower.includes(b) || b.includes(brandLower))));
+
+    // Strict Verified Enterprise Corporate Retailer:
+    const isEnterpriseMerchant = !isBrandDirect && matchedEntity !== null && matchedEntity.entity_type === 'VERIFIED_ENTERPRISE_MERCHANT';
+
+    const claimsOfficialMoniker = !isBrandDirect && !isEnterpriseMerchant && hasSellerName && (
       sName.includes('official') ||
       sName.includes('flagship') ||
-      (fulfillmentType && fulfillmentType.includes('Brand'));
-
-    // 2. Major Marketplace Warehouse Fulfilled
-    const isPlatformFulfilled =
-      sName.includes('appario') ||
-      sName.includes('retailnet') ||
-      sName.includes('cloudtail') ||
-      (fulfillmentType && (fulfillmentType.includes('Fulfilled') || fulfillmentType.includes('FBA') || fulfillmentType.includes('Assured')));
+      sName.includes('authorized') ||
+      sName.includes('direct store')
+    );
 
     if (isBrandDirect) {
       score = 95;
       confidence = 0.95;
       positiveSignals.push(`Official brand flagship merchant: "${sellerName || 'Direct Brand Entity'}"`);
       positiveSignals.push('Direct brand warranty and manufacturer dispatch governance');
-    } else if (isPlatformFulfilled) {
+    } else if (isEnterpriseMerchant) {
       score = 86;
       confidence = 0.88;
-      positiveSignals.push(`Marketplace-managed fulfillment: "${sellerName || 'Platform Warehouse'}"`);
-      positiveSignals.push('Quality-checked warehouse dispatch and return handling guarantee');
-    } else if (sellerName && sellerName !== 'Marketplace Seller' && sellerName !== 'Third-Party Merchant') {
-      score = 72;
-      confidence = 0.75;
-      positiveSignals.push(`Independent marketplace merchant: "${sellerName}"`);
-      missingData.push('Seller return fulfillment metrics and historical dispatch times unverified');
+      positiveSignals.push(`Verified enterprise corporate merchant: "${sellerName}"`);
+      positiveSignals.push('Audited enterprise merchant with registered corporate governance');
     } else {
-      score = 55;
+      // Unverified third-party merchant: STRICTLY NEUTRAL (score = 50)
+      score = 50;
       confidence = 0.50;
-      riskFactors.push('Unverified third-party merchant with limited public governance history');
-      missingData.push('Merchant legal entity and GST registration details not publicly linked');
+      if (claimsOfficialMoniker) {
+        riskFactors.push(`Merchant profile uses '${effectiveSellerName}' moniker without verified corporate MCA registration. Brand flagship status withheld.`);
+      }
+      positiveSignals.push(`Independent marketplace merchant: "${sellerName || 'Marketplace Seller'}"`);
+      missingData.push('Merchant corporate registration (CIN/GSTIN) and dispute resolution tenure unverified');
     }
 
     if (typeof sellerRating === 'number' && sellerRating > 0) {
@@ -356,8 +401,25 @@ export class DecoupledTrustEngine {
     const riskFactors: string[] = [];
     const missingData: string[] = [];
 
-    // If price is completely unavailable and no counterfeit reviews detected, mark UNASSESSED
-    if (!observedPrice && !mrp && (!nlpReport || !nlpReport.four_way_classification?.authenticity_concerns?.detected)) {
+    // Inconsistent / Inverted Price Check: Selling price exceeds declared MRP (e.g. ₹700 vs ₹378)
+    if (observedPrice && mrp && mrp > 0 && observedPrice > mrp) {
+      riskFactors.push(`Inconsistent pricing relationship: Selling price (₹${observedPrice.toLocaleString()}) exceeds declared MRP (₹${mrp.toLocaleString()}). Selling above MRP violates statutory Legal Metrology rules, or extracted data captured an offer/EMI coupon.`);
+      return {
+        dimension_key: 'listing_authenticity',
+        dimension_name: 'Listing Authenticity',
+        score: 35,
+        status: 'ASSESSED',
+        risk_level: 'HIGH_OBSERVED_RISK',
+        confidence: 0.85,
+        summary: `Pricing relationship invalid: Selling price (₹${observedPrice.toLocaleString()}) exceeds declared manufacturer MRP (₹${mrp.toLocaleString()}).`,
+        positive_signals: [],
+        risk_factors: riskFactors,
+        missing_data: [],
+      };
+    }
+
+    // If price is completely unavailable or zero, mark UNASSESSED
+    if (!observedPrice || observedPrice <= 0 || priceVerificationStatus === 'NOT_FOUND' || priceVerificationStatus === 'BLOCKED' || priceVerificationStatus === 'MANUAL_INPUT_REQUIRED') {
       missingData.push('Live price unverified from automated fetch; pricing corridor unassessed');
       return {
         dimension_key: 'listing_authenticity',
@@ -368,7 +430,7 @@ export class DecoupledTrustEngine {
         confidence: 0.30,
         summary: priceVerificationStatus === 'BLOCKED'
           ? 'Listing pricing unassessed: Automated retrieval was blocked by platform anti-bot/Cloudflare challenge.'
-          : 'Listing pricing unassessed: Price data unavailable from listing.',
+          : 'Listing pricing unassessed: Price data unavailable or unverified.',
         positive_signals: [],
         risk_factors: [],
         missing_data: missingData,
@@ -385,51 +447,108 @@ export class DecoupledTrustEngine {
     } else if (priceVerificationStatus === 'CONFLICTING_SOURCES') {
       riskFactors.push('Price mismatch detected across sources: extracted price sources disagree by >15% (possible variant mismatch or conditional coupon)');
       score -= 15;
-    } else if (priceVerificationStatus === 'MANUALLY_ENTERED') {
+    } else if (priceVerificationStatus === 'MANUALLY_ENTERED' || priceVerificationStatus === 'USER_PROVIDED') {
       missingData.push('Price manually entered by user. Automated marketplace verification unavailable; corridor score provisional.');
       confidence = Math.min(confidence, 0.40);
       score = Math.min(score, 70);
-    } else if (priceVerificationStatus === 'NOT_FOUND') {
-      missingData.push('Live price unverified from automated fetch; manual price entry requires verification');
-      confidence -= 0.15;
     }
 
-    // Price Corridor & Discount Anomaly Analysis
+    // Corroboration context: promotional discounts alone are not counterfeit proof
+    const effectiveSellingRef = input.sellingReferenceMedian ?? referenceMarketPrice ?? null;
+    const effectiveMrpRef = input.mrpReferenceMedian ?? null;
+    const hasPeerSellingRef = Boolean(effectiveSellingRef && effectiveSellingRef > 0);
+    const hasPeerMrpRef = Boolean(effectiveMrpRef && effectiveMrpRef > 0);
+
+    const isPeerUndercut = Boolean(hasPeerSellingRef && observedPrice && (observedPrice - effectiveSellingRef!) / effectiveSellingRef! < -0.50);
+    const isMrpInflatedVsPeers = Boolean(hasPeerMrpRef && mrp && mrp > effectiveMrpRef! * 1.35);
+    const counterfeitComplaints = nlpReport?.suspicious_patterns?.counterfeit_complaints_count ?? 0;
+    const hasCounterfeitComplaints = Boolean(
+      nlpReport?.four_way_classification?.authenticity_concerns?.detected &&
+      counterfeitComplaints >= 2
+    );
+    const hasReplicaTitle = Boolean(
+      productTitle && /(?:first\s+copy|replica|duplicate\s+product)/i.test(productTitle)
+    );
+    const hasLowSellerSignals = Boolean(typeof input.sellerRating === 'number' && input.sellerRating > 0 && input.sellerRating < 3.5);
+    const hasCorroboratedFraudSignals = Boolean(
+      input.isLookalike ||
+      isPeerUndercut ||
+      isMrpInflatedVsPeers ||
+      hasCounterfeitComplaints ||
+      hasReplicaTitle ||
+      hasLowSellerSignals
+    );
+
+    // Price Corridor & Discount Calibration (high discount alone NEVER triggers an automatic penalty)
     if (observedPrice && mrp && mrp > 0) {
       const discount = Math.round(((mrp - observedPrice) / mrp) * 100);
-      if (discount >= 80) {
-        riskFactors.push(`Extreme discount anomaly: ${discount}% off claimed MRP ₹${mrp.toLocaleString()} (frequent indicator of replica merchandise)`);
-        score -= 52;
-      } else if (discount >= 65) {
-        riskFactors.push(`Steep discount observed: ${discount}% off claimed MRP`);
-        score -= 25;
-      } else if (discount >= 0 && discount <= 50) {
+      const bLower = (brand || '').toLowerCase();
+      const isStrictPricingBrand = ['apple', 'rolex', 'dyson', 'bose', 'sony', 'playstation', 'louis vuitton', 'gucci', 'prada', 'chanel', 'omega'].some(b => bLower.includes(b));
+
+      if (isStrictPricingBrand && discount >= 50) {
+        riskFactors.push(`Corroborated brand-tier pricing discrepancy: ${discount}% discount on strict-MAP brand (${brand}). Independent seller verification recommended.`);
+        score -= 45;
+      } else if (discount > 80) {
+        if (hasCorroboratedFraudSignals) {
+          riskFactors.push(`Corroborated high-discount anomaly: ${discount}% off claimed MRP ₹${mrp.toLocaleString()} paired with independent peer/seller/authenticity risk signals`);
+          score -= 26;
+        } else {
+          missingData.push(`Unusually high promotional discount (${discount}% off claimed MRP ₹${mrp.toLocaleString()}). Such discounts can occur during legitimate clearance and promotional campaigns. Independent seller and product verification is recommended.`);
+          // Zero automatic score penalty for an uncorroborated high discount
+          confidence = Math.min(confidence, 0.65);
+        }
+      } else if (discount > 55) {
+        if (hasCorroboratedFraudSignals) {
+          riskFactors.push(`Elevated discount (${discount}% off MRP) combined with independent peer/seller/authenticity concerns`);
+          score -= 14;
+        } else {
+          positiveSignals.push(`Observed discount (${discount}% off claimed MRP ₹${mrp.toLocaleString()}) reflects promotional retail pricing; no automatic risk penalty applied.`);
+        }
+      } else if (discount >= 0) {
         positiveSignals.push(`Normal commercial pricing corridor: ${discount}% discount against declared MRP`);
       }
     }
 
-    // Reference Market Price Comparison
-    if (observedPrice && referenceMarketPrice && referenceMarketPrice > 0) {
-      const delta = (observedPrice - referenceMarketPrice) / referenceMarketPrice;
-      if (delta < -0.55) {
-        riskFactors.push(`Severe pricing anomaly: Observed price ₹${observedPrice.toLocaleString()} is ${Math.abs(Math.round(delta * 100))}% below market reference corridor`);
-        score -= 35;
-      } else if (Math.abs(delta) <= 0.25) {
-        positiveSignals.push('Observed price aligns within ±25% of established market reference price');
+    // Separate MRP Reference Corridor Validation
+    if (hasPeerMrpRef && mrp) {
+      if (isMrpInflatedVsPeers) {
+        const inflationPct = Math.round(((mrp - effectiveMrpRef!) / effectiveMrpRef!) * 100);
+        riskFactors.push(`MRP Inflation Flag: Declared MRP ₹${mrp.toLocaleString()} is ${inflationPct}% above verified exact-product peer MRP median (₹${effectiveMrpRef!.toLocaleString()})`);
+        score -= 16;
+      } else {
+        positiveSignals.push(`Declared MRP ₹${mrp.toLocaleString()} aligns with verified cross-marketplace exact-product MRP corridor (median ₹${effectiveMrpRef!.toLocaleString()})`);
+        score += 4;
       }
     } else {
-      missingData.push('Multi-platform historical reference market pricing insufficient');
+      missingData.push('Cross-marketplace exact-product MRP corridor: INSUFFICIENT_COMPARABLE_EVIDENCE');
     }
 
-    // NLP Authenticity & Counterfeit Warnings
+    // Separate Selling-Price Reference Corridor Comparison
+    if (observedPrice && hasPeerSellingRef) {
+      const delta = (observedPrice - effectiveSellingRef!) / effectiveSellingRef!;
+      if (delta < -0.50) {
+        riskFactors.push(`Significant price variance: Observed price ₹${observedPrice.toLocaleString()} is ${Math.abs(Math.round(delta * 100))}% lower than verified peer selling-price median (₹${effectiveSellingRef!.toLocaleString()})`);
+        score -= 22;
+      } else if (Math.abs(delta) <= 0.25) {
+        positiveSignals.push(`Observed price aligns with verified cross-marketplace peer selling-price corridor (±${Math.abs(Math.round(delta * 100))}%)`);
+        score += 8;
+      }
+    } else {
+      missingData.push('Cross-marketplace exact-product selling-price corridor: INSUFFICIENT_COMPARABLE_EVIDENCE');
+    }
+
+    // NLP Authenticity & Counterfeit Warnings (scaled by complaint prevalence)
     if (nlpReport) {
+      const analyzedTotal = nlpReport.reviews_analyzed_count || 0;
+      const counterfeitCount = nlpReport.suspicious_patterns?.counterfeit_complaints_count ?? 0;
       if (nlpReport.four_way_classification?.authenticity_concerns?.detected) {
         riskFactors.push(nlpReport.four_way_classification.authenticity_concerns.summary);
-        score -= 30;
+        const isIsolatedLargeSample = analyzedTotal >= 10 && counterfeitCount <= 1;
+        score -= isIsolatedLargeSample ? 8 : 30;
       }
-      if (nlpReport.four_way_classification?.manipulated_reviews?.detected) {
+      if (nlpReport.four_way_classification?.manipulated_reviews?.detected && (nlpReport.duplicate_review_indicators?.duplicate_clusters_found ?? 0) > 0) {
         riskFactors.push(nlpReport.four_way_classification.manipulated_reviews.summary);
-        score -= 18;
+        score -= 16;
       }
     }
 
@@ -627,7 +746,20 @@ export class DecoupledTrustEngine {
     // Evidence coverage calculation
     const coveragePercent = Math.round((assessedDimensions.length / 4.0) * 100);
     const isManualPrice = input?.priceVerificationStatus === 'MANUALLY_ENTERED';
-    const isSparseEvidence = assessedDimensions.length <= 2 || coveragePercent < 75 || product_quality.score === null || isManualPrice;
+
+    // Sparse Evidence Guard: activates when empirical evidence is genuinely sparse:
+    // 1. Assessed dimensions <= 2 (coverage < 75%)
+    // 2. OR price is manually entered AND reviews are unassessed/quarantined (product_quality.score === null)
+    // 3. OR price is manually entered AND seller reliability is unassessed (seller_reliability.score === null)
+    // 4. OR seller reliability is completely unassessed
+    // 5. OR review sample is small (reviewCount < 5)
+    const isSparseEvidence =
+      assessedDimensions.length <= 2 ||
+      coveragePercent < 75 ||
+      (isManualPrice && product_quality.score === null) ||
+      (isManualPrice && seller_reliability.score === null) ||
+      (seller_reliability.status === 'UNASSESSED') ||
+      (input?.reviewCount !== undefined && input.reviewCount < 5);
 
     let avgConfidence = assessedDimensions.length > 0
       ? (
@@ -640,6 +772,8 @@ export class DecoupledTrustEngine {
 
     if (isSparseEvidence) {
       avgConfidence = Math.min(0.52, avgConfidence);
+    } else if (product_quality.score === null) {
+      avgConfidence = Math.min(0.72, avgConfidence);
     }
 
     // -------------------------------------------------------------------------
@@ -652,29 +786,53 @@ export class DecoupledTrustEngine {
     let pricingDelta = 0;
     let pricingLabel = 'Unassessed';
     let pricingDesc = 'Listing price unverified from automated fetch.';
-    if (listing_authenticity.status === 'ASSESSED' && listing_authenticity.score !== null) {
+    let pricingStatus: 'EVALUATED' | 'UNASSESSED' = 'UNASSESSED';
+
+    const hasObservedPrice = typeof input?.observedPrice === 'number' && input.observedPrice > 0;
+    const isPriceBlocked = input?.priceVerificationStatus === 'BLOCKED';
+    const isPriceNotFound = input?.priceVerificationStatus === 'NOT_FOUND' || !hasObservedPrice;
+    const isPriceInvalid = input?.priceVerificationStatus === 'INVALID_PRICE_DATA' ||
+      (hasObservedPrice && typeof input?.mrp === 'number' && input.mrp > 0 && typeof input?.observedPrice === 'number' && input.observedPrice > input.mrp);
+
+    if (isPriceInvalid) {
+      pricingDelta = -20;
+      pricingLabel = 'Inconsistent Price';
+      pricingDesc = `Invalid pricing relationship: Selling price (₹${(input?.observedPrice ?? 0).toLocaleString()}) exceeds declared MRP (₹${(input?.mrp ?? 0).toLocaleString()}).`;
+      pricingStatus = 'EVALUATED';
+    } else if (isPriceBlocked) {
+      pricingDelta = 0;
+      pricingLabel = 'Retrieval Blocked';
+      pricingDesc = 'Listing pricing unassessed: Automated retrieval was blocked by marketplace anti-bot gate.';
+      pricingStatus = 'UNASSESSED';
+    } else if (isPriceNotFound) {
+      pricingDelta = 0;
+      pricingLabel = 'Unassessed';
+      pricingDesc = 'Listing price fields were blank or unverified; pricing corridor remains unassessed with zero score contribution.';
+      pricingStatus = 'UNASSESSED';
+    } else if (listing_authenticity.status === 'ASSESSED' && listing_authenticity.score !== null) {
+      pricingStatus = 'EVALUATED';
       if (isManualPrice) {
         pricingDelta = +4;
         pricingLabel = 'Self-Reported Price';
         pricingDesc = 'Price manually entered by user. Automated marketplace verification was blocked or unavailable.';
       } else {
         const s = listing_authenticity.score;
-        if (s >= 80) {
+        if (s >= 78) {
           pricingDelta = +14;
           pricingLabel = 'Normal Retail Corridor';
-          pricingDesc = 'Observed price aligns within genuine category retail corridor.';
+          pricingDesc = 'Observed price aligns within genuine retail and promotional pricing norms.';
         } else if (s >= 65) {
           pricingDelta = +6;
-          pricingLabel = 'Acceptable Corridor';
-          pricingDesc = 'Minor discount variance within promotional boundaries.';
+          pricingLabel = 'Promotional Corridor';
+          pricingDesc = 'Promotional discount observed without contradicting peer corridor or counterfeit corroboration.';
         } else if (s >= 45) {
-          pricingDelta = -10;
-          pricingLabel = 'Steep Discount Risk';
-          pricingDesc = 'Steep discount observed outside standard retail corridor.';
+          pricingDelta = -8;
+          pricingLabel = 'Requires Verification';
+          pricingDesc = 'Pricing signals show moderate discrepancy against peer offers or independent risk checks.';
         } else {
           pricingDelta = -22;
-          pricingLabel = 'Steep Anomaly Risk';
-          pricingDesc = 'Severe price anomaly detected (>65% below genuine market corridor).';
+          pricingLabel = 'Corroborated Price Anomaly';
+          pricingDesc = 'Severe pricing divergence corroborated against peer corridors or authenticity risk signals.';
         }
       }
     }
@@ -682,8 +840,8 @@ export class DecoupledTrustEngine {
       key: 'pricing',
       title: 'Price Corridor Modality',
       modality_name: 'Price Corridor Modality',
-      status: listing_authenticity.status === 'ASSESSED' ? 'EVALUATED' : 'UNASSESSED',
-      raw_score: listing_authenticity.score,
+      status: pricingStatus,
+      raw_score: pricingStatus === 'EVALUATED' ? listing_authenticity.score : null,
       delta: pricingDelta,
       max_pts: 20,
       status_label: pricingLabel,
@@ -693,25 +851,45 @@ export class DecoupledTrustEngine {
     // 2. Seller Reliability Modality
     let sellerDelta = 0;
     let sellerLabel = 'Unassessed';
-    let sellerDesc = 'Seller details could not be extracted from listing.';
+    let sellerDesc = 'Seller details could not be extracted from listing. Neutral baseline applied (zero score delta).';
     if (seller_reliability.status === 'ASSESSED' && seller_reliability.score !== null) {
       const s = seller_reliability.score;
-      if (s >= 90) {
+      const hasNamedSeller = Boolean(
+        input?.sellerName &&
+        input.sellerName.trim() &&
+        input.sellerName !== 'Third-Party Merchant' &&
+        input.sellerName !== 'Marketplace Seller'
+      );
+
+      const matchedEntity = findVerifiedCorporateEntity(input?.sellerName);
+      const isVerifiedBrandFlagship = Boolean(
+        hasNamedSeller &&
+        (matchedEntity?.entity_type === 'DIRECT_BRAND_MANUFACTURER' ||
+         (input?.url && input.brand && input.url.hostname.toLowerCase().includes(input.brand.toLowerCase())))
+      );
+      const isVerifiedEnterprise = Boolean(
+        hasNamedSeller && !isVerifiedBrandFlagship &&
+        (matchedEntity?.entity_type === 'VERIFIED_ENTERPRISE_MERCHANT' || (s >= 80 && matchedEntity))
+      );
+
+      if (isVerifiedBrandFlagship && s >= 85) {
         sellerDelta = +12;
         sellerLabel = 'Official Brand Flagship';
-        sellerDesc = `Official direct brand merchant: ${input?.sellerName || 'Direct Brand Entity'}. Direct warranty dispatch.`;
-      } else if (s >= 80) {
-        sellerDelta = +8;
-        sellerLabel = 'Platform-Fulfilled';
-        sellerDesc = 'Marketplace-managed warehouse dispatch with verified return governance.';
-      } else if (s >= 65) {
-        sellerDelta = +2;
-        sellerLabel = 'Verified Third-Party';
-        sellerDesc = 'Standard independent merchant profile with marketplace governance.';
-      } else if (s >= 45) {
+        sellerDesc = `Official direct brand merchant: "${input?.sellerName || 'Direct Brand Entity'}". Direct warranty dispatch.`;
+      } else if (isVerifiedEnterprise && s >= 75) {
+        sellerDelta = +6;
+        sellerLabel = 'Verified Enterprise Merchant';
+        sellerDesc = `Audited enterprise corporate retailer: "${input?.sellerName}". Verified corporate governance.`;
+      } else if (s >= 45 || !hasNamedSeller) {
+        sellerDelta = 0; // Unverified or unextracted seller is strictly NEUTRAL (Delta = 0)
+        sellerLabel = hasNamedSeller ? 'Unverified Third-Party (Neutral)' : 'Unextracted Seller (Neutral)';
+        sellerDesc = hasNamedSeller
+          ? `Independent merchant profile "${input?.sellerName}". Lacks independent corporate verification (CIN/GSTIN unverified); neutral baseline applied (zero score delta).`
+          : 'Seller identity could not be extracted from listing page. Neutral baseline applied (zero score delta); verify merchant credentials before ordering.';
+      } else if (s >= 35) {
         sellerDelta = -6;
-        sellerLabel = 'Unverified Third-Party';
-        sellerDesc = 'Merchant lacks tenure or verified public corporate registration history.';
+        sellerLabel = 'Below-Average Merchant';
+        sellerDesc = 'Merchant customer rating below standard threshold; elevated fulfillment risk.';
       } else {
         sellerDelta = -16;
         sellerLabel = 'Substandard Merchant';
@@ -736,11 +914,15 @@ export class DecoupledTrustEngine {
     let reviewDesc = 'Zero-penalty invariant active: No customer reviews available, zero score penalty applied.';
     if (product_quality.status === 'ASSESSED' && product_quality.score !== null) {
       const s = product_quality.score;
-      if (s >= 80) {
+      if (s >= 82) {
         reviewDelta = +14;
         reviewLabel = `${s}% Buyer Satisfaction`;
         reviewDesc = 'Consistently positive product feedback across verified buyer reviews and ratings.';
-      } else if (s >= 65) {
+      } else if (s >= 72) {
+        reviewDelta = +10;
+        reviewLabel = `${s}% Strong Satisfaction`;
+        reviewDesc = 'Predominantly positive customer feedback and strong product ratings.';
+      } else if (s >= 60) {
         reviewDelta = +4;
         reviewLabel = `${s}% Baseline Satisfaction`;
         reviewDesc = 'Acceptable customer feedback with minor recurring concerns.';
@@ -803,37 +985,85 @@ export class DecoupledTrustEngine {
     });
 
     // 5. Computer Vision Modality
+    // Requirements:
+    // 1. CLIP category classification must not be treated as authenticity evidence.
+    // 2. Laplacian sharpness must not increase authenticity confidence.
+    // 3. Exact-model visual comparison may contribute ONLY when an independent, relevant manufacturer reference image is available (similarity >= 90%).
+    // 4. Mode B listing forensics (no manufacturer spec) must remain neutral (Delta = 0).
+    // 5. Missing image must not penalize (Zero-Penalty Invariant: Delta = 0).
     const isVisionProvided = Boolean(input?.hasVisionProvided);
-    const visionDelta = isVisionProvided ? +4 : 0;
+    const hasVisualComparison = Boolean(input?.hasVisualComparison && (input?.visualComparisonSimilarity ?? 0) >= 90);
+
+    let visionDelta = 0;
+    let visionStatus: 'EVALUATED' | 'NOT_PROVIDED' | 'UNASSESSED' = 'NOT_PROVIDED';
+    let visionRawScore: number | null = null;
+    let visionLabel = 'Zero-Penalty Invariant';
+    let visionDesc = 'Zero-penalty invariant active: No packaging image submitted, zero score penalty applied.';
+
+    if (hasVisualComparison) {
+      visionDelta = +4;
+      visionStatus = 'EVALUATED';
+      visionRawScore = input?.visualComparisonSimilarity ?? 95;
+      visionLabel = 'Manufacturer Spec Match';
+      visionDesc = `Independent manufacturer specification reference match confirmed (${visionRawScore}% visual concordance).`;
+    } else if (isVisionProvided) {
+      visionDelta = 0; // Mode B Listing Forensics is NEUTRAL! CLIP & sharpness do not prove authenticity
+      visionStatus = 'EVALUATED';
+      visionRawScore = 50;
+      visionLabel = 'Mode B Forensics (Neutral)';
+      visionDesc = 'Listing photo inspected for technical sharpness and category consistency. No independent manufacturer catalog reference image available; authenticity cannot be established from listing images alone (zero penalty applied). CLIP classification and image sharpness do not constitute authenticity proof.';
+    }
+
     contributions.push({
       key: 'vision',
       title: 'Computer Vision & Hashing',
       modality_name: 'Computer Vision (ZeroGPU CLIP / Offline ResNet-18)',
-      status: isVisionProvided ? 'EVALUATED' : 'NOT_PROVIDED',
-      raw_score: isVisionProvided ? 85 : null,
+      status: visionStatus,
+      raw_score: visionRawScore,
       delta: visionDelta,
       max_pts: 10,
-      status_label: isVisionProvided ? 'CLIP / ResNet-18 Match' : 'Zero-Penalty Invariant',
-      description: isVisionProvided
-        ? 'Live ZeroGPU CLIP (ViT-B/32) forward pass and offline ResNet-18 catalog embeddings match. Visual similarity indicates image design consistency only — not physical merchandise authenticity.'
-        : 'Zero-penalty invariant active: No packaging image submitted, zero score penalty applied.',
+      status_label: visionLabel,
+      description: visionDesc,
     });
 
     // 6. Packaging OCR Modality
+    // Requirements:
+    // 1. OCR extraction alone without statutory metrology match must NOT establish authenticity (Delta = 0).
+    // 2. Verified Legal Metrology match (MRP, batch code, manufacturer) contributes +2.
+    // 3. Missing OCR does not penalize (Zero-Penalty Invariant: Delta = 0).
     const isOcrExtracted = Boolean(input?.hasOcrExtracted);
-    const ocrDelta = isOcrExtracted ? +3 : 0;
+    const hasVerifiedOcrMetrology = Boolean(input?.hasVerifiedOcrMetrology);
+
+    let ocrDelta = 0;
+    let ocrStatus: 'EVALUATED' | 'NOT_PROVIDED' | 'UNASSESSED' = 'NOT_PROVIDED';
+    let ocrRawScore: number | null = null;
+    let ocrLabel = 'Zero-Penalty Invariant';
+    let ocrDesc = 'Zero-penalty invariant active: No packaging OCR extracted, zero score penalty applied.';
+
+    if (hasVerifiedOcrMetrology) {
+      ocrDelta = +2;
+      ocrStatus = 'EVALUATED';
+      ocrRawScore = 90;
+      ocrLabel = 'Legal Metrology Corroborated';
+      ocrDesc = 'Statutory declarations (MRP, batch code, manufacturer) corroborated against legal metrology records.';
+    } else if (isOcrExtracted) {
+      ocrDelta = 0; // OCR text detected without statutory metrology corroboration is NEUTRAL
+      ocrStatus = 'EVALUATED';
+      ocrRawScore = 50;
+      ocrLabel = 'OCR Text Detected (Neutral)';
+      ocrDesc = 'Text extracted from packaging or listing image via OCR. OCR extraction alone without independent statutory metrology corroboration does not establish merchandise authenticity.';
+    }
+
     contributions.push({
       key: 'ocr',
       title: 'Packaging OCR & Metrology',
       modality_name: 'Packaging OCR Metrology',
-      status: isOcrExtracted ? 'EVALUATED' : 'NOT_PROVIDED',
-      raw_score: isOcrExtracted ? 90 : null,
+      status: ocrStatus,
+      raw_score: ocrRawScore,
       delta: ocrDelta,
       max_pts: 10,
-      status_label: isOcrExtracted ? 'Statutory Declarations Clear' : 'Zero-Penalty Invariant',
-      description: isOcrExtracted
-        ? 'Packaging declarations (MRP, batch code) extracted via Tesseract OCR against Legal Metrology 2011.'
-        : 'Zero-penalty invariant active: No packaging image submitted, zero score penalty applied.',
+      status_label: ocrLabel,
+      description: ocrDesc,
     });
 
     const sumDeltas = contributions.reduce((acc, c) => acc + c.delta, 0);
@@ -861,19 +1091,23 @@ export class DecoupledTrustEngine {
       nonMaskingApplied = true;
       nonMaskingReason = `Critical risk detected in ${minScoreItem.name} (${minScoreItem.score}/100). High scores in platform legitimacy or other dimensions cannot mask high defect or authenticity risk.`;
 
-      // Cap trust score strictly: cannot exceed weakest critical dimension score + 6
-      const cap = Math.min(minScoreItem.score + 6, 45);
+      // Cap trust score strictly: cannot exceed weakest critical dimension score + 8
+      const cap = Math.min(minScoreItem.score + 8, 48);
       if (rawSubtotal > cap) {
         nonMaskingPenalty = cap - rawSubtotal;
         finalScore = cap;
       }
       overallRiskLevel = minScoreItem.score < 25 ? 'CRITICAL_RISK' : 'HIGH_OBSERVED_RISK';
     } else {
-      // Sparse Evidence Guard
-      if (isSparseEvidence && rawSubtotal > 68) {
-        sparseEvidenceApplied = true;
-        sparseEvidencePenalty = 68 - rawSubtotal;
-        finalScore = 68;
+      // Dynamic Sparse Evidence Guard based on coverage deficit rather than hardcoded 68 clamp
+      if (isSparseEvidence) {
+        const coverageDeficit = Math.max(0, 100 - coveragePercent);
+        const dynamicPenalty = Math.round((coverageDeficit / 100) * 12);
+        if (dynamicPenalty > 0) {
+          sparseEvidenceApplied = true;
+          sparseEvidencePenalty = -dynamicPenalty;
+          finalScore = Math.max(25, rawSubtotal - dynamicPenalty);
+        }
       }
 
       if (finalScore >= 78) {
@@ -885,9 +1119,13 @@ export class DecoupledTrustEngine {
       }
     }
 
-    // Recommendation logic
+    // Recommendation logic: Enforce Sparse Evidence and Unassessed Core Dimension Restrictions
     let recommendation: FiveDimensionTrustResult['recommendation'];
     let rationale: string;
+
+    const isSmallReviewSample = input?.reviewCount !== undefined && input.reviewCount < 5;
+    const isSellerUnassessed = seller_reliability.status === 'UNASSESSED' || seller_reliability.score === null;
+    const isManufacturerSpecUnavailable = !hasVisualComparison;
 
     if (coveragePercent < 50 || assessedDimensions.length <= 1) {
       recommendation = 'INSUFFICIENT_EVIDENCE';
@@ -904,18 +1142,31 @@ export class DecoupledTrustEngine {
         rationale = `Assessment is based on sparse evidence (${coveragePercent}% coverage) with self-reported pricing and unverified customer reviews. Trust score capped at ${finalScore}/100. Proceed with caution.`;
       } else if (isSparseEvidence && product_quality.score === null) {
         rationale = `Assessment is based on sparse evidence (${coveragePercent}% coverage). Customer reviews and empirical product quality are unassessed. Proceed with caution.`;
+      } else if (isSellerUnassessed) {
+        rationale = `Assessment is based on partial evidence (${coveragePercent}% coverage). Merchant track record and seller governance are unassessed. Proceed with caution.`;
+      } else if (isSmallReviewSample) {
+        rationale = `Assessment is based on verified pricing and platform evidence, but customer review sample (N=${input?.reviewCount}) is preliminary. Proceed with caution.`;
       } else if (isSparseEvidence) {
         rationale = `Assessment is based on partial evidence (${coveragePercent}% coverage). Merchant track record or product data is unverified. Proceed with caution.`;
       } else {
         rationale = 'Listing is generally acceptable, but minor concerns or missing secondary data warrant review.';
       }
     } else {
-      // Minimal Risk band: Guard against sparse evidence masking
+      // Minimal Risk band (finalScore >= 78): Guard against sparse evidence and unassessed core dimensions masking
       if (isSparseEvidence) {
         recommendation = 'PROCEED_WITH_CAUTION';
         rationale = isManualPrice
           ? `Assessment is based on sparse evidence (${coveragePercent}% coverage) with self-reported pricing. Empirical product quality is unassessed. Trust score capped at ${finalScore}/100. Proceed with caution.`
-          : `Assessment is based on partial evidence (${coveragePercent}% coverage). While platform parameters are healthy, empirical product quality is unassessed. Proceed with caution.`;
+          : `Assessment is based on partial evidence (${coveragePercent}% coverage; ${isSellerUnassessed ? 'seller unassessed' : isSmallReviewSample ? `review sample N=${input?.reviewCount} is preliminary` : 'secondary evidence missing'}). Proceed with caution.`;
+      } else if (product_quality.score === null) {
+        recommendation = 'PROCEED_WITH_CAUTION';
+        rationale = `Assessment is based on verified platform, seller governance, and pricing corridor evidence (75% coverage). Customer reviews and empirical product quality are unassessed. Proceed with caution.`;
+      } else if (isSellerUnassessed) {
+        recommendation = 'PROCEED_WITH_CAUTION';
+        rationale = `Assessment is based on verified platform, product reviews, and pricing corridor evidence. Merchant track record and seller governance are unassessed. Proceed with caution.`;
+      } else if (isSmallReviewSample) {
+        recommendation = 'PROCEED_WITH_CAUTION';
+        rationale = `Assessment is based on verified pricing and platform evidence, but customer review sample (N=${input?.reviewCount}) is preliminary and not statistically representative. Proceed with caution.`;
       } else {
         recommendation = 'PROCEED_CONFIDENTLY';
         rationale = 'All evaluated dimensions indicate healthy parameters, verified seller governance, and genuine market pricing.';

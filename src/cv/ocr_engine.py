@@ -198,30 +198,30 @@ class WordBox:
 @dataclass
 class OCRConfidenceRecord:
     """Field-level OCR extraction confidence and validation breakdown."""
-    overall_text_confidence: float
+    overall_text_confidence: Optional[float]
     mrp_detected: Optional[float]
-    mrp_confidence: float
+    mrp_confidence: Optional[float]
     net_quantity: Optional[str]
-    net_quantity_confidence: float
+    net_quantity_confidence: Optional[float]
     batch_code: Optional[str]
-    batch_code_confidence: float
+    batch_code_confidence: Optional[float]
     brand_alignment_status: str
-    brand_match_confidence: float
+    brand_match_confidence: Optional[float]
     processing_status: str  # OBSERVED, NO_TEXT_DETECTED, OFFLINE_DEPENDENCY_ABSENT, FILE_NOT_FOUND, PROCESSING_FAILED
     failure_reason: Optional[str] = None
     zero_penalty_applied: bool = True  # Strict Zero-Penalty guarantee: OCR absence/failure never inflates risk
 
     def to_dict(self) -> Dict[str, Any]:
         return {
-            "overall_text_confidence": round(self.overall_text_confidence, 4),
+            "overall_text_confidence": round(self.overall_text_confidence, 4) if self.overall_text_confidence is not None else None,
             "mrp_detected": self.mrp_detected,
-            "mrp_confidence": round(self.mrp_confidence, 4),
+            "mrp_confidence": round(self.mrp_confidence, 4) if self.mrp_confidence is not None else None,
             "net_quantity": self.net_quantity,
-            "net_quantity_confidence": round(self.net_quantity_confidence, 4),
+            "net_quantity_confidence": round(self.net_quantity_confidence, 4) if self.net_quantity_confidence is not None else None,
             "batch_code": self.batch_code,
-            "batch_code_confidence": round(self.batch_code_confidence, 4),
+            "batch_code_confidence": round(self.batch_code_confidence, 4) if self.batch_code_confidence is not None else None,
             "brand_alignment_status": self.brand_alignment_status,
-            "brand_match_confidence": round(self.brand_match_confidence, 4),
+            "brand_match_confidence": round(self.brand_match_confidence, 4) if self.brand_match_confidence is not None else None,
             "processing_status": self.processing_status,
             "failure_reason": self.failure_reason,
             "zero_penalty_applied": self.zero_penalty_applied,
@@ -307,16 +307,18 @@ class PhysicalOCREngine:
             std_status = "PROCESSING_FAILED"
 
         mrp_val = raw_result.get("extracted_mrp")
-        mrp_conf = 0.95 if mrp_val is not None and mrp_val > 0 else 0.0
+        mrp_conf = 0.95 if mrp_val is not None and mrp_val > 0 else None
 
         qty_val = raw_result.get("extracted_net_quantity")
-        qty_conf = 0.90 if qty_val is not None else 0.0
+        qty_conf = 0.90 if qty_val is not None else None
 
         batch_val = raw_result.get("extracted_batch_code")
-        batch_conf = 0.85 if batch_val is not None else 0.0
+        batch_conf = 0.85 if batch_val is not None else None
 
-        brand_conf = float(raw_result.get("brand_confidence", 0.0))
-        text_conf = float(raw_result.get("confidence", 0.0))
+        raw_brand_conf = raw_result.get("brand_confidence")
+        brand_conf = float(raw_brand_conf) if isinstance(raw_brand_conf, (int, float)) else None
+        raw_text_conf = raw_result.get("confidence")
+        text_conf = float(raw_text_conf) if isinstance(raw_text_conf, (int, float)) else None
 
         return OCRConfidenceRecord(
             overall_text_confidence=text_conf,
@@ -368,13 +370,13 @@ class PhysicalOCREngine:
                 "detected_text": "",
                 "word_count": 0,
                 "words": [],
-                "confidence": 0.0,
+                "confidence": None,
                 "engine": self.engine_name,
                 "engine_version": "1.1.0",
                 "detected_language": "en",
                 "brand_tokens_detected": [],
                 "brand_alignment_status": "IMAGE_FILE_NOT_FOUND",
-                "brand_confidence": 0.0,
+                "brand_confidence": None,
                 "extracted_mrp": None,
                 "extracted_net_quantity": None,
                 "extracted_batch_code": None,
@@ -390,13 +392,13 @@ class PhysicalOCREngine:
                 "detected_text": "",
                 "word_count": 0,
                 "words": [],
-                "confidence": 0.0,
+                "confidence": None,
                 "engine": "none",
                 "engine_version": "1.1.0",
                 "detected_language": "en",
                 "brand_tokens_detected": [],
                 "brand_alignment_status": "OCR_UNAVAILABLE_ON_PLATFORM",
-                "brand_confidence": 0.0,
+                "brand_confidence": None,
                 "extracted_mrp": None,
                 "extracted_net_quantity": None,
                 "extracted_batch_code": None,
@@ -433,19 +435,29 @@ class PhysicalOCREngine:
                             "h": box.get("height", 0.0),
                         })
                 word_count = len(words)
-                confidence = 0.95 if word_count > 0 else 0.0
+                confidence = None  # Windows WinRT OCR does not expose per-token confidence logits
                 engine_label = "winocr-winrt"
 
             elif self._tesseract_available:
                 # Execute cross-platform Tesseract
                 data = self._pytesseract.image_to_data(pil_img, output_type=self._pytesseract.Output.DICT)
                 toks = []
+                tess_confs: List[float] = []
                 for i in range(len(data.get("text", []))):
                     txt = str(data["text"][i]).strip()
                     if txt:
                         toks.append(txt)
+                        raw_c = data.get("conf", [None])[i] if "conf" in data and i < len(data["conf"]) else None
+                        tok_conf: Optional[float] = None
+                        try:
+                            if raw_c is not None and float(raw_c) >= 0:
+                                tok_conf = float(raw_c) / 100.0
+                                tess_confs.append(tok_conf)
+                        except (TypeError, ValueError):
+                            tok_conf = None
                         words.append({
                             "text": txt,
+                            "confidence": tok_conf,
                             "x": float(data["left"][i]),
                             "y": float(data["top"][i]),
                             "w": float(data["width"][i]),
@@ -453,7 +465,7 @@ class PhysicalOCREngine:
                         })
                 detected_text = " ".join(toks).strip()
                 word_count = len(words)
-                confidence = 0.90 if word_count > 0 else 0.0
+                confidence = float(np.mean(tess_confs)) if tess_confs else None
                 engine_label = "pytesseract"
 
             elif self._easyocr_available:
@@ -467,7 +479,7 @@ class PhysicalOCREngine:
                     if len(item) >= 2:
                         bbox = item[0]
                         txt = str(item[1]).strip()
-                        conf = float(item[2]) if len(item) >= 3 else 0.85
+                        conf = float(item[2]) if len(item) >= 3 and item[2] is not None else None
                         if txt:
                             toks.append(txt)
                             xs = [pt[0] for pt in bbox]
@@ -485,11 +497,12 @@ class PhysicalOCREngine:
                             })
                 detected_text = " ".join(toks).strip()
                 word_count = len(words)
-                confidence = float(np.mean([w["confidence"] for w in words])) if words else 0.0
+                valid_confs = [w["confidence"] for w in words if w.get("confidence") is not None]
+                confidence = float(np.mean(valid_confs)) if valid_confs else None
                 engine_label = "easyocr"
             else:
                 word_count = 0
-                confidence = 0.0
+                confidence = None
 
             # Evaluate Brand Tokens via fuzzy & exact matcher
             alignment, brand_tokens, brand_conf = PackagingBrandMatcher.match_brand(

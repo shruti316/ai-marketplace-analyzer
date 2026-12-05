@@ -1,0 +1,16 @@
+{
+  "model_type": "CLIP_VIT_B32_VISION_INT8",
+  "model_version": "1.0.0",
+  "upstream_model": "openai/clip-vit-base-patch32",
+  "vision_parameters": 87849216,
+  "embedding_dimension": 512,
+  "onnx_artifact": "clip_vision_int8.onnx",
+  "int8_file_size_bytes": 95834848,
+  "int8_file_size_mb": 91.4,
+  "sha256": "0e57a6693f76249f564e672420de0c7b8bb3d55bdcbcb080499559eddeea9967",
+  "cold_start_time_sec": 0.397,
+  "peak_rss_mb": 616.02,
+  "avg_cpu_latency_ms": 38.44,
+  "l2_norm_verified": 1.0,
+  "exported_at": "2026-11-30T13:08:06Z"
+}

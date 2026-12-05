@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+﻿import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Command } from 'cmdk';
 import {
@@ -41,11 +41,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-[#16131F]/30 backdrop-blur-sm animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-[#39322D]/25 backdrop-blur-sm animate-fadeIn"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl bg-white/95 backdrop-blur-2xl border border-[var(--line)] rounded-2xl shadow-[0_24px_64px_rgba(22,19,31,0.18)] overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className="w-full max-w-xl bg-[#FFFCF8]/95 backdrop-blur-2xl border border-[#E8DED3] rounded-2xl shadow-[0_24px_64px_rgba(57,50,45,0.14)] overflow-hidden animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -53,14 +53,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
       >
         <Command label="TrustSphere Command Menu" className="w-full">
           {/* Search Input Bar */}
-          <div className="flex items-center px-4 py-3.5 border-b border-[var(--line)] gap-3">
-            <Search className="w-4 h-4 text-[var(--text-3)] shrink-0" />
+          <div className="flex items-center px-4 py-3.5 border-b border-[#E8DCD0] gap-3">
+            <Search className="w-4 h-4 text-[#82776E] shrink-0" />
             <Command.Input
               autoFocus
               placeholder="Type a command, route, or quick action..."
-              className="w-full bg-transparent text-sm text-[var(--ink)] placeholder:text-[var(--text-3)] outline-none border-none font-medium"
+              className="w-full bg-transparent text-sm text-[#39322D] placeholder:text-[#82776E] outline-none border-none font-medium"
             />
-            <kbd className="hidden sm:inline-flex items-center px-2 py-0.5 rounded bg-[#F8EDF2] border border-[var(--line)] text-[10px] font-mono text-[var(--text-3)] font-semibold">
+            <kbd className="hidden sm:inline-flex items-center px-2 py-0.5 rounded bg-[#F1E8DD] border border-[#E8DCD0] text-[10px] font-mono text-[#82776E] font-semibold">
               ESC
             </kbd>
           </div>
@@ -152,7 +152,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
                 className="flex items-center justify-between px-3 py-2 rounded-xl text-xs text-[var(--ink)] cursor-pointer hover:bg-[var(--heather)]/40 transition-colors aria-selected:bg-[var(--heather)]/60 aria-selected:text-[var(--ink)]"
               >
                 <div className="flex items-center gap-2.5">
-                  <Package className="w-3.5 h-3.5 text-[#12A36B]" />
+                  <Package className="w-3.5 h-3.5 text-[#5B7D65]" />
                   <span>Compare Jackets: Kotty vs Tokyo Talkies</span>
                 </div>
                 <ArrowRight className="w-3 h-3 text-[var(--text-3)]" />
@@ -163,7 +163,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
                 className="flex items-center justify-between px-3 py-2 rounded-xl text-xs text-[var(--ink)] cursor-pointer hover:bg-[var(--heather)]/40 transition-colors aria-selected:bg-[var(--heather)]/60 aria-selected:text-[var(--ink)]"
               >
                 <div className="flex items-center gap-2.5">
-                  <Package className="w-3.5 h-3.5 text-[#12A36B]" />
+                  <Package className="w-3.5 h-3.5 text-[#5B7D65]" />
                   <span>Compare Skincare: Plum vs Cetaphil Face Wash</span>
                 </div>
                 <ArrowRight className="w-3 h-3 text-[var(--text-3)]" />

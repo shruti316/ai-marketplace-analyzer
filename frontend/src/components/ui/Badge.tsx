@@ -10,15 +10,15 @@ export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
 export const Badge = React.forwardRef<HTMLSpanElement, BadgeProps>(
   ({ className, variant = 'default', size = 'md', children, ...props }, ref) => {
     const variants = {
-      default: 'bg-[var(--heather)]/60 text-[var(--accent)] border-[var(--line)]',
-      teal: 'bg-[var(--heather)]/60 text-[var(--accent)] border-[var(--line)]',
-      navy: 'bg-[var(--canvas)] text-[#16131F] border-[var(--line)]',
-      sage: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-      lavender: 'bg-[#F0D9E4]/60 text-[#4A3F4B] border-[#C1A0AC]/30',
-      'risk-low': 'bg-emerald-50 text-emerald-800 border-emerald-200',
-      'risk-moderate': 'bg-amber-50 text-amber-800 border-amber-200',
-      'risk-elevated': 'bg-rose-50 text-rose-800 border-rose-200',
-      'risk-sparse': 'bg-slate-100 text-slate-700 border-slate-200',
+      default: 'bg-[#EADDE0]/70 text-[#51463E] border-[#DDD0D3]',
+      teal: 'bg-[#DCE3D8] text-[#35543E] border-[#C1D0BC]',
+      navy: 'bg-[#F1E8DD] text-[#39322D] border-[#E8DCD0]',
+      sage: 'bg-[#DCE3D8] text-[#35543E] border-[#C1D0BC]',
+      lavender: 'bg-[#EADDE0]/70 text-[#51463E] border-[#DDD0D3]',
+      'risk-low': 'bg-[#DCE3D8] text-[#35543E] border-[#C1D0BC]',
+      'risk-moderate': 'bg-[#F5E9D3] text-[#7F531D] border-[#E5CFA8]',
+      'risk-elevated': 'bg-[#F4DFDB] text-[#8E3D31] border-[#E0BFB8]',
+      'risk-sparse': 'bg-[#EFE7DF] text-[#51463E] border-[#E8DCD0]',
     };
 
     const sizes = {

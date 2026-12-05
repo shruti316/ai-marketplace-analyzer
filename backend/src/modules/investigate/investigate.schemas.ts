@@ -71,8 +71,12 @@ export const investigateAdhocSchema = z.object({
       z.object({
         rating: z.preprocess(sanitizeNumber, z.number().optional()),
         review_text: z.string(),
+        reviewer_name: z.string().optional(),
+        date: z.string().optional(),
         verified_purchase: z.boolean().optional(),
-      })
+        source_type: z.string().optional(),
+        product_model: z.string().optional(),
+      }).passthrough()
     ),
   ]).optional(),
   images: z.array(z.string()).optional(),
@@ -83,6 +87,8 @@ export type InvestigateAdhocInput = z.infer<typeof investigateAdhocSchema>;
 export const assistantChatSchema = z.object({
   query: z.string().min(1, 'Query is required').max(1000, 'Query cannot exceed 1000 characters'),
   canonical_product_id: z.preprocess(sanitizeString, z.string().max(100).optional()),
+  investigation_id: z.preprocess(sanitizeString, z.string().max(100).optional()),
+  report_context: z.record(z.unknown()).optional(),
   conversation_history: z.array(
     z.object({
       role: z.enum(['user', 'assistant', 'system']),
@@ -102,6 +108,7 @@ export const pipelineInvestigationSchema = z.object({
     (val) => (typeof val === 'string' && val.trim().length > 0 ? val : undefined),
     z.string().max(15 * 1024 * 1024, 'Payload exceeds 15MB limit').optional()
   ),
+  packaging_images: z.array(z.string().max(15 * 1024 * 1024)).max(6).optional(),
   product_title: z.preprocess(sanitizeString, z.string().max(500).optional()),
   brand: z.preprocess(sanitizeString, z.string().max(100).optional()),
   category: z.preprocess(sanitizeString, z.string().max(100).optional()),
@@ -115,8 +122,12 @@ export const pipelineInvestigationSchema = z.object({
       z.object({
         rating: z.preprocess(sanitizeNumber, z.number().optional()),
         review_text: z.string(),
+        reviewer_name: z.string().optional(),
+        date: z.string().optional(),
         verified_purchase: z.boolean().optional(),
-      })
+        source_type: z.string().optional(),
+        product_model: z.string().optional(),
+      }).passthrough()
     ),
   ]).optional(),
   specifications: z.record(z.string(), z.string()).optional(),

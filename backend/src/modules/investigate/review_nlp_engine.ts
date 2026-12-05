@@ -23,6 +23,7 @@ export type ReviewValidationStatus = 'VERIFIED_CORRESPONDENCE' | 'MODEL_MISMATCH
 
 export interface ReviewItem {
   review_text: string;
+  review_title?: string;
   rating?: number; // 1 to 5
   reviewer_name?: string;
   date?: string;
@@ -31,9 +32,10 @@ export interface ReviewItem {
   source_marketplace?: string;
   source_url?: string;
   product_model?: string;
-  retrieval_method?: 'AUTOMATED_SCRAPE' | 'MANUAL_IMPORT' | 'CATALOG_INDEX' | 'FIXTURE';
+  retrieval_method?: 'AUTOMATED_SCRAPE' | 'MANUAL_IMPORT' | 'CATALOG_INDEX' | 'FIXTURE' | 'DOM_CLIENT_EXTRACTION';
   retrieval_timestamp?: string;
-  validation_status?: ReviewValidationStatus;
+  validation_status?: ReviewValidationStatus | 'DUPLICATE_QUARANTINED' | 'LOW_ENTROPY_QUARANTINED';
+  review_hash?: string;
 }
 
 export interface AspectFinding {
@@ -44,9 +46,14 @@ export interface AspectFinding {
   mention_count: number;
   positive_mentions: number;
   negative_mentions: number;
-  sentiment_label: 'POSITIVE' | 'NEUTRAL' | 'CONCERN' | 'NO_DATA';
+  sentiment_label: 'POSITIVE' | 'NEGATIVE' | 'NEUTRAL' | 'MIXED' | 'CONCERN' | 'NO_DATA';
   defect_risk_level: 'LOW' | 'MODERATE' | 'HIGH';
   status: 'EVALUATED' | 'NO_DATA';
+  confidence?: number;
+  evidence_span?: string | null;
+  evidence_spans?: string[];
+  supporting_reviews_count?: number;
+  contradictory_evidence?: string[];
   top_complaints: string[];
   top_praises: string[];
 }
@@ -81,6 +88,8 @@ export interface ReviewNlpReport {
   published_review_count?: number | null;
   retrieved_review_count: number;
   reviews_analyzed_count: number;
+  unique_reviews_count: number;
+  sample_size_warning?: string | null;
   overall_sentiment_score: number | null; // -1.0 to +1.0
   satisfaction_index: number | null; // 0 to 100
   sentiment_distribution: {
@@ -95,6 +104,7 @@ export interface ReviewNlpReport {
     duplicate_clusters_found: number;
     duplicate_reviews_count: number;
     is_suspicious_clustering: boolean;
+    similarity_methods_applied?: string[];
   };
   suspicious_patterns: {
     rating_review_dissonance_detected: boolean;
@@ -108,6 +118,14 @@ export interface ReviewNlpReport {
   complaints: string[];
   confidence_score: number; // 0 to 1.0
   limitations: string[];
+  analysis_method?: string;
+  neural_model_status?: {
+    model: string;
+    weights_present: boolean;
+    supervised_heads_trained: boolean;
+    active_in_production: boolean;
+    note: string;
+  };
 }
 
 // ============================================================================
@@ -165,8 +183,18 @@ const POSITIVE_LEXICON: Record<string, number> = {
   better: 0.65,
   promptly: 0.7,
   undamaged: 0.75,
+  vibrant: 0.85,
+  lasting: 0.75,
+  lasts: 0.75,
+  'lasts 48 hours': 0.9,
+  'crystal clear': 0.85,
+  'solid clasp': 0.8,
+  'well made': 0.85,
+  'worth the price': 0.85,
+  'arch support': 0.8,
   // Hinglish
   'paisa vasool': 0.9,
+  'paisa wasool': 0.9,
   badiya: 0.85,
   badhiya: 0.85,
   mast: 0.8,
@@ -176,6 +204,18 @@ const POSITIVE_LEXICON: Record<string, number> = {
   jabardast: 0.9,
   asli: 0.85,
   sahi: 0.7,
+  accha: 0.75,
+  achha: 0.75,
+  acche: 0.75,
+  achhe: 0.75,
+  acchi: 0.75,
+  achhi: 0.75,
+  'acchi hai': 0.75,
+  'accha hai': 0.75,
+  'achhi hai': 0.75,
+  'achha hai': 0.75,
+  sundar: 0.8,
+  sunder: 0.8,
   theek: 0.15,
   'theek hai': 0.15,
   'bahut accha': 0.9,
@@ -214,6 +254,13 @@ const POSITIVE_LEXICON: Record<string, number> = {
   'बेहतर': 0.8,
   'जचता': 0.75,
   'जचती': 0.75,
+  'not bad at all': 0.7,
+  'not bad': 0.45,
+  'battery backup toh mast': 0.85,
+  'battery backup mast': 0.85,
+  'looks good': 0.75,
+  'look good': 0.75,
+  'looks nice': 0.7,
 };
 
 const NEGATIVE_LEXICON: Record<string, number> = {
@@ -244,6 +291,27 @@ const NEGATIVE_LEXICON: Record<string, number> = {
   poor: -0.7,
   cheap: -0.6,
   faulty: -0.8,
+  frustrating: -0.85,
+  frustrated: -0.85,
+  uncomfortable: -0.8,
+  stiff: -0.65,
+  'came off': -0.85,
+  'stitching came off': -0.9,
+  drops: -0.6,
+  'drops repeatedly': -0.85,
+  'painfully slow': -0.9,
+  'too small': -0.7,
+  'small compared': -0.65,
+  weak: -0.6,
+  'weak hai': -0.65,
+  'chori ka': -0.95,
+  'nikal gaya': -0.85,
+  dheela: -0.6,
+  dhila: -0.6,
+  'उखड़ गया': -0.9,
+  'उखड़': -0.85,
+  'ढीला': -0.6,
+  'कमजोर': -0.7,
   slow: -0.5,
   laggy: -0.6,
   overheating: -0.7,
@@ -328,13 +396,61 @@ const NEGATIVE_LEXICON: Record<string, number> = {
   'नुकसान': -0.8,
   'कचरा': -0.85,
   'लूट': -0.9,
+  'paisa vasool nahi': -0.9,
+  'paisa vasool nhi': -0.9,
+  'paisa wasool nahi': -0.9,
+  'paise vasool nahi': -0.9,
+  'paise vasool nhi': -0.9,
+  'sahi nahi': -0.85,
+  'sahi nhi': -0.85,
+  'sahi nahi hai': -0.85,
+  'sahi nhi hai': -0.85,
+  'fitting sahi nahi': -0.85,
+  'fitting sahi nhi': -0.85,
+  'accha nahi': -0.85,
+  'achha nahi': -0.85,
+  'accha nhi': -0.85,
+  'achha nhi': -0.85,
+  'accha nahi hai': -0.85,
+  'achha nahi hai': -0.85,
+  'pasand nahi': -0.8,
+  'pasand nhi': -0.8,
+  'do din mein kharab': -0.95,
+  'do din me kharab': -0.95,
+  'do din mein kharab ho gaya': -0.95,
+  'do din me kharab ho gaya': -0.95,
+  'ek din mein kharab': -0.95,
+  'kuch din mein kharab': -0.9,
+  'jaldi kharab': -0.9,
+  'jaldi toot gaya': -0.9,
+  'jaldi tut gaya': -0.9,
+  'quality ekdum bekaar': -0.95,
+  'quality ekdum bekar': -0.95,
+  'quality bekar': -0.85,
+  'quality bekaar': -0.85,
+  'ekdum bekar': -0.95,
+  'ekdum bekaar': -0.95,
+  'bilkul bekar': -0.95,
+  'bilkul bekaar': -0.95,
+  'bilkul bakwas': -0.95,
+  'not worth': -0.8,
+  'not worth it': -0.85,
+  'not good': -0.75,
+  'not comfortable': -0.8,
+  'not durable': -0.85,
+  'पैसा वसूल नहीं': -0.9,
+  'अच्छा नहीं': -0.85,
+  'सही नहीं': -0.85,
+  'दो दिन में खराब': -0.95,
+  'जल्दी खराब': -0.9,
+  'काम का नहीं': -0.9,
 };
 
 // Aspect keywords dictionary - 11 Operational Dimensions
 export const ASPECT_KEYWORDS: Record<string, { label: string; aliases?: string[]; keywords: string[] }> = {
   quality: {
     label: 'Product Quality',
-    keywords: ['quality', 'texture', 'color', 'colour', 'finish', 'finishing', 'look', 'feel', 'design', 'aesthetic', 'appearance', 'premium', 'good quality', 'bad quality', 'poor quality', 'accha', 'achha', 'badiya', 'badhiya', 'shandar', 'shaandar', 'mast', 'bekar', 'bekaar', 'ganda', 'ghatiya'],
+    keywords: ['quality', 'texture', 'color', 'colour', 'finish', 'finishing', 'look', 'feel', 'design', 'aesthetic', 'appearance', 'premium', 'good quality', 'bad quality', 'poor quality', 'accha', 'achha', 'bahut accha', 'badiya', 'badhiya', 'shandar', 'shaandar', 'mast', 'bekar', 'bekaar', 'ganda', 'ghatiya', 'not bad at all', 'not bad', 'decent'],
   },
   build_quality: {
     label: 'Material & Build Quality',
@@ -398,26 +514,35 @@ export function getAspectsForCategory(
   const combined = `${category || ''} ${title || ''}`.toLowerCase();
 
   // 1. WATCHES
-  if (combined.match(/\b(watch|watches|smartwatch|analog|quartz|dial|chronograph|timepiece|sonata|titan|casio|fastrack|fossil)\b/)) {
+  if (combined.match(/\b(watch|watches|smartwatch|smart\s*watch|analog|quartz|dial|chronograph|timepiece|sonata|titan|casio|fastrack|fossil)\b/)) {
     return {
       build_quality: {
         label: 'Build Quality',
         aliases: ['material_build', 'quality'],
-        keywords: ['build', 'case', 'brass', 'metal', 'stainless steel', 'glass', 'mineral glass', 'bezel', 'finish', 'finishing', 'casing', 'heavy', 'solid', 'sturdy', 'premium', 'flimsy', 'cheap metal', 'accha', 'badiya', 'bekar', 'ganda'],
+        keywords: ['build', 'case', 'brass', 'metal', 'stainless steel', 'glass', 'mineral glass', 'bezel', 'finish', 'finishing', 'casing', 'heavy', 'solid', 'sturdy', 'premium', 'flimsy', 'cheap metal', 'not bad at all', 'not bad', 'decent'],
       },
-      design: {
+      dial: {
+        label: 'Dial & Aesthetics',
+        aliases: ['design'],
+        keywords: ['dial', 'green dial', 'blue dial', 'black dial', 'hands', 'face', 'numbers', 'index', 'color', 'colour', 'texture'],
+      },
+      appearance: {
         label: 'Design & Aesthetics',
-        keywords: ['design', 'dial', 'green dial', 'color', 'colour', 'look', 'looks', 'appearance', 'aesthetic', 'stylish', 'attractive', 'beautiful', 'shandar', 'mast', 'classy', 'elegant', 'pretty', 'cute', 'finish'],
+        keywords: ['look', 'looks', 'looks good', 'look good', 'appearance', 'aesthetic', 'stylish', 'attractive', 'beautiful', 'shandar', 'mast', 'classy', 'elegant', 'pretty', 'cute', 'design', 'finish', 'लुक', 'सुंदर'],
       },
       comfort: {
         label: 'Comfort & Wearability',
         aliases: ['comfort_usability'],
         keywords: ['comfort', 'comfortable', 'strap', 'metal strap', 'chain', 'clasp', 'mesh', 'fit', 'fitting', 'wrist', 'wear', 'lightweight', 'heavy', 'tight', 'loose', 'pain', 'easy to wear'],
       },
+      strap: {
+        label: 'Strap & Clasp',
+        keywords: ['strap', 'belt', 'metal strap', 'chain', 'clasp', 'buckle', 'mesh', 'leather strap', 'wrist band', 'links', 'loose strap', 'tight strap', 'stiff', 'uncomfortable', 'पट्टा', 'ढीला'],
+      },
       durability: {
         label: 'Durability & Water Resistance',
         aliases: ['durability_reliability'],
-        keywords: ['durability', 'durable', 'scratch', 'water resistant', 'waterproof', 'splash', 'damage', 'lasting', 'long lasting', 'broke', 'broken', 'rust', 'cracked', 'tut gaya', 'toot gaya', 'tuta'],
+        keywords: ['durability', 'durable', 'scratch', 'water resistant', 'waterproof', 'splash', 'damage', 'lasting', 'long lasting', 'broke', 'broken', 'rust', 'cracked', 'tut gaya', 'toot gaya', 'tuta', 'do din mein kharab'],
       },
       timekeeping: {
         label: 'Timekeeping & Accuracy',
@@ -428,83 +553,138 @@ export function getAspectsForCategory(
         aliases: ['battery_power'],
         keywords: ['battery', 'cell', 'quartz movement', 'dead battery', 'battery replacement', 'battery life', 'power', 'battery khatam', 'running'],
       },
-      packaging: {
-        label: 'Packaging & Presentation',
-        aliases: ['packaging_delivery'],
-        keywords: ['box', 'packaging', 'watch box', 'tin', 'cushion', 'pillow', 'seal', 'open', 'tampered', 'carton', 'packed', 'packing', 'damage box', 'gift box'],
-      },
-      delivery: {
-        label: 'Delivery & Transit',
-        keywords: ['delivery', 'courier', 'dispatch', 'arrived', 'shipping', 'fast delivery', 'delayed', 'delay', 'delivered', 'on time', 'late'],
-      },
       seller_experience: {
         label: 'Seller Experience & Authenticity',
         aliases: ['authenticity', 'support'],
-        keywords: ['seller', 'genuine', 'original', 'authentic', 'fake', 'duplicate', 'first copy', 'warranty', 'warranty card', 'service center', 'titan', 'sonata', 'asli', 'nakli', 'authorized', 'bill', 'invoice'],
+        keywords: ['seller', 'genuine', 'original', 'authentic', 'fake', 'duplicate', 'first copy', 'warranty', 'warranty card', 'service center', 'titan', 'sonata', 'asli', 'nakli', 'authorized', 'bill', 'invoice', 'असली', 'वारंटी', 'वारंटी कार्ड'],
+      },
+      value_for_money: {
+        label: 'Value for Money',
+        aliases: ['pricing', 'overall_experience'],
+        keywords: ['good', 'nice', 'super', 'superb', 'awesome', 'great', 'excellent', 'worth', 'value', 'paisa vasool', 'love', 'loved', 'too good', 'very nice', 'best', 'satisfied', 'satisfying', 'happy', 'worth it', 'mast', 'badiya', 'badhiya', 'shandar', 'shaandar', 'ekdum', 'waste', 'bad', 'poor', 'regret', 'not good', 'bekar', 'bekaar', 'ganda', 'ghatiya', 'paisa vasool nahi', 'paisa vasool nhi', 'paisa barbad', 'paise barbad', 'बर्बादी', 'पूरी बर्बादी', 'मत खरीदना'],
       },
     };
   }
 
   // 2. ELECTRONICS
-  if (combined.match(/\b(phone|mobile|smartphone|laptop|earphone|headphone|audio|tws|electronics|camera|tablet|tv|speaker|charger)\b/)) {
+  if (combined.match(/\b(phone|mobile|iphone|ipad|macbook|pixel|oneplus|redmi|xiaomi|smartphone|laptop|earphone|earphones|earbud|earbuds|airdope|airdopes|headphone|headphones|neckband|over-ear|in-ear|audio|tws|soundbar|speaker|speakers|electronics|camera|tablet|tv|monitor|printer|scanner|projector|router|charger|powerbank|trimmer)\b/)) {
     return {
       battery: {
-        label: 'Battery & Power',
+        label: 'Battery Life & Power',
         aliases: ['battery_power'],
-        keywords: ['battery', 'charging', 'charger', 'backup', 'drain', 'drains', 'draining', 'mah', 'power', 'standby', 'battery backup', 'fast charge', 'battery khatam'],
+        keywords: ['battery', 'backup', 'drain', 'drains', 'draining', 'mah', 'power', 'standby', 'battery backup', 'fast charge', 'battery khatam', 'battery backup toh mast', 'battery backup mast', 'backup mast', 'lasts 48 hours', '48 hours', 'playback', 'playtime', 'hours', 'बैटरी', 'बैकअप'],
       },
       performance: {
         label: 'Performance & Speed',
-        keywords: ['performance', 'speed', 'fast', 'slow', 'lag', 'lagging', 'hanging', 'hang', 'smooth', 'processor', 'ram', 'fps', 'multitasking', 'sound', 'bass', 'audio', 'sound quality'],
+        keywords: ['performance', 'speed', 'fast', 'slow', 'lag', 'lagging', 'hanging', 'hang', 'smooth', 'processor', 'ram', 'fps', 'multitasking', 'sound', 'bass', 'audio', 'sound quality', 'volume', 'loud', 'anc', 'noise cancellation', 'noise cancelling', 'clarity', 'treble', 'driver', 'mic', 'microphone', 'साउंड'],
       },
-      heating: {
-        label: 'Heating & Thermal Management',
-        keywords: ['heating', 'heat', 'overheating', 'warm', 'hot', 'garam', 'temperature', 'thermal', 'garam ho raha'],
+      charging: {
+        label: 'Charging & Thermal',
+        aliases: ['heating'],
+        keywords: ['charging', 'charger', 'type c', 'usb-c', 'fast charge', 'heating', 'heat', 'overheating', 'warm', 'hot', 'garam', 'temperature', 'thermal', 'garam ho raha'],
       },
       display: {
         label: 'Display & Screen Quality',
-        keywords: ['display', 'screen', 'amoled', 'lcd', 'brightness', 'colors', 'resolution', 'touch', 'refresh rate', 'clarity', 'glass'],
-      },
-      camera: {
-        label: 'Camera & Imaging',
-        keywords: ['camera', 'photo', 'picture', 'video', 'sensor', 'lens', 'megapixels', 'selfie', 'night mode', 'clarity', 'focus', 'zoom'],
-      },
-      connectivity: {
-        label: 'Connectivity & Network',
-        keywords: ['connectivity', 'bluetooth', 'wifi', 'wi-fi', '5g', '4g', 'network', 'signal', 'range', 'pairing', 'disconnect', 'call quality'],
+        keywords: ['display', 'screen', 'amoled', 'lcd', 'brightness', 'colors', 'resolution', 'touch', 'refresh rate', 'clarity', 'glass', 'vibrant', 'oled', 'डिस्प्ले', 'चमक'],
       },
       build_quality: {
         label: 'Build Quality & Materials',
         aliases: ['material_build'],
-        keywords: ['build', 'material', 'plastic', 'metal', 'glass', 'body', 'cheap plastic', 'solid', 'sturdy', 'build quality', 'finish', 'flimsy'],
+        keywords: ['build', 'material', 'plastic', 'metal', 'glass', 'body', 'cheap plastic', 'solid', 'sturdy', 'build quality', 'finish', 'flimsy', 'standard plastic', 'comfort', 'comfortable', 'ear cup', 'ear tips', 'cushion', 'clamping', 'lightweight', 'not bad at all', 'not bad'],
       },
-      software: {
-        label: 'Software & UI Experience',
-        keywords: ['software', 'ui', 'os', 'android', 'ios', 'update', 'bug', 'bugs', 'crash', 'bloatware', 'ads', 'features', 'interface'],
+      connectivity: {
+        label: 'Connectivity & Network',
+        keywords: ['connectivity', 'bluetooth', 'wifi', 'wi-fi', '5g', '4g', 'network', 'signal', 'range', 'pairing', 'multipoint', 'latency', 'disconnect', 'call quality', 'drops', 'drops repeatedly', 'कनेक्टिविटी', 'ब्लूटूथ'],
+      },
+      reliability: {
+        label: 'Reliability & Durability',
+        aliases: ['durability_reliability'],
+        keywords: ['reliability', 'reliable', 'durability', 'durable', 'lasting', 'life', 'lifespan', 'bug', 'bugs', 'crash', 'freeze', 'restart', 'software', 'update', 'stopped working', 'not working', 'chal nahi raha', 'chalna band', 'defective', 'chori ka', 'maal'],
+      },
+      value_for_money: {
+        label: 'Value for Money',
+        aliases: ['pricing', 'overall_experience'],
+        keywords: ['worth', 'value', 'paisa vasool', 'worth it', 'worth the price', 'totally worth', 'paisa vasool nahi', 'paisa vasool nhi', 'paisa barbad', 'paise barbad', 'overpriced', 'waste of money', 'बर्बादी', 'पूरी बर्बादी', 'मत खरीदना', 'पैसा वसूल', 'super', 'superb', 'awesome', 'great', 'excellent', 'love', 'loved', 'best', 'satisfied', 'satisfying', 'happy', 'mast', 'badiya', 'badhiya', 'shandar', 'shaandar', 'ekdum', 'waste', 'bad', 'poor', 'regret', 'not good', 'bekar', 'bekaar', 'ganda', 'ghatiya'],
       },
     };
   }
 
-  // 3. FASHION & APPAREL
-  if (combined.match(/\b(clothing|apparel|dress|shirt|tshirt|t-shirt|pant|jeans|jacket|coat|saree|kurta|kurti|fashion|hoodie|trouser|shoe|footwear)\b/)) {
+  // 3. FOOTWEAR & SHOES (Sneakers, Formal Shoes, Casual Shoes, Sandals, Flip Flops)
+  if (combined.match(/\b(shoe|shoes|sneaker|sneakers|footwear|runner|running shoes|boot|boots|sandal|sandals|loafer|loafers|flip-?flops?|slipper|slippers|sliders|clogs|crocs|boldstep|red tape|campus|sparx|asian|bata|woodland)\b/)) {
+    return {
+      comfort: {
+        label: 'Comfort & Cushioning',
+        aliases: ['comfort_usability', 'sole_comfort'],
+        keywords: ['sole', 'cushion', 'cushioning', 'insole', 'arch', 'soft', 'comfortable', 'comfort', 'memory foam', 'bounce', 'foam', 'padded', 'uncomfortable', 'hard sole', 'pain', 'walking', 'daily wear', 'soft base', 'dard', 'arch support'],
+      },
+      fit: {
+        label: 'Fit & Sizing',
+        aliases: ['fit_sizing', 'sizing'],
+        keywords: ['fit', 'fitting', 'size', 'sizing', 'tight', 'loose', 'narrow', 'wide', 'toe', 'heel', 'shoe bite', 'bite', 'true to size', 'small', 'large', 'chota', 'bada', 'perfect fit', 'fitting sahi nahi', 'fitting sahi nhi', 'size is small', 'small compared'],
+      },
+      material: {
+        label: 'Material Quality',
+        aliases: ['material_quality', 'material_build'],
+        keywords: ['material', 'leather', 'mesh', 'canvas', 'synthetic', 'upper', 'fabric', 'cloth', 'breathable', 'crease', 'creasing', 'quality', 'premium material', 'cheap material', 'kapda', 'finishing', 'accha', 'achha', 'bahut accha', 'badiya', 'not bad at all', 'not bad', 'shoe is good', 'good only'],
+      },
+      stitching: {
+        label: 'Stitching & Construction',
+        aliases: ['durability_build'],
+        keywords: ['stitching', 'stitch', 'seam', 'seams', 'thread', 'pasting', 'paste', 'sole detachment', 'glue', 'rubber sole', 'loose thread', 'construction', 'gumming', 'came off', 'stitching came off'],
+      },
+      durability: {
+        label: 'Durability & Longevity',
+        aliases: ['durability_reliability'],
+        keywords: ['durability', 'durable', 'lasting', 'long lasting', 'broke', 'broken', 'damage', 'tear', 'rip', 'crack', 'cracked', 'peeling', 'toot gaya', 'tut gaya', 'kharab ho gaya', 'do din mein kharab', 'do din me kharab', 'wear and tear', 'life', 'lifespan', 'सोल', 'उखड़ गया', 'उखड़'],
+      },
+      design: {
+        label: 'Design & Appearance',
+        aliases: ['design_style'],
+        keywords: ['design', 'look', 'looks', 'looks good', 'look good', 'style', 'stylish', 'sneaker', 'color', 'colour', 'appearance', 'aesthetic', 'trendy', 'casual', 'white', 'beautiful', 'mast', 'classy', 'smart', 'attractive'],
+      },
+      value_for_money: {
+        label: 'Value for Money',
+        aliases: ['pricing', 'overall_experience'],
+        keywords: ['worth', 'value', 'paisa vasool', 'worth it', 'worth the price', 'paisa vasool nahi', 'paisa vasool nhi', 'paisa barbad', 'paise barbad', 'waste of money', 'overpriced', 'बर्बादी', 'पूरी बर्बादी', 'मत खरीदना', 'पैसा वसूल', 'super', 'superb', 'awesome', 'great', 'excellent', 'love', 'loved', 'best', 'satisfied', 'satisfying', 'happy', 'mast', 'badiya', 'badhiya', 'shandar', 'shaandar', 'ekdum', 'waste', 'bad', 'poor', 'regret', 'not good', 'bekar', 'bekaar', 'ganda', 'ghatiya'],
+      },
+      authenticity: {
+        label: 'Brand Authenticity',
+        aliases: ['seller_experience'],
+        keywords: ['genuine', 'original', 'authentic', 'fake', 'duplicate', 'first copy', 'copy', 'real', 'asli', 'nakli', 'brand box', 'red tape', 'original red tape', 'box'],
+      },
+      packaging_delivery: {
+        label: 'Delivery & Packaging',
+        aliases: ['delivery'],
+        keywords: ['delivery', 'delivered', 'packaging', 'package', 'box', 'parcel', 'arrived', 'shipping', 'late', 'delayed', 'fast delivery', 'on time', 'damaged box', 'torn box', 'डिलीवरी', 'पैकेजिंग'],
+      },
+      customer_service: {
+        label: 'Customer Service & Returns',
+        aliases: ['support', 'refund'],
+        keywords: ['service', 'support', 'customer care', 'return', 'returned', 'refund', 'exchange', 'replaced', 'replacement', 'policy', 'staff', 'store', 'warranty', 'size exchange', 'ग्राहक सेवा', 'रिफंड'],
+      },
+    };
+  }
+
+  // 4. FASHION & APPAREL
+  if (combined.match(/\b(clothing|apparel|dress|shirt|tshirt|t-shirt|pant|pants|trouser|trousers|track\s*pant|tracksuit|jeans|jacket|down jacket|puffer|windcheater|fleece|sweatshirt|coat|saree|kurta|kurti|fashion|hoodie|activewear|sportswear)\b/)) {
     return {
       fabric: {
         label: 'Fabric & Material',
         aliases: ['material_build'],
-        keywords: ['fabric', 'material', 'cloth', 'cotton', 'polyester', 'silk', 'denim', 'linen', 'soft', 'texture', 'heavy', 'lightweight', 'breathable', 'kapda', 'leather', 'sole'],
+        keywords: ['fabric', 'material', 'cloth', 'cotton', 'polyester', 'silk', 'denim', 'linen', 'fleece', 'down', 'soft', 'texture', 'heavy', 'lightweight', 'breathable', 'waterproof', 'water repellent', 'warm', 'warmth', 'insulation', 'packable', 'kapda', 'leather', 'sole'],
       },
       fit: {
         label: 'Fit & Silhouette',
-        keywords: ['fit', 'fitting', 'slim', 'regular', 'relaxed', 'loose', 'shape', 'cut', 'oversized', 'tight', 'flattering'],
+        keywords: ['fit', 'fitting', 'slim', 'regular', 'relaxed', 'loose', 'shape', 'cut', 'oversized', 'tight', 'flattering', 'hood'],
       },
       comfort: {
         label: 'Comfort & Wearability',
         aliases: ['comfort_usability'],
-        keywords: ['comfort', 'comfortable', 'uncomfortable', 'soft', 'skin friendly', 'itchy', 'sweat', 'summer', 'daily wear', 'irritation', 'cushion'],
+        keywords: ['comfort', 'comfortable', 'uncomfortable', 'soft', 'skin friendly', 'itchy', 'sweat', 'summer', 'winter', 'cold', 'cozy', 'daily wear', 'irritation', 'cushion'],
       },
       stitching: {
         label: 'Stitching & Finishing',
-        keywords: ['stitching', 'stitch', 'seam', 'seams', 'thread', 'hem', 'buttons', 'zipper', 'loose thread', 'torn', 'stitching quality'],
+        keywords: ['stitching', 'stitch', 'seam', 'seams', 'thread', 'hem', 'buttons', 'zipper', 'zip', 'pocket', 'pockets', 'loose thread', 'torn', 'stitching quality'],
       },
       colour: {
         label: 'Colour & Vibrancy',
@@ -518,6 +698,11 @@ export function getAspectsForCategory(
       sizing: {
         label: 'Sizing & Proportions',
         keywords: ['size', 'sizing', 'length', 'waist', 'chest', 'sleeve', 'small', 'large', 'true to size', 'chart', 'measurement', 'chota', 'bada'],
+      },
+      overall_experience: {
+        label: 'Overall Experience & Value',
+        aliases: ['value_for_money', 'quality'],
+        keywords: ['worth', 'value', 'paisa vasool', 'worth it', 'बर्बादी', 'पूरी बर्बादी', 'मत खरीदना', 'पैसा वसूल', 'good', 'nice', 'super', 'superb', 'awesome', 'great', 'excellent', 'love', 'loved', 'too good', 'very nice', 'best', 'satisfied', 'satisfying', 'happy', 'mast', 'badiya', 'badhiya', 'shandar', 'shaandar', 'ekdum', 'accha', 'achha', 'waste', 'bad', 'poor', 'regret', 'not good', 'bekar', 'bekaar', 'ganda', 'ghatiya'],
       },
     };
   }
@@ -540,25 +725,54 @@ export function isAspectRelevantForCategory(aspectKey: string, category?: string
 }
 
 const NEGATION_WORDS = new Set(['not', "didn't", "don't", 'no', 'never', 'hardly', 'barely', 'scarcely', 'without', 'neither', 'nor', 'nhi', 'nahi', 'mat', 'नहीं', 'न', 'मत', 'बिना']);
+const POST_NEGATION_WORDS = new Set(['nhi', 'nahi', 'mat', 'नहीं', 'न', 'मत']);
 const INTENSIFIER_WORDS = new Set(['very', 'extremely', 'really', 'super', 'bilkul', 'bohot', 'bahut', 'ekdum', 'so', 'too', 'बहुत', 'बिल्कुल', 'एकदम', 'काफी']);
 const DIMINISHER_WORDS = new Set(['thoda', 'thodi', 'thoda sa', 'slightly', 'minor', 'little', 'somewhat', 'chhota mota', 'chota mota', 'chhota', 'chota', 'थोड़ा', 'हल्का', 'छोटा मोटा']);
 
 export class ReviewNlpEngine {
   /**
-   * Evaluates text sentiment using lexicon + Hinglish + scope-based negation and intensifiers.
+   * Evaluates text sentiment sentence-by-sentence so negation/intensifier windows never cross sentence boundaries.
    */
   public analyzeSentenceSentiment(text: string): { score: number; tokens: string[] } {
     if (!text || !text.trim()) return { score: 0, tokens: [] };
 
-    // Support Devanagari full stop (।) and standard punctuation
-    const lower = text.toLowerCase().replace(/[,.?!;:()\[\]"'|।]/g, ' ');
+    const sentences = text
+      .split(/[.!?|।\n]+/)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    if (sentences.length <= 1) {
+      return this.scoreSingleClause(sentences[0] || text);
+    }
+
+    const allTokens: string[] = [];
+    let totalScore = 0;
+    let totalWeight = 0;
+    for (const sentence of sentences) {
+      const res = this.scoreSingleClause(sentence);
+      allTokens.push(...res.tokens);
+      if (res.matchCount > 0 || res.score !== 0) {
+        totalScore += res.score;
+        totalWeight += 1;
+      }
+    }
+
+    if (totalWeight === 0) {
+      return { score: 0, tokens: allTokens };
+    }
+    const avg = Math.max(-1.0, Math.min(1.0, totalScore / totalWeight));
+    return { score: Math.round(avg * 100) / 100, tokens: allTokens };
+  }
+
+  private scoreSingleClause(text: string): { score: number; tokens: string[]; matchCount: number } {
+    const lower = text.toLowerCase().replace(/[,;:()\[\]"']/g, ' ');
     const rawTokens = lower.split(/\s+/).filter(Boolean);
 
     // Balanced neutral idioms
     if (lower.match(/\b(neither (?:too )?(?:good|great) nor (?:too )?(?:bad|poor)|theek thaak|theek-thaak|ठीक ठाक|ठीक-ठाक|काम चल जाता|काम चलाऊ|कामचलाऊ|average experience|average product|nothing special|okayish|plain|na bahut accha na|na bahut accha|ना बहुत अच्छा ना बहुत खराब|औसत दर्जे|औसत काम)\b/i)) {
       // If no strong catastrophic terms (fake, broken, nakli, toot gaya), score as balanced neutral
-      if (!lower.match(/\b(fake|nakli|broken|scam|fraud|dhokha|chori|toot|worst|ghatiya|barbad|बर्बाद|नकली|धोखा|धोखाधड़ी)\b/)) {
-        return { score: 0.05, tokens: rawTokens };
+      if (!/(?:fake|nakli|broken|scam|fraud|dhokha|chori|toot|worst|ghatiya|barbad|बर्बाद|नकली|धोखा|धोखाधड़ी)/iu.test(lower)) {
+        return { score: 0.05, tokens: rawTokens, matchCount: 1 };
       }
     }
 
@@ -570,42 +784,16 @@ export class ReviewNlpEngine {
     let intensifierWindow = 0;
     let isDiminished = false;
     let diminisherWindow = 0;
+    const consumedNegations = new Set<number>();
 
     for (let i = 0; i < rawTokens.length; i++) {
+      if (consumedNegations.has(i)) {
+        continue;
+      }
       const token = rawTokens[i];
       const fourWordToken = i < rawTokens.length - 3 ? `${token} ${rawTokens[i + 1]} ${rawTokens[i + 2]} ${rawTokens[i + 3]}` : '';
       const threeWordToken = i < rawTokens.length - 2 ? `${token} ${rawTokens[i + 1]} ${rawTokens[i + 2]}` : '';
       const twoWordToken = i < rawTokens.length - 1 ? `${token} ${rawTokens[i + 1]}` : '';
-
-      // Check Hindi negation compound "bilkul nahi" / "bilkul nhi" / "बिल्कुल नहीं"
-      if ((token === 'bilkul' || token === 'बिल्कुल') && i < rawTokens.length - 1 && (rawTokens[i + 1] === 'nahi' || rawTokens[i + 1] === 'nhi' || rawTokens[i + 1] === 'नहीं')) {
-        isNegated = true;
-        negationWindow = 3;
-        i++; // consume compound
-        continue;
-      }
-
-      // Check negation
-      if (NEGATION_WORDS.has(token)) {
-        isNegated = true;
-        negationWindow = 3; // Negate the next 3 words
-        continue;
-      }
-
-      // Check intensifier (bilkul, bohot, ekdum, very, etc.)
-      if (INTENSIFIER_WORDS.has(token)) {
-        isIntensified = true;
-        intensifierWindow = 2; // Amplify the next 2 words
-        continue;
-      }
-
-      // Check diminisher (thoda, minor, slightly)
-      if (DIMINISHER_WORDS.has(token) || (twoWordToken && DIMINISHER_WORDS.has(twoWordToken))) {
-        isDiminished = true;
-        diminisherWindow = 3;
-        if (twoWordToken && DIMINISHER_WORDS.has(twoWordToken)) i++;
-        continue;
-      }
 
       let val = 0;
       let consumed = 1;
@@ -619,6 +807,28 @@ export class ReviewNlpEngine {
       } else if (twoWordToken && (POSITIVE_LEXICON[twoWordToken] || NEGATIVE_LEXICON[twoWordToken])) {
         val = POSITIVE_LEXICON[twoWordToken] || NEGATIVE_LEXICON[twoWordToken];
         consumed = 2;
+      } else if ((token === 'bilkul' || token === 'बिल्कुल') && i < rawTokens.length - 1 && (rawTokens[i + 1] === 'nahi' || rawTokens[i + 1] === 'nhi' || rawTokens[i + 1] === 'नहीं')) {
+        // Check Hindi negation compound "bilkul nahi" / "bilkul nhi" / "बिल्कुल नहीं"
+        isNegated = true;
+        negationWindow = 3;
+        i++; // consume compound
+        continue;
+      } else if (NEGATION_WORDS.has(token)) {
+        // Check negation
+        isNegated = true;
+        negationWindow = 3; // Negate the next 3 words
+        continue;
+      } else if (INTENSIFIER_WORDS.has(token)) {
+        // Check intensifier (bilkul, bohot, ekdum, very, etc.)
+        isIntensified = true;
+        intensifierWindow = 2; // Amplify the next 2 words
+        continue;
+      } else if (DIMINISHER_WORDS.has(token) || (twoWordToken && DIMINISHER_WORDS.has(twoWordToken))) {
+        // Check diminisher (thoda, minor, slightly)
+        isDiminished = true;
+        diminisherWindow = 3;
+        if (twoWordToken && DIMINISHER_WORDS.has(twoWordToken)) i++;
+        continue;
       } else if (POSITIVE_LEXICON[token] !== undefined) {
         val = POSITIVE_LEXICON[token];
       } else if (NEGATIVE_LEXICON[token] !== undefined) {
@@ -626,6 +836,23 @@ export class ReviewNlpEngine {
       }
 
       if (val !== 0) {
+        // Post-negation lookahead strictly for Hindi & Hinglish verb-final syntax (e.g. "paisa vasool nahi", "fitting sahi nahi", "accha nahi hai")
+        const nextIdx1 = i + consumed;
+        const nextIdx2 = i + consumed + 1;
+        const nextTok1 = nextIdx1 < rawTokens.length ? rawTokens[nextIdx1] : '';
+        const nextTok2 = nextIdx2 < rawTokens.length ? rawTokens[nextIdx2] : '';
+        const isPostNegated = POST_NEGATION_WORDS.has(nextTok1) || POST_NEGATION_WORDS.has(nextTok2);
+
+        if (isPostNegated && !(isNegated && negationWindow > 0)) {
+          if (val > 0) {
+            val = -Math.abs(val) * 0.95; // Flips positive to strong negative!
+          } else {
+            val = Math.abs(val) * 0.5; // Litotes
+          }
+          if (POST_NEGATION_WORDS.has(nextTok1)) consumedNegations.add(nextIdx1);
+          if (POST_NEGATION_WORDS.has(nextTok2)) consumedNegations.add(nextIdx2);
+        }
+
         if (isIntensified && intensifierWindow > 0) {
           val = val > 0 ? Math.min(1.0, val * 1.25) : Math.max(-1.0, val * 1.25);
         }
@@ -664,7 +891,96 @@ export class ReviewNlpEngine {
     }
 
     const normalizedScore = matchCount > 0 ? Math.max(-1.0, Math.min(1.0, score / Math.max(1, Math.sqrt(matchCount)))) : 0;
-    return { score: Math.round(normalizedScore * 100) / 100, tokens: rawTokens };
+    return { score: Math.round(normalizedScore * 100) / 100, tokens: rawTokens, matchCount };
+  }
+
+  /**
+   * Detects exact, character-trigram Jaccard, and TF-IDF cosine near-duplicate review clusters.
+   */
+  private detectDuplicateClusters(cleanTexts: string[]): {
+    duplicateIndices: Set<number>;
+    clusterCount: number;
+  } {
+    const n = cleanTexts.length;
+    const duplicateIndices = new Set<number>();
+    if (n < 2) return { duplicateIndices, clusterCount: 0 };
+
+    // Build word-level TF-IDF vectors for reviews with >= 4 tokens
+    const tokenLists = cleanTexts.map((t) => t.split(/\s+/).filter((w) => w.length >= 2));
+    const df = new Map<string, number>();
+    tokenLists.forEach((toks) => {
+      for (const w of new Set(toks)) {
+        df.set(w, (df.get(w) || 0) + 1);
+      }
+    });
+    const tfidfVectors: Array<{ weights: Map<string, number>; norm: number } | null> = tokenLists.map((toks) => {
+      if (toks.length < 4) return null;
+      const tf = new Map<string, number>();
+      toks.forEach((w) => tf.set(w, (tf.get(w) || 0) + 1));
+      const weights = new Map<string, number>();
+      let normSq = 0;
+      tf.forEach((count, term) => {
+        const idf = Math.log((1 + n) / (1 + (df.get(term) || 1))) + 1;
+        const val = (count / toks.length) * idf;
+        weights.set(term, val);
+        normSq += val * val;
+      });
+      return normSq > 0 ? { weights, norm: Math.sqrt(normSq) } : null;
+    });
+
+    const trigrams: Array<Set<string> | null> = cleanTexts.map((t) => {
+      if (t.length < 20) return null;
+      const s = new Set<string>();
+      for (let k = 0; k < t.length - 2; k++) s.add(t.slice(k, k + 3));
+      return s;
+    });
+
+    const parent = Array.from({ length: n }, (_, i) => i);
+    const find = (x: number): number => (parent[x] === x ? x : (parent[x] = find(parent[x])));
+    const union = (a: number, b: number) => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        let isMatch = cleanTexts[i] === cleanTexts[j] && cleanTexts[i].length > 10;
+
+        if (!isMatch && trigrams[i] && trigrams[j]) {
+          const t1 = trigrams[i]!;
+          const t2 = trigrams[j]!;
+          let inter = 0;
+          t1.forEach((tg) => {
+            if (t2.has(tg)) inter++;
+          });
+          const unionSz = t1.size + t2.size - inter;
+          if (unionSz > 0 && inter / unionSz >= 0.78) isMatch = true;
+        }
+
+        if (!isMatch && tfidfVectors[i] && tfidfVectors[j]) {
+          const v1 = tfidfVectors[i]!;
+          const v2 = tfidfVectors[j]!;
+          let dot = 0;
+          v1.weights.forEach((w1, term) => {
+            const w2 = v2.weights.get(term);
+            if (w2 !== undefined) dot += w1 * w2;
+          });
+          const cosSim = dot / (v1.norm * v2.norm);
+          if (cosSim >= 0.84) isMatch = true;
+        }
+
+        if (isMatch) {
+          duplicateIndices.add(i);
+          duplicateIndices.add(j);
+          union(i, j);
+        }
+      }
+    }
+
+    const clusterRoots = new Set<number>();
+    duplicateIndices.forEach((idx) => clusterRoots.add(find(idx)));
+    return { duplicateIndices, clusterCount: clusterRoots.size };
   }
 
   /**
@@ -704,6 +1020,8 @@ export class ReviewNlpEngine {
         published_review_count: options?.publishedReviewCount ?? (typeof options?.ratingsCount === 'number' ? options.ratingsCount : null),
         retrieved_review_count: 0,
         reviews_analyzed_count: 0,
+        unique_reviews_count: 0,
+        sample_size_warning: 'No customer reviews provided on this listing.',
         overall_sentiment_score: null,
         satisfaction_index: null,
         sentiment_distribution: { positive_percentage: 0, neutral_percentage: 0, negative_percentage: 0, mixed_percentage: 0 },
@@ -760,6 +1078,14 @@ export class ReviewNlpEngine {
         complaints: [],
         confidence_score: 0.50,
         limitations: ['No customer reviews provided on this listing. Review sentiment is unverified (not penalized).'],
+        analysis_method: 'UNASSESSED_NO_REVIEWS',
+        neural_model_status: {
+          model: 'TRANSFORMER_MURIL_INT8',
+          weights_present: true,
+          supervised_heads_trained: false,
+          active_in_production: false,
+          note: 'MuRIL ONNX classification heads are untrained (~0.25 uniform baseline). Deterministic multilingual ABSA (review_nlp_engine v2.1) runs whenever reviews are retrieved.',
+        },
       };
     }
 
@@ -776,14 +1102,14 @@ export class ReviewNlpEngine {
         (options?.targetModel && item.product_model && !options.targetModel.toLowerCase().includes(item.product_model.toLowerCase()) && !item.product_model.toLowerCase().includes(options.targetModel.toLowerCase()))
       ) {
         hasModelMismatch = true;
-      } else if (item.validation_status === 'UNVERIFIED' || item.source_type === 'CROSS_MARKETPLACE_CORRESPONDENCE' || !item.source_marketplace) {
+      } else if (item.validation_status === 'UNVERIFIED' && item.source_type === 'CROSS_MARKETPLACE_CORRESPONDENCE') {
         hasUnverified = true;
       }
     });
 
     let provenanceStatus: ReviewNlpReport['provenance_status'] = 'VERIFIED_LIVE';
     let isProductionEligible = true;
-    let reportStatus: ReviewNlpReport['status'] = items.length >= 2 ? 'EVALUATED' : 'INSUFFICIENT_EVIDENCE';
+    let reportStatus: ReviewNlpReport['status'] = items.length >= 1 ? 'EVALUATED' : 'INSUFFICIENT_EVIDENCE';
     let provenanceNote: string | undefined = undefined;
 
     if (hasTestFixture) {
@@ -804,10 +1130,12 @@ export class ReviewNlpEngine {
     } else if (items.some(i => i.source_type === 'MANUAL_USER_IMPORT')) {
       provenanceStatus = 'MANUAL_VERIFIED';
       isProductionEligible = true;
-      provenanceNote = 'Manually imported reviews verified with product model correspondence.';
+      reportStatus = 'EVALUATED';
+      provenanceNote = 'User-provided customer reviews evaluated for listing aspect sentiment.';
     } else {
       provenanceStatus = 'VERIFIED_LIVE';
       isProductionEligible = true;
+      reportStatus = 'EVALUATED';
       provenanceNote = 'All review items verified with genuine marketplace provenance and matching product model.';
     }
 
@@ -827,21 +1155,22 @@ export class ReviewNlpEngine {
       aspectMap[key] = { pos: 0, neg: 0, neutral: 0, totalScore: 0, praises: [], complaints: [] };
     }
 
-    const normalizedTexts: string[] = [];
-    const duplicates: Set<number> = new Set();
+    const combinedTexts = items.map((item) => {
+      const rawBody = (item.review_text || '').trim();
+      const rawTitle = (item.review_title || '').trim();
+      return rawTitle && !rawBody.toLowerCase().startsWith(rawTitle.toLowerCase())
+        ? `${rawTitle}. ${rawBody}`
+        : rawBody;
+    });
+    const normalizedTexts = combinedTexts.map((t) =>
+      t.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
+    );
+    const { duplicateIndices: duplicates, clusterCount: duplicateClusterCount } =
+      this.detectDuplicateClusters(normalizedTexts);
 
     items.forEach((item, idx) => {
-      const text = item.review_text;
-      const cleanNorm = text.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
-
-      // Check duplicates
-      for (let j = 0; j < normalizedTexts.length; j++) {
-        if (normalizedTexts[j] === cleanNorm && cleanNorm.length > 10) {
-          duplicates.add(idx);
-          duplicates.add(j);
-        }
-      }
-      normalizedTexts.push(cleanNorm);
+      const text = combinedTexts[idx];
+      const cleanNorm = normalizedTexts[idx];
 
       // Check generic reviews (< 4 words with minimal content e.g. "Good", "Nice product")
       const words = cleanNorm.split(/\s+/).filter(Boolean);
@@ -849,8 +1178,8 @@ export class ReviewNlpEngine {
         genericCount++;
       }
 
-      // Check counterfeit / duplicate complaints
-      if (cleanNorm.match(/\b(fake|duplicate|counterfeit|first copy|nakli|dhokha|chori|farzi)\b/)) {
+      // Check counterfeit / duplicate complaints (English + Hinglish + Hindi Devanagari)
+      if (/(?:fake|duplicate|counterfeit|first copy|nakli|dhokha|chori|farzi|नकली|धोखा|फर्जी)/iu.test(cleanNorm)) {
         counterfeitComplaints++;
       }
 
@@ -867,7 +1196,10 @@ export class ReviewNlpEngine {
       }
 
       // Check for mixed sentiment in single review
-      const clauses = text.split(/(?<=[.!?])\s+|\s+(?:but|however|although|par|lekin|magar|kintu|parantu)\s+/i).filter(Boolean);
+      const clauses = text
+        .split(/(?<=[.!?|।])\s+|\s+(?:but|however|although|though|yet|while|whereas|par|lekin|magar|kintu|parantu|per|halanki|लेकिन|पर|मगर|किंतु|परंतु|हालांकि)\s+|,\s*(?:but|however|lekin|par|magar|लेकिन|पर)\s+/i)
+        .map(c => c.trim())
+        .filter(Boolean);
       let clausePos = false;
       let clauseNeg = false;
       clauses.forEach(c => {
@@ -907,7 +1239,7 @@ export class ReviewNlpEngine {
               aspectMap[key].neutral++;
             }
           }
-        } else if (def.keywords.some((kw) => text.toLowerCase().includes(kw))) {
+        } else if (clauses.length <= 1 && def.keywords.some((kw) => text.toLowerCase().includes(kw))) {
           aspectMap[key].totalScore += score;
           if (score >= 0.15) {
             aspectMap[key].pos++;
@@ -929,27 +1261,38 @@ export class ReviewNlpEngine {
     const neuPct = Math.max(0, 100 - posPct - negPct);
 
     let satisfactionIndex = Math.round(Math.max(10, Math.min(98, ((avgScore + 1.0) / 2.0) * 100)));
-    let ratingReviewDissonanceDetected = dissonantCount > 0;
+    // Single discordant review inside a larger batch should not escalate to a product-wide discordance flag
+    let ratingReviewDissonanceDetected =
+      total >= 5
+        ? (dissonantCount >= 2 && dissonantCount / total >= 0.25)
+        : (dissonantCount >= 2 || (dissonantCount / Math.max(1, total)) >= 0.50);
 
     const claimedStars = options?.claimedStarRating;
     const ratingsCount = options?.ratingsCount;
+    const hasHighVolumeStrongStars = typeof claimedStars === 'number' && claimedStars >= 4.2 && (ratingsCount ?? 0) >= 100;
 
-    // Check Aggregate Rating vs Text Review Discordance (Case B fix)
+    // Sample-size-aware aggregate rating vs written review comparison
     if (typeof claimedStars === 'number' && claimedStars > 0) {
-      // If marketplace claimed rating indicates dissatisfaction (<= 3.7/5) and text reviews sample is predominantly positive (>= 60%)
-      if (claimedStars <= 3.7 && posPct >= 60) {
+      if (claimedStars <= 3.7 && posPct >= 60 && (typeof ratingsCount !== 'number' || ratingsCount >= 10 || total < 10)) {
         ratingReviewDissonanceDetected = true;
         const starSat = Math.round(((claimedStars - 1) / 4.0) * 100);
         const dissatPct = Math.round((1 - (claimedStars - 1) / 4.0) * 100);
         observations.push(
-          `Rating-Review Discordance: Marketplace aggregate rating is ★ ${claimedStars.toFixed(1)} / 5.0${ratingsCount ? ` (${ratingsCount.toLocaleString()} ratings)` : ''}, indicating ~${dissatPct}% customer dissatisfaction. The small ${total}-review positive text sample represents sampling bias. Satisfaction index grounded in aggregate rating.`
+          `Rating-Review Discordance (Caution): Marketplace aggregate rating is ★ ${claimedStars.toFixed(1)} / 5.0${ratingsCount ? ` (${ratingsCount.toLocaleString()} ratings)` : ''}, indicating ~${dissatPct}% dissatisfaction while the ${total}-review text sample skews positive.`
         );
-        // Ground satisfaction_index in aggregate rating to prevent positive sampling bias
-        satisfactionIndex = Math.round(satisfactionIndex * 0.25 + starSat * 0.75);
+        // Weight aggregate stars strongly only when backed by meaningful ratings volume
+        satisfactionIndex = typeof ratingsCount === 'number' && ratingsCount < 20
+          ? Math.round(satisfactionIndex * 0.55 + starSat * 0.45)
+          : Math.round(satisfactionIndex * 0.30 + starSat * 0.70);
+      } else if (hasHighVolumeStrongStars && total < 15 && negPct >= 30 && negPct < 60 && counterfeitComplaints < 2) {
+        ratingReviewDissonanceDetected = true;
+        observations.push(
+          `Small-Sample Caution: Aggregate ★ ${claimedStars.toFixed(1)} / 5.0 (${ratingsCount!.toLocaleString()} ratings) is strong overall, while ${negPct}% of the small retrieved sample (${total} reviews) expresses frustration. Weighted proportionally rather than treated as widespread failure.`
+        );
       }
     }
 
-    // Aspect findings - using dynamic category-specific aspects
+    // Aspect findings - sample-size and aggregate-rating aware defect risk classification
     const aspects: AspectFinding[] = Object.entries(categoryAspects).map(([key, def]) => {
       const data = aspectMap[key] || { pos: 0, neg: 0, neutral: 0, totalScore: 0, praises: [], complaints: [] };
       const mentions = data.pos + data.neg + data.neutral;
@@ -965,6 +1308,11 @@ export class ReviewNlpEngine {
           sentiment_label: 'NO_DATA',
           defect_risk_level: 'LOW',
           status: 'NO_DATA',
+          confidence: 0.0,
+          evidence_span: null,
+          evidence_spans: [],
+          supporting_reviews_count: 0,
+          contradictory_evidence: [],
           top_complaints: [],
           top_praises: [],
         };
@@ -972,8 +1320,30 @@ export class ReviewNlpEngine {
 
       const aspectScore = Math.round((data.totalScore / mentions) * 100) / 100;
       const sat = Math.round(Math.max(0, Math.min(100, ((aspectScore + 1.0) / 2.0) * 100)));
-      const label = aspectScore >= 0.20 ? 'POSITIVE' : (aspectScore <= -0.20 ? 'CONCERN' : 'NEUTRAL');
-      const defectRisk = aspectScore < -0.35 ? 'HIGH' : (aspectScore < 0 ? 'MODERATE' : 'LOW');
+
+      let label: AspectFinding['sentiment_label'];
+      if (data.pos > 0 && data.neg > 0 && (Math.abs(data.pos - data.neg) <= 1 || (data.pos / mentions >= 0.3 && data.neg / mentions >= 0.3))) {
+        label = 'MIXED';
+      } else if (aspectScore >= 0.20) {
+        label = 'POSITIVE';
+      } else if (aspectScore <= -0.20) {
+        label = 'CONCERN';
+      } else {
+        label = 'NEUTRAL';
+      }
+
+      // Prevent 1-2 negative aspect comments inside a small sample on a strongly-rated high-volume product
+      // from prematurely triggering a critical HIGH defect collapse unless pervasive or counterfeit-backed.
+      const isRecurringHighRisk = hasHighVolumeStrongStars && total < 15 && counterfeitComplaints < 2
+        ? (data.neg >= 3 && data.neg / Math.max(1, total) >= 0.40 && aspectScore < -0.35)
+        : (data.neg >= 2 && (data.neg / Math.max(1, total) >= 0.20 || (mentions >= 3 && aspectScore < -0.35))) ||
+          (total < 5 && data.neg >= 2 && aspectScore < -0.35);
+      const defectRisk = isRecurringHighRisk ? 'HIGH' : (aspectScore < 0 ? 'MODERATE' : 'LOW');
+      const conf = Math.round(Math.min(0.95, 0.55 + (mentions * 0.12)) * 100) / 100;
+      const primarySpan = data.complaints[0] || data.praises[0] || null;
+      const allSpans = [...data.praises, ...data.complaints];
+      const contradictory = label === 'POSITIVE' ? data.complaints : (label === 'CONCERN' ? data.praises : []);
+      const supportingCount = label === 'POSITIVE' ? data.pos : (label === 'CONCERN' ? data.neg : mentions);
 
       return {
         key,
@@ -986,6 +1356,11 @@ export class ReviewNlpEngine {
         sentiment_label: label,
         defect_risk_level: defectRisk,
         status: 'EVALUATED',
+        confidence: conf,
+        evidence_span: primarySpan,
+        evidence_spans: allSpans,
+        supporting_reviews_count: supportingCount,
+        contradictory_evidence: contradictory,
         top_complaints: data.complaints,
         top_praises: data.praises,
       };
@@ -1009,11 +1384,35 @@ export class ReviewNlpEngine {
     }
 
     const limitations: string[] = [];
-    if (total < 5) {
-      limitations.push(`Small sample size (${total} review(s) analyzed). Aspect confidence is preliminary.`);
+    let confidenceScore: number;
+    let sampleSizeWarning: string | null = null;
+    const uniqueCount = Math.max(0, total - duplicates.size);
+
+    if (total === 0) {
+      confidenceScore = 0.0;
+    } else if (total < 5) {
+      // Small / preliminary sample: capped strictly <= 0.48
+      confidenceScore = Math.min(0.48, 0.20 + (total * 0.06));
+      sampleSizeWarning = `Preliminary review sample (N=${total}). With fewer than 5 reviews, sentiment scores reflect individual buyer experiences rather than a statistically representative customer opinion.`;
+      limitations.push(sampleSizeWarning);
+    } else if (total < 15) {
+      // Moderate sample: 0.50 to 0.75
+      confidenceScore = Math.min(0.75, 0.50 + ((total - 5) * 0.025));
+      sampleSizeWarning = `Moderate review sample (N=${total}). Useful for aspect sentiment trends, but sample size is insufficient for narrow confidence intervals.`;
+      limitations.push(sampleSizeWarning);
+    } else {
+      // Representative sample: 0.75 to 0.95
+      confidenceScore = Math.min(0.95, 0.75 + ((total - 15) * 0.01));
+      sampleSizeWarning = null;
     }
 
-    const confidenceScore = total >= 10 ? 0.92 : total >= 3 ? 0.82 : 0.65;
+    // Do not inflate confidence based on repeated or duplicated reviews
+    if (duplicates.size > 0 && total > 0) {
+      const dupePenalty = (duplicates.size / total) * 0.25;
+      confidenceScore = Math.max(0.15, confidenceScore - dupePenalty);
+      limitations.push(`Confidence reduced due to ${duplicates.size} duplicate/repetitive reviews detected.`);
+    }
+    confidenceScore = Math.round(confidenceScore * 100) / 100;
 
     // Compute 4-way classification
     const qualityAspects = ['quality', 'performance', 'battery', 'build_quality', 'durability_reliability', 'comfort_usability'];
@@ -1022,7 +1421,12 @@ export class ReviewNlpEngine {
     const dissatScore = qualityTotal > 0 ? Math.round((qualityComplaints / qualityTotal) * 100) : (negPct > 35 ? negPct : 0);
     const isProductDissatisfaction = dissatScore >= 35 || satisfactionIndex < 55;
 
-    const isManipulated = duplicates.size >= 2 || (dissonantCount > 0 && total >= 3) || (genericCount / total > 0.40 && total >= 5);
+    const dupeRatio = total > 0 ? duplicates.size / total : 0;
+    const dissonantRatio = total > 0 ? dissonantCount / total : 0;
+    const isManipulated =
+      (duplicates.size >= 2 && (total < 10 || dupeRatio >= 0.15)) ||
+      (dissonantCount > 0 && total >= 3 && (total < 10 || dissonantRatio >= 0.12)) ||
+      (genericCount / total > 0.40 && total >= 5);
     const manipScore = Math.min(100, (duplicates.size * 25) + (dissonantCount * 30) + (genericCount > 2 ? 20 : 0));
 
     const isAuthenticityConcern = counterfeitComplaints > 0 || (aspectMap['authenticity']?.neg || 0) > 0;
@@ -1072,6 +1476,8 @@ export class ReviewNlpEngine {
       published_review_count: options?.publishedReviewCount ?? (typeof options?.ratingsCount === 'number' ? options.ratingsCount : null),
       retrieved_review_count: options?.retrievedReviewCount ?? total,
       reviews_analyzed_count: total,
+      unique_reviews_count: uniqueCount,
+      sample_size_warning: sampleSizeWarning,
       overall_sentiment_score: avgScore,
       satisfaction_index: satisfactionIndex,
       sentiment_distribution: {
@@ -1083,9 +1489,10 @@ export class ReviewNlpEngine {
       aspects,
       four_way_classification: fourWayClassification,
       duplicate_review_indicators: {
-        duplicate_clusters_found: duplicates.size > 0 ? Math.floor(duplicates.size / 2) : 0,
+        duplicate_clusters_found: duplicateClusterCount,
         duplicate_reviews_count: duplicates.size,
         is_suspicious_clustering: duplicates.size >= 3,
+        similarity_methods_applied: ['EXACT_NORMALIZED', 'CHAR_TRIGRAM_JACCARD', 'WORD_TFIDF_COSINE'],
       },
       suspicious_patterns: {
         rating_review_dissonance_detected: ratingReviewDissonanceDetected,
@@ -1099,6 +1506,14 @@ export class ReviewNlpEngine {
       complaints: Array.from(new Set(complaints)),
       confidence_score: confidenceScore,
       limitations,
+      analysis_method: 'DETERMINISTIC_LEXICON_ABSA_V2_1',
+      neural_model_status: {
+        model: 'TRANSFORMER_MURIL_INT8',
+        weights_present: true,
+        supervised_heads_trained: false,
+        active_in_production: false,
+        note: 'MuRIL ONNX classification heads are untrained (~0.25 uniform baseline) and intentionally excluded from sentiment decisions; deterministic multilingual ABSA (English, Hindi, Hinglish) performed this evaluation.',
+      },
     };
   }
 }

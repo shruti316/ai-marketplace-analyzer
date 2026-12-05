@@ -56,10 +56,10 @@ class VisualEvidenceDetail:
     clip_cosine_similarity: Optional[float] = None
     clip_category_zscore: Optional[float] = None
     is_category_discordant: bool = False
-    is_white_background: bool = True
-    blur_score: float = 0.0
-    contrast_std: float = 0.0
-    is_suitable_for_inference: bool = True
+    is_white_background: Optional[bool] = None
+    blur_score: Optional[float] = None
+    contrast_std: Optional[float] = None
+    is_suitable_for_inference: Optional[bool] = None
     shared_product_ids: List[str] = field(default_factory=list)
     sanitized_image_ref: str = ""
     explanation: str = ""
@@ -73,8 +73,8 @@ class VisualEvidenceDetail:
             "clip_category_zscore": round(self.clip_category_zscore, 3) if self.clip_category_zscore is not None else None,
             "is_category_discordant": self.is_category_discordant,
             "is_white_background": self.is_white_background,
-            "blur_score": round(self.blur_score, 2),
-            "contrast_std": round(self.contrast_std, 2),
+            "blur_score": round(self.blur_score, 2) if self.blur_score is not None else None,
+            "contrast_std": round(self.contrast_std, 2) if self.contrast_std is not None else None,
             "is_suitable_for_inference": self.is_suitable_for_inference,
             "shared_product_ids": self.shared_product_ids,
             "sanitized_image_ref": self.sanitized_image_ref,
