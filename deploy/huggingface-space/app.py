@@ -11,7 +11,7 @@ import sys
 import time
 from typing import Any, Dict, Optional, Tuple
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 # Add current workspace directory to sys.path
 BASE_DIR = Path(__file__).resolve().parent
@@ -91,6 +91,7 @@ def analyze_product_image(
             {}
         )
 
+    image = ImageOps.exif_transpose(image).convert("RGB")
     # Abuse protection: cap resolution to 2048x2048 to prevent memory exhaustion
     if image.width > 2048 or image.height > 2048:
         image = image.copy()
@@ -160,6 +161,7 @@ def analyze_packaging_ocr(
             "N/A"
         )
 
+    packaging_image = ImageOps.exif_transpose(packaging_image).convert("RGB")
     # Abuse protection: cap resolution to 2048x2048 to prevent memory exhaustion
     if packaging_image.width > 2048 or packaging_image.height > 2048:
         packaging_image = packaging_image.copy()
@@ -169,6 +171,49 @@ def analyze_packaging_ocr(
     ocr = get_ocr_engine()
     raw_text = ocr.recognize_pil_text(packaging_image)
     identifiers = PackagingIdentifierExtractor.extract_identifiers(raw_text)
+    identifiers["image_dimensions"] = [packaging_image.width, packaging_image.height]
+
+    # Word/line bounding boxes (matching Stage 1 normalized schema) when pytesseract is active
+    ocr_lines = []
+    try:
+        if getattr(ocr, "_tesseract_available", False):
+            data = ocr._pytesseract.image_to_data(packaging_image, output_type=ocr._pytesseract.Output.DICT)
+            iw, ih = max(1, packaging_image.width), max(1, packaging_image.height)
+            line_groups = {}
+            for idx_tok in range(len(data.get("text", []))):
+                txt = str(data["text"][idx_tok]).strip()
+                if not txt:
+                    continue
+                key = (data["block_num"][idx_tok], data["par_num"][idx_tok], data["line_num"][idx_tok])
+                x0 = float(data["left"][idx_tok])
+                y0 = float(data["top"][idx_tok])
+                x1 = x0 + float(data["width"][idx_tok])
+                y1 = y0 + float(data["height"][idx_tok])
+                conf_raw = float(data["conf"][idx_tok]) if float(data["conf"][idx_tok]) >= 0 else 0.0
+                grp = line_groups.setdefault(key, {"texts": [], "x0": x0, "y0": y0, "x1": x1, "y1": y1, "confs": []})
+                grp["texts"].append(txt)
+                grp["x0"] = min(grp["x0"], x0)
+                grp["y0"] = min(grp["y0"], y0)
+                grp["x1"] = max(grp["x1"], x1)
+                grp["y1"] = max(grp["y1"], y1)
+                if conf_raw > 0:
+                    grp["confs"].append(conf_raw / 100.0)
+            for li, grp in enumerate(line_groups.values()):
+                bx, by = round(grp["x0"], 1), round(grp["y0"], 1)
+                bw, bh = round(grp["x1"] - grp["x0"], 1), round(grp["y1"] - grp["y0"], 1)
+                poly = [[bx, by], [bx + bw, by], [bx + bw, by + bh], [bx, by + bh]]
+                ocr_lines.append({
+                    "line_id": f"ocr_{li}",
+                    "text": " ".join(grp["texts"]),
+                    "confidence": round(sum(grp["confs"]) / len(grp["confs"]), 4) if grp["confs"] else 0.0,
+                    "bbox": [bx, by, bw, bh],
+                    "norm_bbox": [round(bx / iw, 5), round(by / ih, 5), round(bw / iw, 5), round(bh / ih, 5)],
+                    "polygon": poly,
+                    "norm_polygon": [[round(p[0] / iw, 5), round(p[1] / ih, 5)] for p in poly],
+                })
+    except Exception:
+        ocr_lines = []
+    identifiers["lines"] = ocr_lines
 
     # Word count and brand matching
     word_count = len(raw_text.split()) if raw_text else 0

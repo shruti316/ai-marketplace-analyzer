@@ -7,18 +7,23 @@ export interface HfImageInspectionResult {
   source: 'LIVE_HUGGINGFACE_ZEROGPU' | 'FALLBACK_HEURISTIC';
   processing_status: 'COMPLETED' | 'PARTIAL' | 'FAILED';
   image_metadata: {
+    format?: string | null;
     width: number | null;
     height: number | null;
     aspect_ratio: number | null;
+    size_bytes?: number | null;
   };
   quality_findings: {
+    status?: string;
     resolution_tier: string;
     blur_score: number | null;
+    is_sharp?: boolean | null;
     is_white_background: boolean | null;
     contrast_std: number | null;
     mean_brightness: number | null;
   };
   ocr_findings: {
+    status?: string;
     detected_text: string | null;
     extracted_mrp: number | null;
     extracted_net_quantity: string | null;
@@ -26,6 +31,17 @@ export interface HfImageInspectionResult {
     compliance_status: string;
     brand_alignment_status: string;
     word_count: number;
+    image_dimensions?: [number, number] | null;
+    lines?: Array<{
+      line_id?: string;
+      text: string;
+      confidence: number;
+      bbox: [number, number, number, number];
+      polygon: number[][];
+      norm_bbox?: [number, number, number, number];
+      norm_polygon?: number[][];
+    }>;
+    statutory_fields?: Record<string, any> | null;
   };
   zero_shot_findings: {
     detected_category: string | null;
@@ -340,9 +356,11 @@ export class HfGradioClient {
         aspect_ratio: qAspect
       },
       quality_findings: {
+        status: typeof quality.blur_score === 'number' ? 'ASSESSED' : 'UNASSESSED',
         resolution_tier: quality.resolution_tier || 'UNASSESSED',
         blur_score:
           typeof quality.blur_score === 'number' && Number.isFinite(quality.blur_score) ? quality.blur_score : null,
+        is_sharp: typeof quality.blur_score === 'number' ? quality.blur_score >= 100.0 : null,
         is_white_background:
           typeof quality.is_white_background === 'boolean' ? quality.is_white_background : null,
         contrast_std:
@@ -353,13 +371,22 @@ export class HfGradioClient {
             : null
       },
       ocr_findings: {
+        status: ocrData.length > 0 ? 'ASSESSED' : 'UNASSESSED',
         detected_text: rawOcrText,
         extracted_mrp: ocrIdentifiers.mrp_detected ?? null,
         extracted_net_quantity: ocrIdentifiers.net_quantity ?? null,
         extracted_batch_code: ocrIdentifiers.batch_code ?? null,
         compliance_status: complianceLabel,
         brand_alignment_status: ocrIdentifiers.brand_alignment_status || 'UNASSESSED',
-        word_count: wordCount
+        word_count: wordCount,
+        image_dimensions:
+          Array.isArray(ocrIdentifiers.image_dimensions) && ocrIdentifiers.image_dimensions.length === 2
+            ? ocrIdentifiers.image_dimensions
+            : qWidth && qHeight
+            ? [qWidth, qHeight]
+            : null,
+        lines: Array.isArray(ocrIdentifiers.lines) ? ocrIdentifiers.lines : [],
+        statutory_fields: ocrIdentifiers.statutory_fields ?? null
       },
       zero_shot_findings: {
         detected_category: zeroShot.detected_category ?? null,

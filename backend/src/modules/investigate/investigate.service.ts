@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { URL } from 'node:url';
 import { queryOne } from '../../config/database';
 import { trustClient } from '../trust/trust.client';
@@ -604,8 +606,33 @@ export class InvestigateService {
     const canTryHfRemote = Boolean(process.env.HF_SPACE_URL || process.env.HF_SPACE_ID || process.env.NODE_ENV === 'production');
     const hfExplicitlyEnabled = process.env.USE_HF_GRADIO_INSPECT === 'true';
     const hfExplicitlyDisabled = process.env.USE_HF_GRADIO_INSPECT === 'false';
+    const hasLocalCvRuntime =
+      fs.existsSync(path.resolve(process.cwd(), '../models/clip_onnx/clip_vision_int8.onnx')) ||
+      fs.existsSync(path.resolve(process.cwd(), 'models/clip_onnx/clip_vision_int8.onnx'));
 
-    if (hfExplicitlyEnabled) {
+    const enrichHfResult = (hfResult: any) => {
+      const mW = hfResult.image_metadata?.width ?? headerCheck.dimensions?.[0] ?? null;
+      const mH = hfResult.image_metadata?.height ?? headerCheck.dimensions?.[1] ?? null;
+      const mAspect =
+        hfResult.image_metadata?.aspect_ratio ??
+        (mW && mH && mH > 0 ? Number((mW / mH).toFixed(3)) : null);
+      return {
+        ...hfResult,
+        image_metadata: {
+          ...hfResult.image_metadata,
+          format: headerCheck.format ?? null,
+          width: mW,
+          height: mH,
+          aspect_ratio: mAspect,
+          size_bytes: decodedBuf!.length,
+        },
+        warnings: Array.isArray(hfResult.warnings) ? hfResult.warnings : [],
+        zero_penalty_applied: true,
+        counterfeit_probability: null,
+      };
+    };
+
+    if (hfExplicitlyEnabled || (process.env.NODE_ENV === 'production' && !hasLocalCvRuntime && !hfExplicitlyDisabled && canTryHfRemote)) {
       try {
         const hfResult = await hfGradioClient.inspectImage(
           input.image_base64,
@@ -613,63 +640,39 @@ export class InvestigateService {
           input.canonical_brand || 'Generic'
         );
         if (hfResult.processing_status === 'COMPLETED') {
-          return hfResult;
+          return enrichHfResult(hfResult);
         }
       } catch (hfErr: any) {
         console.warn('[InvestigateService] Hugging Face ZeroGPU image inspection deferred:', hfErr.message);
       }
     }
 
-    const [visionSettled, ocrSettled] = await Promise.allSettled([
-      neuralVisionService.inspectImage(undefined, {
-        imageBase64: input.image_base64,
-        expectedBrand: input.canonical_brand,
-        expectedSku: input.canonical_product_id,
-        timeoutMs: 12000,
-      }),
-      neuralOcrService.inspectPackaging(
-        [
-          {
-            image_base64: input.image_base64,
-            image_source: 'USER_SUPPLIED_IMAGE',
-            explicit_packaging_evidence: true,
-          },
-        ],
-        {
-          maxOcrCandidates: 1,
-          timeoutMs: 15000,
-        }
-      ),
-    ]);
-
-    const earlyVisionRes = visionSettled.status === 'fulfilled' ? visionSettled.value : null;
-    const earlyVisionOk = Boolean(earlyVisionRes && !earlyVisionRes.fallback_applied && earlyVisionRes.image_quality);
-    const earlyOcrRes = ocrSettled.status === 'fulfilled' ? ocrSettled.value : null;
-    const earlyOcrStatus = earlyOcrRes?.ocr_engine_provenance?.inference_status || 'UNASSESSED';
-    const earlyOcrOk = Boolean(
-      earlyOcrRes &&
-        earlyOcrRes.ocr_executed_count > 0 &&
-        earlyOcrStatus !== 'OCR_FAILED' &&
-        earlyOcrStatus !== 'OCR_ENGINE_UNAVAILABLE' &&
-        earlyOcrRes.admission_status !== 'MODEL_UNAVAILABLE'
-    );
-
-    // Deployment safeguard (Render Node-only service where local Python/.venv is absent):
-    // automatically route to Hugging Face ZeroGPU Space if local engines are unavailable.
-    if (!earlyVisionOk && !earlyOcrOk && !hfExplicitlyEnabled && !hfExplicitlyDisabled && canTryHfRemote && process.env.NODE_ENV === 'production') {
-      try {
-        const hfFallback = await hfGradioClient.inspectImage(
-          input.image_base64,
-          input.product_title || 'Product Inspection Item',
-          input.canonical_brand || 'Generic'
-        );
-        if (hfFallback.processing_status === 'COMPLETED') {
-          return hfFallback;
-        }
-      } catch (hfErr: any) {
-        console.warn('[InvestigateService] Cloud HF ZeroGPU fallback unavailable:', hfErr.message);
-      }
-    }
+    const [visionSettled, ocrSettled] = hasLocalCvRuntime
+      ? await Promise.allSettled([
+          neuralVisionService.inspectImage(undefined, {
+            imageBase64: input.image_base64,
+            expectedBrand: input.canonical_brand,
+            expectedSku: input.canonical_product_id,
+            timeoutMs: 12000,
+          }),
+          neuralOcrService.inspectPackaging(
+            [
+              {
+                image_base64: input.image_base64,
+                image_source: 'USER_SUPPLIED_IMAGE',
+                explicit_packaging_evidence: true,
+              },
+            ],
+            {
+              maxOcrCandidates: 1,
+              timeoutMs: 15000,
+            }
+          ),
+        ])
+      : [
+          { status: 'rejected' as const, reason: new Error('LOCAL_PYTHON_RUNTIME_ABSENT') },
+          { status: 'rejected' as const, reason: new Error('LOCAL_PYTHON_RUNTIME_ABSENT') },
+        ];
 
     const visionRes = visionSettled.status === 'fulfilled' ? visionSettled.value : null;
     const visionAssessed = Boolean(
