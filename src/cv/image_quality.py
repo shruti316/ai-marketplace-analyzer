@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
@@ -292,3 +293,209 @@ class RobustImagePreprocessor:
         canvas.paste(resized, (paste_x, paste_y))
 
         return canvas
+
+
+# Provisional Stage 3 thresholds (pending empirical calibration on user phone photos)
+PROVISIONAL_QUALITY_THRESHOLDS: Dict[str, Any] = {
+    "fixed_eval_width_px": 800,
+    "blur_fail_below": 65.0,
+    "blur_warn_below": 120.0,
+    "glare_clipped_v_min": 251,
+    "glare_clipped_s_max": 18,
+    "glare_halo_delta_v_min": 30.0,
+    "glare_warn_pct": 0.45,
+    "glare_fail_pct": 5.0,
+    "min_res_fail_px": 320,
+    "min_res_warn_px": 600,
+}
+
+
+def compute_quality_gate(
+    pil_img: Image.Image,
+    thresholds: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Evaluates Stage 3 image quality gate (fixed-width resized blur, white-packaging-safe
+    specular glare detection, resolution check, and actionable retake advice).
+    Thresholds are explicitly tagged as provisional pending calibration on user photos.
+    """
+    cfg = dict(PROVISIONAL_QUALITY_THRESHOLDS)
+    if thresholds:
+        cfg.update(thresholds)
+
+    fixed_w = int(cfg["fixed_eval_width_px"])
+    rgb = np.array(pil_img.convert("RGB"))
+    orig_h, orig_w = rgb.shape[:2]
+    if orig_w <= 0 or orig_h <= 0:
+        return {
+            "gate_status": "UNASSESSED",
+            "blur_score_fixed_800": None,
+            "blur_eval_width": fixed_w,
+            "blur_status": "UNASSESSED",
+            "glare_pct": None,
+            "glare_hotspot_count": None,
+            "glare_status": "UNASSESSED",
+            "resolution_min_side_px": None,
+            "resolution_status": "UNASSESSED",
+            "issues": [],
+            "retake_advice": [],
+            "thresholds_status": "PROVISIONAL_PENDING_USER_CALIBRATION",
+            "provisional_thresholds": cfg,
+        }
+
+    scale = float(fixed_w) / float(orig_w)
+    target_h = max(1, int(round(orig_h * scale)))
+    interp = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR
+    bgr_resized = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    if orig_w != fixed_w:
+        bgr_resized = cv2.resize(bgr_resized, (fixed_w, target_h), interpolation=interp)
+
+    # 1. Fixed-width normalized Laplacian blur variance
+    gray_resized = cv2.cvtColor(bgr_resized, cv2.COLOR_BGR2GRAY)
+    blur_fixed = float(cv2.Laplacian(gray_resized, cv2.CV_64F).var())
+    if blur_fixed < float(cfg["blur_fail_below"]):
+        blur_status = "FAIL"
+    elif blur_fixed < float(cfg["blur_warn_below"]):
+        blur_status = "WARN"
+    else:
+        blur_status = "PASS"
+
+    # 2. Specular glare detection (excludes white backdrops & large matte white packaging)
+    hsv = cv2.cvtColor(bgr_resized, cv2.COLOR_BGR2HSV)
+    sat, val = hsv[:, :, 1], hsv[:, :, 2]
+    rh, rw = val.shape
+    total_px = max(1, rh * rw)
+    clip_mask = ((val >= int(cfg["glare_clipped_v_min"])) & (sat <= int(cfg["glare_clipped_s_max"]))).astype(np.uint8)
+    n_lbl, labels, stats, _ = cv2.connectedComponentsWithStats(clip_mask, connectivity=8)
+
+    glare_px = 0
+    hotspot_cnt = 0
+
+    for lid in range(1, n_lbl):
+        x, y, cw, ch, area = stats[lid]
+        frac = float(area) / float(total_px)
+        # Ignore tiny noise speckles (<0.05%) and broad white packaging surfaces / white backgrounds (>14%)
+        if frac < 0.0005 or frac > 0.14:
+            continue
+        touches_border = (x <= 1 or y <= 1 or (x + cw) >= (rw - 1) or (y + ch) >= (rh - 1)) and frac > 0.03
+        if touches_border:
+            continue
+
+        pad = min(90, max(25, int(max(cw, ch) * 0.65)))
+        ksize = max(25, (pad * 2) | 1)
+        ring_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (ksize, ksize))
+        y0, y1 = max(0, y - pad), min(rh, y + ch + pad)
+        x0, x1 = max(0, x - pad), min(rw, x + cw + pad)
+        comp_mask = (labels[y0:y1, x0:x1] == lid).astype(np.uint8)
+        dil = cv2.dilate(comp_mask, ring_kernel)
+        ring = (dil - comp_mask) > 0
+        if not np.any(ring):
+            continue
+
+        sub_lum = gray_resized[y0:y1, x0:x1]
+        core_lum = float(np.mean(sub_lum[comp_mask > 0]))
+        ring_lum = float(np.mean(sub_lum[ring]))
+        if (core_lum - ring_lum) >= float(cfg["glare_halo_delta_v_min"]):
+            glare_px += int(area)
+            hotspot_cnt += 1
+
+    glare_pct = round((float(glare_px) / float(total_px)) * 100.0, 2)
+    if glare_pct >= float(cfg["glare_fail_pct"]) or (hotspot_cnt >= 2 and glare_pct >= 3.0):
+        glare_status = "FAIL"
+    elif glare_pct >= float(cfg["glare_warn_pct"]):
+        glare_status = "WARN"
+    else:
+        glare_status = "PASS"
+
+    # 3. Resolution gate
+    min_side = min(orig_w, orig_h)
+    if min_side < int(cfg["min_res_fail_px"]):
+        res_status = "FAIL"
+    elif min_side < int(cfg["min_res_warn_px"]):
+        res_status = "WARN"
+    else:
+        res_status = "PASS"
+
+    issues: List[str] = []
+    retake_advice: List[str] = []
+    if blur_status != "PASS":
+        issues.append("BLURRY_IMAGE" if blur_status == "FAIL" else "SOFT_FOCUS")
+        retake_advice.append(
+            "Hold the camera steady 20-30 cm from the packaging, tap the label text to autofocus, and capture in brighter even lighting."
+        )
+    if glare_status != "PASS":
+        issues.append("SPECULAR_GLARE_DETECTED")
+        retake_advice.append(
+            "Tilt the package 15-20 degrees away from overhead lights or turn off camera flash to remove glossy glare hotspots over printed text."
+        )
+    if res_status != "PASS":
+        issues.append("LOW_RESOLUTION")
+        retake_advice.append(
+            "Move closer so the packaging label fills more of the frame and avoid resized or compressed thumbnail screenshots."
+        )
+
+    statuses = (blur_status, glare_status, res_status)
+    gate_status = "FAIL" if "FAIL" in statuses else ("WARN" if "WARN" in statuses else "PASS")
+
+    return {
+        "gate_status": gate_status,
+        "blur_score_fixed_800": round(blur_fixed, 2),
+        "blur_eval_width": fixed_w,
+        "blur_status": blur_status,
+        "glare_pct": glare_pct,
+        "glare_hotspot_count": hotspot_cnt,
+        "glare_status": glare_status,
+        "resolution_min_side_px": int(min_side),
+        "resolution_status": res_status,
+        "issues": issues,
+        "retake_advice": retake_advice,
+        "thresholds_status": "PROVISIONAL_PENDING_USER_CALIBRATION",
+        "provisional_thresholds": cfg,
+    }
+
+
+def evaluate_pil_quality(pil_img: Image.Image) -> Dict[str, Any]:
+    """Computes full measured quality telemetry + Stage 3 gate on an already decoded PIL image."""
+    w, h = pil_img.size
+    gray = np.array(pil_img.convert("L"), dtype=np.float32)
+    gate = compute_quality_gate(pil_img)
+
+    blur_score = float(gate["blur_score_fixed_800"]) if gate.get("blur_score_fixed_800") is not None else 0.0
+    bh = max(1, int(h * 0.05))
+    bw = max(1, int(w * 0.05))
+    border_pixels = np.concatenate([
+        gray[:bh, :].ravel(),
+        gray[-bh:, :].ravel(),
+        gray[:, :bw].ravel(),
+        gray[:, -bw:].ravel(),
+    ])
+    bg_lum = float(np.mean(border_pixels)) if border_pixels.size > 0 else 0.0
+    mean_bright = float(np.mean(gray))
+    contrast_std = float(np.std(gray))
+    is_white_bg = bg_lum >= 238.0
+    min_dim = min(w, h)
+    res_tier = "HIGH_RES" if min_dim >= 1000 else ("STANDARD" if min_dim >= 500 else "LOW_RES")
+    is_sharp = gate["blur_status"] == "PASS"
+
+    if gate["gate_status"] == "FAIL":
+        quality_status = f"Retake Recommended ({', '.join(gate['issues'])})"
+    elif gate["gate_status"] == "WARN":
+        quality_status = f"Marginal Quality ({', '.join(gate['issues'])})"
+    elif min_dim >= 600:
+        quality_status = "Sharp / Studio Quality"
+    else:
+        quality_status = "Standard Digital Asset"
+
+    return {
+        "width": int(w),
+        "height": int(h),
+        "resolution_tier": res_tier,
+        "blur_score": round(blur_score, 2),
+        "is_sharp": is_sharp,
+        "mean_brightness": round(mean_bright, 2),
+        "contrast_std": round(contrast_std, 2),
+        "background_luminance": round(bg_lum, 2),
+        "is_white_background": is_white_bg,
+        "quality_status": quality_status,
+        "quality_gate": gate,
+    }

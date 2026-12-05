@@ -442,6 +442,21 @@ export interface UrlResolutionResult {
   message?: string;
 }
 
+export interface ImageQualityGate {
+  gate_status: 'PASS' | 'WARN' | 'FAIL' | 'UNASSESSED' | string;
+  blur_score_fixed_800: number | null;
+  blur_eval_width: number | null;
+  blur_status: 'PASS' | 'WARN' | 'FAIL' | 'UNASSESSED' | string;
+  glare_pct: number | null;
+  glare_hotspot_count: number | null;
+  glare_status: 'PASS' | 'WARN' | 'FAIL' | 'UNASSESSED' | string;
+  resolution_min_side_px: number | null;
+  resolution_status: 'PASS' | 'WARN' | 'FAIL' | 'UNASSESSED' | string;
+  issues: string[];
+  retake_advice: string[];
+  thresholds_status?: string;
+}
+
 export interface ImageQualityFindings {
   status?: 'ASSESSED' | 'UNASSESSED' | string;
   blur_score: number | null;
@@ -454,6 +469,7 @@ export interface ImageQualityFindings {
   is_suitable_for_inference?: boolean;
   is_white_background: boolean | null;
   transparency_detected?: boolean;
+  quality_gate?: ImageQualityGate | null;
 }
 
 export interface OcrBoundingLine {

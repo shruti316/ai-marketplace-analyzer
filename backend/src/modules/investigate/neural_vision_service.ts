@@ -56,6 +56,22 @@ export interface VisualAlignmentAssessment {
   } | null;
 }
 
+export interface QualityGateResult {
+  gate_status: 'PASS' | 'WARN' | 'FAIL' | 'UNASSESSED';
+  blur_score_fixed_800: number | null;
+  blur_eval_width: number | null;
+  blur_status: 'PASS' | 'WARN' | 'FAIL' | 'UNASSESSED';
+  glare_pct: number | null;
+  glare_hotspot_count: number | null;
+  glare_status: 'PASS' | 'WARN' | 'FAIL' | 'UNASSESSED';
+  resolution_min_side_px: number | null;
+  resolution_status: 'PASS' | 'WARN' | 'FAIL' | 'UNASSESSED';
+  issues: string[];
+  retake_advice: string[];
+  thresholds_status: string;
+  provisional_thresholds?: Record<string, any> | null;
+}
+
 export interface MeasuredImageQuality {
   width: number;
   height: number;
@@ -67,6 +83,7 @@ export interface MeasuredImageQuality {
   background_luminance: number;
   is_white_background: boolean;
   quality_status: string;
+  quality_gate?: QualityGateResult | null;
 }
 
 export interface NeuralVisionAnalysisResult extends ModelExecutionProvenance {

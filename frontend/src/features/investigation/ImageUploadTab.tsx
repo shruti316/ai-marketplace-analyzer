@@ -12,6 +12,7 @@ import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { investigateService, ImageInspectionResult } from '../../services/investigateService';
 import { OcrOverlayViewer } from '../../components/vision/OcrOverlayViewer';
+import { QualityGatePanel } from '../../components/vision/QualityGatePanel';
 
 export interface ImageUploadTabProps {
   onStartInvestigation?: (file: File) => void;
@@ -284,6 +285,11 @@ export const ImageUploadTab: React.FC<ImageUploadTabProps> = () => {
                   </p>
                 </div>
               </div>
+
+              {/* Stage 3 Quality Gate */}
+              {inspectionResult.quality_findings.quality_gate && (
+                <QualityGatePanel gate={inspectionResult.quality_findings.quality_gate} />
+              )}
 
               {/* OCR Extracted Packaging Fields */}
               <div className="p-4 rounded-xl bg-[var(--canvas)]/30 border border-[var(--line)] space-y-3">

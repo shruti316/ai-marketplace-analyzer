@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { investigateService, ImageInspectionResult } from '../../services/investigateService';
 import { OcrOverlayViewer } from '../../components/vision/OcrOverlayViewer';
+import { QualityGatePanel } from '../../components/vision/QualityGatePanel';
 
 export const VisionLabPage: React.FC = () => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -174,6 +175,8 @@ export const VisionLabPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {result && <QualityGatePanel gate={result.quality_findings.quality_gate} />}
 
       {previewUrl && (
         <OcrOverlayViewer
