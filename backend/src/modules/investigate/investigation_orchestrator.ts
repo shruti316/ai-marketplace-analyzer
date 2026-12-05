@@ -21,7 +21,7 @@ import {
   NeuralVisionAnalysisResult,
   BestMatchingReference,
   ImageSetComparisonResult,
-  UNASSESSED_IMAGE_SET_COMPARISON,
+  compareListingAndBuyerPhotos,
 } from './neural_vision_service';
 import {
   evaluateListingPackagingConflicts,
@@ -804,14 +804,6 @@ export class InvestigationOrchestrator {
     }
 
     // Prepare Listing vs Buyer Review Photos (zero buyer names stored, SSRF-safe fetching, zero score impact)
-    const rawBuyerPhotoInputs = [
-      ...(Array.isArray(input.buyer_review_images) ? input.buyer_review_images : []),
-      ...(Array.isArray((input as any).review_images) ? (input as any).review_images : []),
-    ]
-      .filter((s): s is string => typeof s === 'string' && s.trim().length > 10)
-      .map((s) => s.trim())
-      .slice(0, 6);
-
     const listingCompareInputs = ocrCandidates
       .filter(
         (c) =>
@@ -820,61 +812,16 @@ export class InvestigationOrchestrator {
             c.image_source === 'MARKETPLACE_GALLERY' ||
             c.image_source === 'USER_SUPPLIED_IMAGE')
       )
-      .map((c) => ({
-        image_base64: c.image_base64!,
-        image_url: c.image_url || (c.image_base64!.startsWith('data:image/') ? c.image_base64! : `data:image/jpeg;base64,${c.image_base64}`),
-      }));
+      .map((c) => ({ image_base64: c.image_base64!, image_url: c.image_url }));
 
-    let buyerCompareInputs: Array<{ image_base64?: string; image_url?: string | null }> = [];
-    if (rawBuyerPhotoInputs.length > 0 && listingCompareInputs.length > 0) {
-      const buyerUrlInputs = rawBuyerPhotoInputs.filter((v) => /^https?:\/\//i.test(v));
-      const buyerB64Inputs = rawBuyerPhotoInputs.filter((v) => !/^https?:\/\//i.test(v));
-      const seenBuyerHashes = new Set<string>();
-
-      for (const b64 of buyerB64Inputs) {
-        try {
-          const rawB64 = b64.includes(',') ? b64.split(',')[1] : b64;
-          const h = crypto.createHash('sha256').update(Buffer.from(rawB64, 'base64')).digest('hex');
-          if (seenBuyerHashes.has(h)) continue;
-          seenBuyerHashes.add(h);
-          const previewDataUrl = b64.startsWith('data:image/') ? b64 : `data:image/jpeg;base64,${rawB64}`;
-          buyerCompareInputs.push({ image_base64: b64, image_url: previewDataUrl });
-        } catch {
-          // Skip malformed base64 cleanly without failing pipeline
-        }
-      }
-
-      if (buyerUrlInputs.length > 0) {
-        const { candidates: fetchedBuyer } = await neuralOcrService.prepareUrlCandidatesDetailed(
-          buyerUrlInputs,
-          'MARKETPLACE_GALLERY',
-          6,
-          { existingHashes: seenBuyerHashes }
-        );
-        for (const fc of fetchedBuyer) {
-          if (fc.image_base64) {
-            buyerCompareInputs.push({
-              image_base64: fc.image_base64,
-              image_url: fc.image_url || null,
-            });
-          }
-        }
-      }
-    }
-
-    const listingVsBuyerPhotos: ImageSetComparisonResult =
-      listingCompareInputs.length > 0 && buyerCompareInputs.length > 0
-        ? await neuralVisionService.compareImageSets({
-            listingImages: listingCompareInputs,
-            targetImages: buyerCompareInputs,
-            buyerVariantKnown: false,
-            timeoutMs: 20000,
-          })
-        : UNASSESSED_IMAGE_SET_COMPARISON(
-            buyerCompareInputs.length === 0 && rawBuyerPhotoInputs.length === 0
-              ? 'No buyer review photos provided or captured (UNASSESSED, zero penalty).'
-              : 'Listing product photos unavailable for pairwise comparison (UNASSESSED, zero penalty).'
-          );
+    const listingVsBuyerPhotos: ImageSetComparisonResult = await compareListingAndBuyerPhotos({
+      preloadedListing: listingCompareInputs,
+      buyerInputs: [
+        ...(Array.isArray(input.buyer_review_images) ? input.buyer_review_images : []),
+        ...(Array.isArray((input as any).review_images) ? (input as any).review_images : []),
+      ],
+      service: neuralVisionService,
+    });
 
     let packagingOcrResult: PackagingOCRResult | null = null;
     if (ocrCandidates.length > 0) {

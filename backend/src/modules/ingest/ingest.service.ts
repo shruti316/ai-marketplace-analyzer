@@ -11,6 +11,7 @@ import { trustClient } from '../trust/trust.client';
 import { investigationRepository } from '../investigation_history/investigation_history.repository';
 import { getApplicationPool } from '../../config/database';
 import { ProductIntelligenceReport } from '../investigate/investigation_orchestrator';
+import { compareListingAndBuyerPhotos } from '../investigate/neural_vision_service';
 import { reviewRetrieverService, ReviewLifecycleStatus } from '../investigate/review_retriever';
 
 // Hinglish vocabulary dictionary
@@ -766,8 +767,12 @@ export class IngestService {
       sourceTag
     );
 
-    // Step 4: Run CV on ingested images
+    // Step 4: Run CV on ingested images + anonymized buyer review photos (zero score change)
     const cvFindings = await this.analyzeImagesCv(resolvedImages, resolvedTitle, resolvedBrand);
+    const listingVsBuyerPhotos = await compareListingAndBuyerPhotos({
+      listingUrls: resolvedImages,
+      buyerInputs: payload.review_images || [],
+    });
 
     // Step 5: Evaluate Price against Catalogue Category Corridor
     const pricingFindings = await this.evaluatePricingCorridor(
@@ -1041,6 +1046,7 @@ export class IngestService {
           title_consistency_match: cvFindings.title_image_consistency.is_consistent,
         },
         image_reuse: cvFindings.image_reuse,
+        listing_vs_buyer_photos: listingVsBuyerPhotos,
         modality_status_note: `Listing images analyzed: ${cvFindings.images_analyzed_count}. ${cvFindings.title_image_consistency.explanation}`,
       },
       section_7_price_comparison: {

@@ -147,6 +147,28 @@
         }
       }
 
+      // Anonymized buyer review photos (max 6; never associate reviewer/buyer names with photos)
+      const reviewImageSet = new Set();
+      const fkReviewImgs = document.querySelectorAll(
+        'div._27M-vq img, div._16PBlm img, div.RcXBOT img, div._2nMSwS img, div._1PBCrt img'
+      );
+      for (const rImg of fkReviewImgs) {
+        if (reviewImageSet.size >= 6) break;
+        const rawSrc = rImg.getAttribute('src') || rImg.getAttribute('data-src') || rImg.src || '';
+        const lowerSrc = rawSrc.toLowerCase();
+        if (
+          !rawSrc ||
+          !/^https?:\/\//i.test(rawSrc) ||
+          lowerSrc.includes('sprite') ||
+          lowerSrc.includes('icon') ||
+          lowerSrc.includes('.svg')
+        ) {
+          continue;
+        }
+        const hiresFk = rawSrc.replace(/\/image\/\d+\/\d+\//, '/image/832/832/');
+        reviewImageSet.add(hiresFk);
+      }
+
       // Identifier (FSN / pid)
       let identifier = '';
       const pidMatch = window.location.search.match(/[?&]pid=([A-Z0-9]+)/i);
@@ -170,6 +192,7 @@
           count: reviews.length
         },
         images: images.filter(Boolean),
+        review_images: Array.from(reviewImageSet),
         reviews
       };
     }

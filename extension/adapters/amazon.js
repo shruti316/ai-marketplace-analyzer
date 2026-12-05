@@ -223,6 +223,30 @@
         }
       }
 
+      // Anonymized buyer review photos (max 6; never associate reviewer/buyer names with photos)
+      const reviewImageSet = new Set();
+      const reviewImgEls = document.querySelectorAll(
+        'img[data-hook="review-image-tile"], .review-image-tile-section img, [data-hook="cm-cr-dp-review-images"] img, [data-hook="review"] img'
+      );
+      for (const rImg of reviewImgEls) {
+        if (reviewImageSet.size >= 6) break;
+        const rawSrc = rImg.getAttribute('src') || rImg.getAttribute('data-src') || rImg.src || '';
+        const lowerSrc = rawSrc.toLowerCase();
+        if (
+          !rawSrc ||
+          !/^https?:\/\//i.test(rawSrc) ||
+          lowerSrc.includes('avatar') ||
+          lowerSrc.includes('profile') ||
+          lowerSrc.includes('sprite') ||
+          lowerSrc.includes('pixel') ||
+          lowerSrc.includes('icon')
+        ) {
+          continue;
+        }
+        const hiresReview = rawSrc.replace(/\._[A-Z0-9_,]+_?\./, '._SL1000_.');
+        reviewImageSet.add(hiresReview);
+      }
+
       // Extract ASIN / Identifier
       let identifier = '';
       const asinMatch = window.location.pathname.match(/\/dp\/([A-Z0-9]{10})/i) || window.location.pathname.match(/\/product\/([A-Z0-9]{10})/i);
@@ -246,6 +270,7 @@
           count: ratingCount
         },
         images: images.filter(Boolean),
+        review_images: Array.from(reviewImageSet),
         reviews
       };
     }

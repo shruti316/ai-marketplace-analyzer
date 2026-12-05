@@ -18,6 +18,7 @@ export const ingestPayloadSchema = z.object({
   mrp: z.number().positive().optional().nullable(),
   discount: z.number().min(0).max(100).optional().nullable(),
   images: z.array(z.string()).max(10).optional().default([]),
+  review_images: z.array(z.string().max(2048)).max(6).optional().default([]),
   reviews: z.array(ingestReviewItemSchema).optional().default([]),
   seller: z.string().optional().nullable(),
   description: z.string().optional().nullable(),

@@ -7,6 +7,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const previewMrp = document.getElementById('previewMrp');
   const previewReviews = document.getElementById('previewReviews');
   const previewImages = document.getElementById('previewImages');
+  const previewReviewImages = document.getElementById('previewReviewImages');
   const inspectBtn = document.getElementById('inspectBtn');
   const statusBox = document.getElementById('statusBox');
   const openOptions = document.getElementById('openOptions');
@@ -58,6 +59,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     previewMrp.textContent = extractedPayload.mrp ? `₹${extractedPayload.mrp}` : 'N/A';
     previewReviews.textContent = extractedPayload.reviews ? extractedPayload.reviews.length : 0;
     previewImages.textContent = extractedPayload.images ? extractedPayload.images.length : 0;
+    if (previewReviewImages) {
+      previewReviewImages.textContent = Array.isArray(extractedPayload.review_images) ? extractedPayload.review_images.length : 0;
+    }
 
     productPreview.style.display = 'block';
     inspectBtn.disabled = false;
