@@ -123,8 +123,8 @@ export const OcrOverlayViewer: React.FC<OcrOverlayViewerProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Image Canvas with SVG Bounding Box Overlays */}
-        <div className="lg:col-span-7 rounded-xl bg-[#F8F4EE] border border-[#E8DED3] overflow-hidden p-2">
-          <div className="relative w-full">
+        <div className="lg:col-span-7 rounded-xl bg-[#F8F4EE] border border-[#E8DED3] overflow-hidden p-2 flex justify-center">
+          <div className="relative inline-block max-w-full">
             <img
               src={imageSrc}
               alt="Inspected product packaging"
@@ -134,7 +134,7 @@ export const OcrOverlayViewer: React.FC<OcrOverlayViewerProps> = ({
                   setNaturalDims([img.naturalWidth, img.naturalHeight]);
                 }
               }}
-              className="w-full h-auto block rounded-lg select-none"
+              className="max-h-[320px] w-auto max-w-full block rounded-lg select-none"
             />
             {lines.length > 0 && (
               <svg

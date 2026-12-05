@@ -2166,11 +2166,11 @@ export const InvestigationDetailPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Secondary Supplementary Catalog Reference Traceability (Compact, non-dominant) */}
+                  {/* Secondary Supplementary Catalog Reference Traceability (Compact, collapsed unless exact SKU match) */}
                   {ic && (
                     <details
-                      open
-                      className="rounded-xl bg-[var(--canvas)]/60 border border-[var(--line)] p-4 space-y-3"
+                      open={isExact}
+                      className="rounded-xl bg-[var(--canvas)]/60 border border-[var(--line)] p-3.5 space-y-3"
                     >
                       <summary className="cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#39322D]">
                         <span className="flex items-center gap-2">
@@ -2276,6 +2276,10 @@ export const InvestigationDetailPage: React.FC = () => {
                 ocr.compliance_status === 'TEXT_EXTRACTED_SUCCESSFULLY' ||
                 ocr.compliance_status === 'INSUFFICIENT_PACKAGING_TEXT' ||
                 Boolean(ocr.detected_text);
+              const extractedFieldCount = Object.values(fieldsMap || {}).filter(
+                (f: any) => f && f.normalized_value !== null && f.normalized_value !== undefined
+              ).length;
+              const isFullPackagingOcr = ocr.compliance_status === 'TEXT_EXTRACTED_SUCCESSFULLY' || extractedFieldCount > 0;
 
               const displayFieldList: Array<{ key: string; label: string; listingClaim?: string | null; fallbackVal: string | null }> = [
                 { key: 'mrp', label: 'MRP & Currency', listingClaim: s1.claimed_mrp_inr ? `₹${s1.claimed_mrp_inr}` : null, fallbackVal: ocr.detected_mrp || null },
@@ -2321,35 +2325,50 @@ export const InvestigationDetailPage: React.FC = () => {
                     </div>
                   ) : (
                     <>
-                      <div className="overflow-x-auto rounded-xl border border-[var(--line)]">
-                        <table className="w-full text-left text-xs border-collapse">
-                          <thead className="bg-[var(--canvas)] text-[var(--text-3)] font-mono border-b border-[var(--line)]">
-                            <tr>
-                              <th className="py-2.5 px-3.5 font-semibold">Statutory Field</th>
-                              <th className="py-2.5 px-3.5 font-semibold">Listing Declaration</th>
-                              <th className="py-2.5 px-3.5 font-semibold">OCR Packaging Extract</th>
-                              <th className="py-2.5 px-3.5 font-semibold">Status</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[var(--line)]">
-                            {displayFieldList.map(({ key, label, listingClaim, fallbackVal }) => {
-                              const fObj = fieldsMap[key];
-                              const val = fObj?.normalized_value ?? fallbackVal;
-                              const vStatus = fObj?.validation_status || (val ? 'EXTRACTED_UNVERIFIED_FORMAT' : 'NOT_VISIBLE_ON_IMAGE');
-                              return (
-                                <tr key={key}>
-                                  <td className="py-2 px-3.5 font-medium text-[#39322D]">{label}</td>
-                                  <td className="py-2 px-3.5 text-[#51463E] font-mono text-[11px]">{listingClaim || 'Unlisted'}</td>
-                                  <td className="py-2 px-3.5 text-[#39322D] font-semibold">
-                                    {val || <span className="italic font-normal text-[var(--text-3)]">Not visible</span>}
-                                  </td>
-                                  <td className="py-2 px-3.5 font-mono text-[10px] text-[var(--text-3)]">{vStatus}</td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
+                      <details
+                        open={isFullPackagingOcr}
+                        className="rounded-xl border border-[var(--line)] bg-[var(--canvas)]/30"
+                      >
+                        <summary className="px-3.5 py-2.5 text-xs font-semibold text-[#39322D] cursor-pointer select-none flex items-center justify-between">
+                          <span>
+                            {isFullPackagingOcr
+                              ? `Statutory Packaging Fields (${extractedFieldCount} extracted)`
+                              : 'Product print detected without statutory label fields (click to inspect 8-field table)'}
+                          </span>
+                          <span className="font-mono text-[10px] text-[var(--text-3)]">
+                            {isFullPackagingOcr ? 'Expanded' : 'Collapsed'}
+                          </span>
+                        </summary>
+                        <div className="overflow-x-auto border-t border-[var(--line)]">
+                          <table className="w-full text-left text-xs border-collapse">
+                            <thead className="bg-[var(--canvas)] text-[var(--text-3)] font-mono border-b border-[var(--line)]">
+                              <tr>
+                                <th className="py-2 px-3.5 font-semibold">Statutory Field</th>
+                                <th className="py-2 px-3.5 font-semibold">Listing Declaration</th>
+                                <th className="py-2 px-3.5 font-semibold">OCR Packaging Extract</th>
+                                <th className="py-2 px-3.5 font-semibold">Status</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[var(--line)]">
+                              {displayFieldList.map(({ key, label, listingClaim, fallbackVal }) => {
+                                const fObj = fieldsMap[key];
+                                const val = fObj?.normalized_value ?? fallbackVal;
+                                const vStatus = fObj?.validation_status || (val ? 'EXTRACTED_UNVERIFIED_FORMAT' : 'NOT_VISIBLE_ON_IMAGE');
+                                return (
+                                  <tr key={key}>
+                                    <td className="py-1.5 px-3.5 font-medium text-[#39322D]">{label}</td>
+                                    <td className="py-1.5 px-3.5 text-[#51463E] font-mono text-[11px]">{listingClaim || 'Unlisted'}</td>
+                                    <td className="py-1.5 px-3.5 text-[#39322D] font-semibold">
+                                      {val || <span className="italic font-normal text-[var(--text-3)]">Not visible</span>}
+                                    </td>
+                                    <td className="py-1.5 px-3.5 font-mono text-[10px] text-[var(--text-3)]">{vStatus}</td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </details>
 
                       {ocr.detected_text && (
                         <details className="rounded-xl bg-[var(--canvas)]/60 border border-[var(--line)] p-3">
@@ -2363,12 +2382,23 @@ export const InvestigationDetailPage: React.FC = () => {
                       )}
 
                       {(ocr.ocr_lines?.length ?? 0) > 0 && (ocr.primary_packaging_image?.image_url || s1.primary_image_url) && (
-                        <OcrOverlayViewer
-                          imageSrc={ocr.primary_packaging_image?.image_url || s1.primary_image_url!}
-                          lines={ocr.ocr_lines}
-                          imageDimensions={ocr.ocr_image_dimensions}
-                          statutoryFields={fieldsMap}
-                        />
+                        <details
+                          open={isFullPackagingOcr}
+                          className="rounded-xl bg-[var(--canvas)]/40 border border-[var(--line)] p-3 space-y-3"
+                        >
+                          <summary className="text-xs font-bold text-[#39322D] cursor-pointer select-none flex items-center justify-between">
+                            <span>Interactive OCR Bounding Box Overlay ({ocr.ocr_lines.length} box{ocr.ocr_lines.length === 1 ? '' : 'es'})</span>
+                            <span className="font-mono text-[10px] font-normal text-[var(--text-3)]">
+                              {isFullPackagingOcr ? 'Expanded' : 'Click to inspect overlay'}
+                            </span>
+                          </summary>
+                          <OcrOverlayViewer
+                            imageSrc={ocr.primary_packaging_image?.image_url || s1.primary_image_url!}
+                            lines={ocr.ocr_lines}
+                            imageDimensions={ocr.ocr_image_dimensions}
+                            statutoryFields={fieldsMap}
+                          />
+                        </details>
                       )}
                     </>
                   )}
