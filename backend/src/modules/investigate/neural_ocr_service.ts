@@ -592,10 +592,20 @@ export interface ListingPackagingConflicts {
   mrp_status: 'MATCH' | 'MISMATCH_LOWER_PACK_MRP' | 'MISMATCH_HIGHER_PACK_MRP' | 'AMBIGUOUS_OCR_MRP' | 'UNVERIFIABLE';
   mrp_matches_listing_claimed_mrp: boolean | null;
   observed_price_exceeds_printed_mrp: boolean | null;
+  mrp_high_confidence?: boolean;
+  mrp_read_confidence?: number | null;
   net_quantity_status: 'MATCH' | 'MISMATCH' | 'UNVERIFIABLE';
   brand_relation_status: 'DIRECT_NAME_MATCH' | 'MARKETER_ENTITY_PRESENT_UNVERIFIED' | 'UNVERIFIABLE';
   manufacturer_matches_listing_brand: boolean | null;
   expiry_status: 'WITHIN_SHELF_LIFE' | 'EXPIRED_ON_PACK_DATE' | 'UNVERIFIABLE';
+  field_statuses?: {
+    mrp: 'ASSESSED' | 'UNASSESSED';
+    selling_vs_mrp: 'ASSESSED' | 'UNASSESSED';
+    net_quantity: 'ASSESSED' | 'UNASSESSED';
+    brand: 'ASSESSED' | 'UNASSESSED';
+    expiry: 'ASSESSED' | 'UNASSESSED';
+  };
+  zero_penalty_applied?: boolean;
   conflicts_count: number;
   summary_notes: string[];
 }
@@ -649,18 +659,29 @@ export function evaluateListingPackagingConflicts(params: {
   const notes: string[] = [];
   let conflicts = 0;
 
-  // 1. MRP & price comparison (never guess on AMBIGUOUS_MULTIPLE_CANDIDATES)
+  // 1. MRP & price comparison (never guess on AMBIGUOUS_MULTIPLE_CANDIDATES; warn only on high-confidence MRP)
   const mrpField = f.mrp;
   let mrpStatus: ListingPackagingConflicts['mrp_status'] = 'UNVERIFIABLE';
   let mrpMatches: boolean | null = null;
   let priceExceeds: boolean | null = null;
+
+  const rawMrpConf =
+    typeof mrpField?.calibrated_confidence === 'number'
+      ? mrpField.calibrated_confidence
+      : typeof mrpField?.confidence === 'number'
+      ? mrpField.confidence
+      : null;
+  const isHighConfMrp =
+    Boolean(mrpField) &&
+    mrpField?.validation_status === 'EXTRACTED_AND_FORMAT_VALIDATED' &&
+    (mrpField?.reliability_band === 'HIGH_CORROBORATED' || (rawMrpConf !== null && rawMrpConf >= 0.85));
 
   if (mrpField?.validation_status === 'AMBIGUOUS_MULTIPLE_CANDIDATES') {
     mrpStatus = 'AMBIGUOUS_OCR_MRP';
     notes.push(`Multiple competing prices detected on packaging (${(mrpField.candidate_values || []).join(', ')}); manual verification recommended.`);
   } else {
     const ocrMrpNum = mrpField?.normalized_value ? parseFloat(mrpField.normalized_value.replace(/[^0-9.]/g, '')) : NaN;
-    if (!Number.isNaN(ocrMrpNum) && ocrMrpNum > 0) {
+    if (!Number.isNaN(ocrMrpNum) && ocrMrpNum > 0 && isHighConfMrp) {
       if (params.listingMrp !== null && params.listingMrp > 0) {
         const tol = Math.max(2, params.listingMrp * 0.02);
         if (Math.abs(ocrMrpNum - params.listingMrp) <= tol) {
@@ -679,7 +700,8 @@ export function evaluateListingPackagingConflicts(params: {
         }
       }
       if (params.observedPrice !== null && params.observedPrice > 0) {
-        priceExceeds = params.observedPrice > ocrMrpNum + Math.max(1, ocrMrpNum * 0.02);
+        // Strict check (no 2% tolerance) for selling price above high-confidence printed MRP
+        priceExceeds = Number(params.observedPrice.toFixed(2)) > Number(ocrMrpNum.toFixed(2));
         if (priceExceeds) {
           conflicts += 1;
           notes.push(`Observed selling price (₹${params.observedPrice.toFixed(2)}) exceeds printed packaging MRP (₹${ocrMrpNum.toFixed(2)}).`);
@@ -741,10 +763,20 @@ export function evaluateListingPackagingConflicts(params: {
     mrp_status: mrpStatus,
     mrp_matches_listing_claimed_mrp: mrpMatches,
     observed_price_exceeds_printed_mrp: priceExceeds,
+    mrp_high_confidence: isHighConfMrp,
+    mrp_read_confidence: rawMrpConf !== null ? Number(rawMrpConf.toFixed(4)) : null,
     net_quantity_status: netQtyStatus,
     brand_relation_status: brandStatus,
     manufacturer_matches_listing_brand: brandMatchesMfg,
     expiry_status: expiryStatus,
+    field_statuses: {
+      mrp: mrpMatches !== null ? 'ASSESSED' : 'UNASSESSED',
+      selling_vs_mrp: priceExceeds !== null ? 'ASSESSED' : 'UNASSESSED',
+      net_quantity: netQtyStatus !== 'UNVERIFIABLE' ? 'ASSESSED' : 'UNASSESSED',
+      brand: brandStatus !== 'UNVERIFIABLE' ? 'ASSESSED' : 'UNASSESSED',
+      expiry: expiryStatus !== 'UNVERIFIABLE' ? 'ASSESSED' : 'UNASSESSED',
+    },
+    zero_penalty_applied: true,
     conflicts_count: conflicts,
     summary_notes: notes,
   };

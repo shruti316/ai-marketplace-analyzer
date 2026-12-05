@@ -584,6 +584,7 @@ export class InvestigateService {
           brand_alignment_status: 'UNASSESSED',
           word_count: null,
           mean_confidence: null,
+          listing_conflicts: null,
         },
         zero_shot_findings: {
           status: 'UNASSESSED',
@@ -763,15 +764,17 @@ export class InvestigateService {
           ? ocrImgRun.ocr_result.mean_confidence
           : null;
 
+      const conflictEval = evaluateListingPackagingConflicts({
+        title: input.product_title || '',
+        brand: input.canonical_brand || '',
+        listingMrp: typeof input.listing_mrp === 'number' ? input.listing_mrp : null,
+        observedPrice: typeof input.observed_price === 'number' ? input.observed_price : null,
+        specs: input.listing_net_quantity ? { net_quantity: input.listing_net_quantity } : undefined,
+        ocrResult: ocrRes,
+      });
+
       let brandAlignmentStatus = 'NO_PACKAGING_TEXT';
       if (rawRunText && input.canonical_brand) {
-        const conflictEval = evaluateListingPackagingConflicts({
-          title: input.product_title || '',
-          brand: input.canonical_brand,
-          listingMrp: null,
-          observedPrice: null,
-          ocrResult: ocrRes,
-        });
         brandAlignmentStatus = conflictEval.brand_relation_status;
       } else if (rawRunText) {
         brandAlignmentStatus = 'UNASSESSED';
@@ -792,6 +795,7 @@ export class InvestigateService {
         lines: Array.isArray(ocrImgRun?.ocr_result?.lines) ? ocrImgRun.ocr_result.lines : [],
         statutory_fields: ocrRes.fields ?? null,
         ocr_engine_provenance: ocrRes.ocr_engine_provenance ?? null,
+        listing_conflicts: conflictEval,
       };
     } else {
       ocrFindings = {
@@ -809,6 +813,7 @@ export class InvestigateService {
         lines: [],
         statutory_fields: null,
         ocr_engine_provenance: ocrRes?.ocr_engine_provenance ?? null,
+        listing_conflicts: null,
       };
     }
 

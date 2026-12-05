@@ -52,6 +52,9 @@ export const investigateImageSchema = z.object({
   canonical_brand: z.preprocess(sanitizeString, z.string().max(100).optional()),
   product_title: z.preprocess(sanitizeString, z.string().max(500).optional()),
   canonical_product_id: z.preprocess(sanitizeString, z.string().max(100).optional()),
+  listing_mrp: z.preprocess(sanitizeNumber, z.number().positive().optional()),
+  observed_price: z.preprocess(sanitizeNumber, z.number().positive().optional()),
+  listing_net_quantity: z.preprocess(sanitizeString, z.string().max(80).optional()),
 });
 
 export type InvestigateImageInput = z.infer<typeof investigateImageSchema>;

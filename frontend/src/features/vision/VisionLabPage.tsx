@@ -5,10 +5,15 @@ import { Badge } from '../../components/ui/Badge';
 import { investigateService, ImageInspectionResult } from '../../services/investigateService';
 import { OcrOverlayViewer } from '../../components/vision/OcrOverlayViewer';
 import { QualityGatePanel } from '../../components/vision/QualityGatePanel';
+import { ListingPackagingCheckPanel } from '../../components/vision/ListingPackagingCheckPanel';
 
 export const VisionLabPage: React.FC = () => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [listingBrand, setListingBrand] = useState('');
+  const [listingMrpInput, setListingMrpInput] = useState('');
+  const [sellingPriceInput, setSellingPriceInput] = useState('');
+  const [listingNetQtyInput, setListingNetQtyInput] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [result, setResult] = useState<ImageInspectionResult | null>(null);
@@ -49,7 +54,18 @@ export const VisionLabPage: React.FC = () => {
         reader.onerror = () => reject(new Error('Failed to read image file'));
         reader.readAsDataURL(selectedFile);
       });
-      const res = await investigateService.inspectImage(base64Data);
+      const parsedMrp = Number(listingMrpInput);
+      const parsedSelling = Number(sellingPriceInput);
+      const res = await investigateService.inspectImage(
+        base64Data,
+        listingBrand.trim() || undefined,
+        undefined,
+        {
+          listingMrp: listingMrpInput.trim() && !Number.isNaN(parsedMrp) && parsedMrp > 0 ? parsedMrp : undefined,
+          observedPrice: sellingPriceInput.trim() && !Number.isNaN(parsedSelling) && parsedSelling > 0 ? parsedSelling : undefined,
+          listingNetQuantity: listingNetQtyInput.trim() || undefined,
+        }
+      );
       setResult(res);
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : 'Vision inspection failed.');
@@ -146,6 +162,53 @@ export const VisionLabPage: React.FC = () => {
           </div>
         )}
 
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-[#E8DED3] text-xs">
+          <label className="space-y-1">
+            <span className="font-mono text-[11px] text-[#6F635B]">Listing Brand (optional)</span>
+            <input
+              type="text"
+              value={listingBrand}
+              onChange={(e) => setListingBrand(e.target.value)}
+              placeholder="e.g. Britannia"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-[#F8F4EE] border border-[#E8DED3] text-[#39322D] focus:outline-none focus:border-[#7A5448]"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="font-mono text-[11px] text-[#6F635B]">Listed MRP (₹, optional)</span>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={listingMrpInput}
+              onChange={(e) => setListingMrpInput(e.target.value)}
+              placeholder="e.g. 120"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-[#F8F4EE] border border-[#E8DED3] text-[#39322D] focus:outline-none focus:border-[#7A5448]"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="font-mono text-[11px] text-[#6F635B]">Selling Price (₹, optional)</span>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={sellingPriceInput}
+              onChange={(e) => setSellingPriceInput(e.target.value)}
+              placeholder="e.g. 105"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-[#F8F4EE] border border-[#E8DED3] text-[#39322D] focus:outline-none focus:border-[#7A5448]"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="font-mono text-[11px] text-[#6F635B]">Listed Net Qty (optional)</span>
+            <input
+              type="text"
+              value={listingNetQtyInput}
+              onChange={(e) => setListingNetQtyInput(e.target.value)}
+              placeholder="e.g. 200 g"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-[#F8F4EE] border border-[#E8DED3] text-[#39322D] focus:outline-none focus:border-[#7A5448]"
+            />
+          </label>
+        </div>
+
         {result && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-[#E8DED3] text-xs">
             <div className="p-3 rounded-xl bg-[#F8F4EE] border border-[#E8DED3]">
@@ -177,6 +240,8 @@ export const VisionLabPage: React.FC = () => {
       </div>
 
       {result && <QualityGatePanel gate={result.quality_findings.quality_gate} />}
+
+      {result && <ListingPackagingCheckPanel conflicts={result.ocr_findings.listing_conflicts} />}
 
       {previewUrl && (
         <OcrOverlayViewer

@@ -483,6 +483,28 @@ export interface OcrBoundingLine {
   script_detected?: string;
 }
 
+export interface ListingPackagingConflicts {
+  mrp_status: 'MATCH' | 'MISMATCH_LOWER_PACK_MRP' | 'MISMATCH_HIGHER_PACK_MRP' | 'AMBIGUOUS_OCR_MRP' | 'UNVERIFIABLE';
+  mrp_matches_listing_claimed_mrp: boolean | null;
+  observed_price_exceeds_printed_mrp: boolean | null;
+  mrp_high_confidence?: boolean;
+  mrp_read_confidence?: number | null;
+  net_quantity_status: 'MATCH' | 'MISMATCH' | 'UNVERIFIABLE';
+  brand_relation_status: 'DIRECT_NAME_MATCH' | 'MARKETER_ENTITY_PRESENT_UNVERIFIED' | 'UNVERIFIABLE';
+  manufacturer_matches_listing_brand: boolean | null;
+  expiry_status: 'WITHIN_SHELF_LIFE' | 'EXPIRED_ON_PACK_DATE' | 'UNVERIFIABLE';
+  field_statuses?: {
+    mrp: 'ASSESSED' | 'UNASSESSED';
+    selling_vs_mrp: 'ASSESSED' | 'UNASSESSED';
+    net_quantity: 'ASSESSED' | 'UNASSESSED';
+    brand: 'ASSESSED' | 'UNASSESSED';
+    expiry: 'ASSESSED' | 'UNASSESSED';
+  };
+  zero_penalty_applied?: boolean;
+  conflicts_count: number;
+  summary_notes: string[];
+}
+
 export interface ImageOcrFindings {
   status?: 'ASSESSED' | 'UNASSESSED' | string;
   engine_status?: string;
@@ -499,6 +521,7 @@ export interface ImageOcrFindings {
   image_dimensions?: [number, number] | null;
   lines?: OcrBoundingLine[];
   statutory_fields?: Record<string, any> | null;
+  listing_conflicts?: ListingPackagingConflicts | null;
 }
 
 export interface ImageInspectionResult {
@@ -642,7 +665,12 @@ export const investigateService = {
   async inspectImage(
     imageBase64: string,
     canonicalBrand?: string,
-    productTitle?: string
+    productTitle?: string,
+    options?: {
+      listingMrp?: number;
+      observedPrice?: number;
+      listingNetQuantity?: string;
+    }
   ): Promise<ImageInspectionResult> {
     const response = await apiClient.post<ApiResponse<ImageInspectionResult>>(
       '/api/v1/investigate/image',
@@ -650,6 +678,9 @@ export const investigateService = {
         image_base64: imageBase64,
         canonical_brand: canonicalBrand,
         product_title: productTitle,
+        ...(typeof options?.listingMrp === 'number' ? { listing_mrp: options.listingMrp } : {}),
+        ...(typeof options?.observedPrice === 'number' ? { observed_price: options.observedPrice } : {}),
+        ...(options?.listingNetQuantity ? { listing_net_quantity: options.listingNetQuantity } : {}),
       }
     );
     return response.data.data;
