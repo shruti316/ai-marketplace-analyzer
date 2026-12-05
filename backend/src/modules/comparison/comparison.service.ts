@@ -5,7 +5,7 @@ import {
   ComparisonWithItems,
   ComparisonRow
 } from './comparison.repository';
-import { CreateComparisonInput } from './comparison.schemas';
+import { CreateComparisonInput, VisualCompareInput } from './comparison.schemas';
 import { query } from '../../config/database';
 import { AuthUser } from '../../middleware/auth';
 import {
@@ -13,6 +13,9 @@ import {
   ValidationError,
   ForbiddenError
 } from '../../middleware/errorHandler';
+import { neuralVisionService } from '../investigate/neural_vision_service';
+import { safeFetchImageBatch } from '../investigate/ssrf_image_fetcher';
+import { urlRetrieverService } from '../investigate/url_retriever';
 
 interface ProductInfo extends RowDataPacket {
   canonical_product_id: string;
@@ -352,6 +355,135 @@ export class ComparisonService {
     }
 
     await comparisonRepository.deleteById(id);
+  }
+
+  /**
+   * Compares a Brand-site product vs a Marketplace product visually using existing CLIP + foreground
+   * colour comparator, SSRF-safe fetching, fixed-800px sharpness, photo count, and price side by side.
+   * Never invents images/prices, never alters trust scores, and returns UNASSESSED when photos are absent.
+   */
+  async compareBrandVsMarketplaceVisual(input: VisualCompareInput) {
+    const resolveSide = async (side: VisualCompareInput['brand_product'], defaultLabel: string) => {
+      let extracted: any = null;
+      if (side.url) {
+        try {
+          extracted = await urlRetrieverService.retrieveAndExtract(side.url);
+        } catch {
+          extracted = null;
+        }
+      }
+
+      const rawInputs = Array.from(
+        new Set([
+          ...(side.images || []).filter((s) => typeof s === 'string' && s.trim().length > 10),
+          ...(extracted?.main_image_url ? [extracted.main_image_url] : []),
+          ...(Array.isArray(extracted?.gallery_images) ? extracted.gallery_images : []),
+        ])
+      ).slice(0, 6);
+
+      const resolvedEntries: Array<{ image_base64: string; image_url: string }> = [];
+      const urlsToFetch: string[] = [];
+      const seenHashes = new Set<string>();
+
+      for (const item of rawInputs) {
+        const trimmed = item.trim();
+        if (/^https?:\/\//i.test(trimmed)) {
+          urlsToFetch.push(trimmed);
+        } else {
+          try {
+            const body = trimmed.includes(',') ? trimmed.split(',')[1] : trimmed;
+            const hash = crypto.createHash('sha256').update(Buffer.from(body, 'base64')).digest('hex');
+            if (seenHashes.has(hash)) continue;
+            seenHashes.add(hash);
+            resolvedEntries.push({
+              image_base64: trimmed,
+              image_url: trimmed.startsWith('data:image/') ? trimmed : `data:image/jpeg;base64,${body}`,
+            });
+          } catch {
+            // Skip malformed base64 cleanly
+          }
+        }
+      }
+
+      if (urlsToFetch.length > 0) {
+        const { outcomes } = await safeFetchImageBatch(urlsToFetch, { maxConcurrency: 4, existingHashes: seenHashes });
+        for (const o of outcomes) {
+          if (o.ok && o.buffer) {
+            resolvedEntries.push({
+              image_base64: o.buffer.toString('base64'),
+              image_url: o.url,
+            });
+          }
+        }
+      }
+
+      const priceInr =
+        typeof side.price_inr === 'number' && side.price_inr > 0
+          ? side.price_inr
+          : typeof extracted?.observed_price === 'number' && extracted.observed_price > 0
+          ? extracted.observed_price
+          : null;
+
+      return {
+        title: side.title || extracted?.title || defaultLabel,
+        marketplace: side.marketplace || extracted?.marketplace || defaultLabel,
+        price_inr: priceInr,
+        entries: resolvedEntries,
+      };
+    };
+
+    const [brandResolved, mktResolved] = await Promise.all([
+      resolveSide(input.brand_product, 'Brand Site Product'),
+      resolveSide(input.marketplace_product, 'Marketplace Product'),
+    ]);
+
+    const cmpRes = await neuralVisionService.compareImageSets({
+      listingImages: brandResolved.entries,
+      targetImages: mktResolved.entries,
+      buyerVariantKnown: false,
+      timeoutMs: 20000,
+    });
+
+    const pairs = cmpRes.pairs || [];
+    const bestPair =
+      pairs.length > 0
+        ? [...pairs].sort((a, b) => (b.clip_similarity ?? -1) - (a.clip_similarity ?? -1))[0]
+        : null;
+
+    const priceDiffInr =
+      brandResolved.price_inr !== null && mktResolved.price_inr !== null
+        ? Number((mktResolved.price_inr - brandResolved.price_inr).toFixed(2))
+        : null;
+
+    return {
+      status: cmpRes.status,
+      brand_product: {
+        title: brandResolved.title,
+        marketplace: brandResolved.marketplace,
+        price_inr: brandResolved.price_inr,
+        photo_count: cmpRes.listing_summary?.photo_count ?? brandResolved.entries.length,
+        photos: brandResolved.entries.map((e) => e.image_url),
+        sharpness_score: cmpRes.listing_summary?.max_sharpness ?? null,
+      },
+      marketplace_product: {
+        title: mktResolved.title,
+        marketplace: mktResolved.marketplace,
+        price_inr: mktResolved.price_inr,
+        photo_count: cmpRes.target_summary?.photo_count ?? mktResolved.entries.length,
+        photos: mktResolved.entries.map((e) => e.image_url),
+        sharpness_score: cmpRes.target_summary?.max_sharpness ?? null,
+      },
+      clip_similarity_pct:
+        typeof bestPair?.clip_similarity === 'number' ? Math.round(bestPair.clip_similarity * 100) : null,
+      foreground_color_diff: bestPair?.foreground_color_diff ?? null,
+      color_status: bestPair?.color_status ?? 'UNASSESSED',
+      verdict: bestPair?.verdict ?? 'UNASSESSED',
+      reason: bestPair?.reason ?? cmpRes.note ?? 'Insufficient photos for visual comparison (UNASSESSED, zero penalty).',
+      pairs,
+      price_difference_inr: priceDiffInr,
+      thresholds_status: cmpRes.thresholds_status || 'PROVISIONAL_PENDING_USER_CALIBRATION',
+      zero_penalty_applied: true,
+    };
   }
 }
 

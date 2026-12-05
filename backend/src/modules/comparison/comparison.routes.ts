@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { comparisonController } from './comparison.controller';
 import { validateRequest } from '../../middleware/validator';
-import { createComparisonSchema, comparisonQuerySchema } from './comparison.schemas';
+import { createComparisonSchema, comparisonQuerySchema, visualCompareSchema } from './comparison.schemas';
 import { entityIdParamSchema } from '../catalog/catalog.schemas';
 import { authenticateToken } from '../../middleware/auth';
 import { heavyOpsRateLimiter } from '../../middleware/rateLimiter';
@@ -10,6 +10,16 @@ const router = Router();
 
 // All comparison endpoints require authentication
 router.use(authenticateToken);
+
+// POST /api/v1/comparisons/visual-compare (Brand Site vs Marketplace visual comparison)
+router.post(
+  '/visual-compare',
+  heavyOpsRateLimiter,
+  validateRequest({ body: visualCompareSchema }),
+  (req, res, next) => {
+    comparisonController.compareVisual(req, res, next);
+  }
+);
 
 // POST /api/v1/comparisons (Guarded by heavy operations rate limiter)
 router.post(

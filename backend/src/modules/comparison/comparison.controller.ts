@@ -1,9 +1,25 @@
 import { Request, Response, NextFunction } from 'express';
 import { comparisonService } from './comparison.service';
-import { CreateComparisonInput, ComparisonQueryParams } from './comparison.schemas';
+import { CreateComparisonInput, ComparisonQueryParams, VisualCompareInput } from './comparison.schemas';
 import { UnauthorizedError } from '../../middleware/errorHandler';
 
 export class ComparisonController {
+  async compareVisual(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) {
+        throw new UnauthorizedError('Authentication required to compare product visuals', 'AUTHENTICATION_REQUIRED');
+      }
+      const body = req.body as VisualCompareInput;
+      const result = await comparisonService.compareBrandVsMarketplaceVisual(body);
+      res.json({
+        status: 'success',
+        data: { visual_comparison: result },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async createComparison(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       if (!req.user) {

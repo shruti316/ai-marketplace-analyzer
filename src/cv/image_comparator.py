@@ -164,6 +164,25 @@ def compute_foreground_color_diff(fg_a: Dict[str, Any], fg_b: Dict[str, Any]) ->
     return round(float(np.sqrt(dl * dl + da * da + db * db)), 2)
 
 
+def _measure_side_sharpness(items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    scores: List[float] = []
+    for item in items:
+        raw_bytes = _decode_bytes_input(item)
+        if not raw_bytes:
+            continue
+        pil_im = _open_upright_rgb(raw_bytes)
+        if pil_im is None:
+            continue
+        qgate = compute_quality_gate(pil_im)
+        if isinstance(qgate.get("blur_score_fixed_800"), (int, float)):
+            scores.append(float(qgate["blur_score_fixed_800"]))
+    return {
+        "photo_count": len(scores),
+        "max_sharpness": round(max(scores), 2) if scores else None,
+        "mean_sharpness": round(sum(scores) / len(scores), 2) if scores else None,
+    }
+
+
 def compare_image_sets(
     listing_images: List[Dict[str, Any]],
     target_images: List[Dict[str, Any]],
@@ -184,12 +203,19 @@ def compare_image_sets(
         "status": "UNASSESSED",
         "pairs": [],
         "summary": {"total": 0, "consistent": 0, "different": 0, "cannot_tell": 0},
+        "listing_summary": {"photo_count": 0, "max_sharpness": None, "mean_sharpness": None},
+        "target_summary": {"photo_count": 0, "max_sharpness": None, "mean_sharpness": None},
         "thresholds_status": "PROVISIONAL_PENDING_USER_CALIBRATION",
         "zero_penalty_applied": True,
     }
 
     if not listing_images or not target_images:
-        return {**unassessed_base, "note": "Listing or comparison photos absent (UNASSESSED, zero penalty)."}
+        return {
+            **unassessed_base,
+            "listing_summary": _measure_side_sharpness(listing_images or []),
+            "target_summary": _measure_side_sharpness(target_images or []),
+            "note": "Listing or comparison photos absent (UNASSESSED, zero penalty).",
+        }
 
     engine = clip_engine or ClipVisionInferenceEngine()
     try:
@@ -349,6 +375,17 @@ def compare_image_sets(
             "reason": reason,
         })
 
+    listing_sharp = [
+        float(l["quality_gate"]["blur_score_fixed_800"])
+        for l in prepared_listings
+        if isinstance(l["quality_gate"].get("blur_score_fixed_800"), (int, float))
+    ]
+    target_sharp = [
+        float(p["target_blur_score"])
+        for p in pairs
+        if isinstance(p.get("target_blur_score"), (int, float))
+    ]
+
     return {
         "status": "ASSESSED" if pairs else "UNASSESSED",
         "pairs": pairs,
@@ -357,6 +394,16 @@ def compare_image_sets(
             "consistent": consistent_cnt,
             "different": different_cnt,
             "cannot_tell": cannot_tell_cnt,
+        },
+        "listing_summary": {
+            "photo_count": len(prepared_listings),
+            "max_sharpness": round(max(listing_sharp), 2) if listing_sharp else None,
+            "mean_sharpness": round(sum(listing_sharp) / len(listing_sharp), 2) if listing_sharp else None,
+        },
+        "target_summary": {
+            "photo_count": len(target_sharp),
+            "max_sharpness": round(max(target_sharp), 2) if target_sharp else None,
+            "mean_sharpness": round(sum(target_sharp) / len(target_sharp), 2) if target_sharp else None,
         },
         "thresholds_status": "PROVISIONAL_PENDING_USER_CALIBRATION",
         "provisional_thresholds": PROVISIONAL_COMPARATOR_THRESHOLDS,

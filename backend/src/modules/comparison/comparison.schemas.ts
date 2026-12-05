@@ -29,3 +29,18 @@ export const comparisonQuerySchema = z.object({
 });
 
 export type ComparisonQueryParams = z.infer<typeof comparisonQuerySchema>;
+
+const visualProductSideSchema = z.object({
+  url: z.string().url('Invalid product URL').max(2000).optional(),
+  title: z.string().max(300).optional(),
+  marketplace: z.string().max(120).optional(),
+  price_inr: z.number().nonnegative().optional().nullable(),
+  images: z.array(z.string().max(15 * 1024 * 1024)).max(6).optional().default([]),
+});
+
+export const visualCompareSchema = z.object({
+  brand_product: visualProductSideSchema,
+  marketplace_product: visualProductSideSchema,
+});
+
+export type VisualCompareInput = z.infer<typeof visualCompareSchema>;

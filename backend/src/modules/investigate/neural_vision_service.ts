@@ -99,6 +99,16 @@ export interface ImageSetComparisonResult {
     different: number;
     cannot_tell: number;
   };
+  listing_summary?: {
+    photo_count: number;
+    max_sharpness: number | null;
+    mean_sharpness: number | null;
+  };
+  target_summary?: {
+    photo_count: number;
+    max_sharpness: number | null;
+    mean_sharpness: number | null;
+  };
   thresholds_status: string;
   provisional_thresholds?: Record<string, any> | null;
   zero_penalty_applied: boolean;

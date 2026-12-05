@@ -22,7 +22,8 @@ import { Button } from '../../components/ui/Button';
 import { toast } from 'sonner';
 import { MultiProductRadarChart, ProductComparisonDimension } from '../../components/charts/MultiProductRadarChart';
 import { TypewriterText } from '../../components/ui/TypewriterText';
-import { comparisonService, ComparisonRecord } from '../../services/comparisonService';
+import { BrandVsMarketplaceVisualCard } from '../../components/vision/BrandVsMarketplaceVisualCard';
+import { comparisonService, ComparisonRecord, VisualComparisonResult } from '../../services/comparisonService';
 import { catalogService } from '../../services/catalogService';
 import { investigateService } from '../../services/investigateService';
 import { formatCurrencyINR } from '../../lib/utils';
@@ -41,6 +42,7 @@ interface CardSlotState {
   price?: number;
   mrp?: number;
   imageUrl?: string | null;
+  galleryImages?: string[];
   seller?: string;
   uploadedImageBase64?: string | null;
   uploadedImageName?: string | null;
@@ -217,6 +219,8 @@ export const ComparisonsPage: React.FC = () => {
   const [isAgentThinking, setIsAgentThinking] = useState<boolean>(false);
   const [agentError, setAgentError] = useState<string | null>(null);
   const [lastAgentQuery, setLastAgentQuery] = useState<string | null>(null);
+  const [visualComparison, setVisualComparison] = useState<VisualComparisonResult | null>(null);
+  const [isVisualComparing, setIsVisualComparing] = useState<boolean>(false);
 
   // Extract canonical IDs for query
   const canonicalIds = cardSlots.map((s) => s.id).filter((id) => id && !id.startsWith('slot_init_') && !id.startsWith('cand_'));
@@ -442,6 +446,7 @@ export const ComparisonsPage: React.FC = () => {
           price,
           mrp,
           imageUrl: next[slotIdx].uploadedImageBase64 || imgUrl || next[slotIdx].imageUrl || null,
+          galleryImages: Array.isArray((res as any).gallery_images) ? (res as any).gallery_images : [],
           seller: `${platform} Verified Merchant`,
           priceNotFound,
         };
@@ -619,6 +624,39 @@ export const ComparisonsPage: React.FC = () => {
     return 'General';
   };
 
+  const runBrandVsMarketplaceVisual = async (slotsToCompare: CardSlotState[]) => {
+    if (slotsToCompare.length < 2) return;
+    const toSidePayload = (s: CardSlotState) => {
+      const imgs = Array.from(
+        new Set(
+          [s.uploadedImageBase64, s.imageUrl, ...(s.galleryImages || [])].filter(
+            (v): v is string => typeof v === 'string' && v.trim().length > 10
+          )
+        )
+      ).slice(0, 6);
+      return {
+        url: s.url?.trim() || undefined,
+        title: s.productTitle?.trim() || undefined,
+        marketplace: s.marketplace?.trim() || undefined,
+        price_inr: typeof s.price === 'number' && s.price > 0 ? s.price : null,
+        images: imgs,
+      };
+    };
+
+    setIsVisualComparing(true);
+    try {
+      const res = await comparisonService.compareVisual({
+        brand_product: toSidePayload(slotsToCompare[0]),
+        marketplace_product: toSidePayload(slotsToCompare[1]),
+      });
+      setVisualComparison(res);
+    } catch {
+      setVisualComparison(null);
+    } finally {
+      setIsVisualComparing(false);
+    }
+  };
+
   // Run Comparison
   const handleRunComparison = () => {
     const populatedSlots = cardSlots.filter(
@@ -670,6 +708,7 @@ export const ComparisonsPage: React.FC = () => {
     });
 
     createMutation.mutate({ ids, customProducts });
+    void runBrandVsMarketplaceVisual(populatedSlots);
   };
 
   const demoComparison: ComparisonRecord = {
@@ -817,17 +856,29 @@ export const ComparisonsPage: React.FC = () => {
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          size="lg"
-          onClick={handleRunComparison}
-          disabled={readyCount < 2 || createMutation.isPending}
-          isLoading={createMutation.isPending}
-          rightIcon={<Sparkles className="w-4 h-4 text-[#EADDE0]" />}
-          className="bg-[#39322D] hover:bg-[#51463E] text-white font-bold px-7 shadow-xs min-h-[44px] active:scale-[0.98] transition-all cursor-pointer"
-        >
-          {createMutation.isPending ? 'Comparing...' : 'Compare Products'}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="lg"
+            onClick={() => runBrandVsMarketplaceVisual(cardSlots)}
+            disabled={isVisualComparing || (!cardSlots[0]?.url && !cardSlots[0]?.imageUrl && !cardSlots[0]?.uploadedImageBase64 && !cardSlots[1]?.url && !cardSlots[1]?.imageUrl && !cardSlots[1]?.uploadedImageBase64)}
+            isLoading={isVisualComparing}
+            className="min-h-[44px] cursor-pointer"
+          >
+            {isVisualComparing ? 'Comparing Visuals...' : 'Brand vs Marketplace Visuals'}
+          </Button>
+          <Button
+            variant="primary"
+            size="lg"
+            onClick={handleRunComparison}
+            disabled={readyCount < 2 || createMutation.isPending}
+            isLoading={createMutation.isPending}
+            rightIcon={<Sparkles className="w-4 h-4 text-[#EADDE0]" />}
+            className="bg-[#39322D] hover:bg-[#51463E] text-white font-bold px-7 shadow-xs min-h-[44px] active:scale-[0.98] transition-all cursor-pointer"
+          >
+            {createMutation.isPending ? 'Comparing...' : 'Compare Products'}
+          </Button>
+        </div>
       </div>
 
       {/* =========================================================================
@@ -918,7 +969,7 @@ export const ComparisonsPage: React.FC = () => {
                   {/* Card Header */}
                   <div className="flex items-center justify-between pb-2 border-b border-[rgba(184,169,154,0.25)]">
                     <span className="text-[10px] font-mono font-bold tracking-wider uppercase px-2.5 py-1 rounded-lg bg-[#EADDE0] text-[#39322D] border border-[#B8A99A]/40">
-                      PRODUCT {letter} (OPTION {index + 1})
+                      PRODUCT {letter} · {index === 0 ? 'BRAND SITE' : index === 1 ? 'MARKETPLACE' : `OPTION ${index + 1}`}
                     </span>
 
                     {cardSlots.length > 2 ? (
@@ -1226,6 +1277,11 @@ export const ComparisonsPage: React.FC = () => {
           </p>
         </div>
       )}
+
+      {/* =========================================================================
+          3B. BRAND SITE VS MARKETPLACE VISUAL COMPARISON
+         ========================================================================= */}
+      <BrandVsMarketplaceVisualCard visual={visualComparison} isLoading={isVisualComparing} />
 
       {/* =========================================================================
           4. COMPARISON REPORT

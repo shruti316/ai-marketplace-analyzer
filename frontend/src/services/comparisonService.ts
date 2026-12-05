@@ -52,10 +52,33 @@ export interface CreateComparisonPayload {
     brand?: string;
     category?: string;
     observed_price_inr?: number;
-    mrp_inr?: number;
-    marketplace?: string;
-    main_image_url?: string;
-  }>;
+  mrp_inr?: number;
+  marketplace?: string;
+  main_image_url?: string;
+}>;
+}
+
+export interface VisualComparisonSide {
+  title: string;
+  marketplace: string;
+  price_inr: number | null;
+  photo_count: number;
+  photos: string[];
+  sharpness_score: number | null;
+}
+
+export interface VisualComparisonResult {
+  status: 'ASSESSED' | 'UNASSESSED' | string;
+  brand_product: VisualComparisonSide;
+  marketplace_product: VisualComparisonSide;
+  clip_similarity_pct: number | null;
+  foreground_color_diff: number | null;
+  color_status: 'ASSESSED' | 'UNASSESSED' | string;
+  verdict: 'CONSISTENT' | 'DIFFERENT' | 'CANNOT TELL' | 'UNASSESSED' | string;
+  reason: string;
+  price_difference_inr: number | null;
+  thresholds_status?: string;
+  zero_penalty_applied: boolean;
 }
 
 export const comparisonService = {
@@ -94,5 +117,29 @@ export const comparisonService = {
    */
   async deleteComparison(id: string): Promise<void> {
     await apiClient.delete(`/api/v1/comparisons/${id}`);
+  },
+
+  /**
+   * Compares Brand-site product vs Marketplace product visually (CLIP similarity, foreground colour delta, sharpness, photo count, price).
+   */
+  async compareVisual(payload: {
+    brand_product: {
+      url?: string;
+      title?: string;
+      marketplace?: string;
+      price_inr?: number | null;
+      images?: string[];
+    };
+    marketplace_product: {
+      url?: string;
+      title?: string;
+      marketplace?: string;
+      price_inr?: number | null;
+      images?: string[];
+    };
+  }): Promise<VisualComparisonResult> {
+    const response = await apiClient.post<any>('/api/v1/comparisons/visual-compare', payload);
+    const data = response.data?.data;
+    return (data?.visual_comparison || data) as VisualComparisonResult;
   },
 };
