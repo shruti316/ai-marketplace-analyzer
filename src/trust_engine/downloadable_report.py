@@ -49,21 +49,29 @@ class DownloadableReportGenerator:
         aspect_dict = diagnosis.review_summary.get("aspect_findings", {}) if diagnosis.review_summary else {}
         chart_aspect = self.visualizer.generate_aspect_sentiment_chart(aspect_dict)
 
-        # Radar Scores
-        radar_scores = {
+        # Radar Scores (strictly derived from assessed modalities; unassessed axes omitted)
+        radar_scores: Dict[str, float] = {
             "Price Realism": 25.0 if p.is_price_suspicious else 90.0,
-            "Review Trust": max(10.0, round((diagnosis.review_summary.get("overall_sentiment_score", 0.0) + 1.0) * 45, 1)) if diagnosis.review_summary else 40.0,
-            "Visual Quality": 45.0,
-            "Packaging Compliance": 20.0,
-            "Seller Authenticity": 30.0
         }
-        benchmark_scores = {
+        benchmark_scores: Dict[str, float] = {
             "Price Realism": 85.0,
-            "Review Trust": 88.0,
-            "Visual Quality": 92.0,
-            "Packaging Compliance": 95.0,
-            "Seller Authenticity": 90.0
         }
+        if diagnosis.review_summary and diagnosis.review_summary.get("overall_sentiment_score") is not None:
+            radar_scores["Review Trust"] = max(
+                10.0, round((float(diagnosis.review_summary["overall_sentiment_score"]) + 1.0) * 45, 1)
+            )
+            benchmark_scores["Review Trust"] = 88.0
+
+        visual_obs = getattr(diagnosis, "visual_inspection", None)
+        if isinstance(visual_obs, dict) and isinstance(visual_obs.get("quality_score"), (int, float)):
+            radar_scores["Visual Quality"] = float(visual_obs["quality_score"])
+            benchmark_scores["Visual Quality"] = 92.0
+
+        seller_obs = getattr(diagnosis, "seller_analysis", None)
+        if isinstance(seller_obs, dict) and isinstance(seller_obs.get("trust_score"), (int, float)):
+            radar_scores["Seller Authenticity"] = float(seller_obs["trust_score"])
+            benchmark_scores["Seller Authenticity"] = 90.0
+
         chart_radar = self.visualizer.generate_multimodal_radar_chart(radar_scores, benchmark_scores)
         chart_defects = self.visualizer.generate_defect_distribution_chart(diagnosis.identified_gaps)
 

@@ -2,6 +2,10 @@
 import {
   ResponsiveContainer,
   ComposedChart,
+  Area,
+  BarChart,
+  Bar,
+  Cell,
   XAxis,
   YAxis,
   Tooltip,
@@ -39,38 +43,81 @@ export const PriceCorridorChart: React.FC<PriceCorridorChartProps> = ({
 }) => {
   const formatInr = (val: number) => `₹${Math.round(val).toLocaleString('en-IN')}`;
   const obs = Number(observedPrice) || 0;
-  const mrp = Number(claimedMrp) || (obs ? Math.round(obs * 1.5) : 0);
+  const mrp = claimedMrp && Number(claimedMrp) > 0 ? Number(claimedMrp) : 0;
 
   // If no confident peer data exists for category
   if (!hasPeerData || !corridorMin || !corridorMedian || !corridorMax) {
+    const singleBars = obs > 0
+      ? [
+          { label: 'Observed Price', amount: obs, fill: '#7A5448' },
+          ...(claimedMrp && Number(claimedMrp) > 0
+            ? [{ label: 'Declared MRP', amount: Number(claimedMrp), fill: '#B8A99A' }]
+            : []),
+        ]
+      : [];
+
     return (
-      <div className={`p-5 rounded-2xl bg-white border border-[var(--line)] shadow-xs space-y-3 ${className}`}>
-        <div className="flex items-center justify-between pb-2 border-b border-[var(--line)]">
+      <div className={`p-5 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs space-y-3 ${className}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--line)]">
           <span className="text-xs font-bold text-[var(--ink)] font-heading uppercase tracking-wider">
-            Commercial Price & MRP Facts
+            Commercial Price &amp; MRP Comparison
           </span>
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold border border-slate-200">
-            No peer data for this category
+          <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-[#F1E8DD] text-[#51463E] font-semibold border border-[#E8DCD0]">
+            Peer corridor not yet established
           </span>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
-          <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)]">
-            <span className="text-[10px] uppercase font-mono text-[var(--text-3)] font-bold">Observed Price</span>
-            <p className="text-sm font-bold text-[#39322D] mt-0.5">{obs ? formatInr(obs) : 'Unlisted'}</p>
+
+        {singleBars.length > 0 ? (
+          <div className="space-y-3">
+            <div className="h-28 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={singleBars} layout="vertical" margin={{ top: 4, right: 28, left: 6, bottom: 4 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(184,169,154,0.3)" horizontal={false} />
+                  <XAxis type="number" tickFormatter={formatInr} tick={{ fill: '#82776E', fontSize: 10 }} axisLine={false} tickLine={false} />
+                  <YAxis type="category" dataKey="label" width={98} tick={{ fill: '#39322D', fontSize: 11, fontWeight: 600 }} axisLine={false} tickLine={false} />
+                  <Tooltip
+                    formatter={(val: any) => [formatInr(Number(val)), 'Amount']}
+                    contentStyle={{
+                      backgroundColor: '#FFFCF8',
+                      borderColor: '#E8DED3',
+                      borderRadius: '10px',
+                      fontSize: '11px',
+                      color: '#39322D',
+                    }}
+                  />
+                  <Bar dataKey="amount" radius={[0, 8, 8, 0]} maxBarSize={20}>
+                    {singleBars.map((entry, idx) => (
+                      <Cell key={idx} fill={entry.fill} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-xs">
+              <div className="p-2.5 rounded-xl bg-[var(--canvas)] border border-[var(--line)]">
+                <span className="text-[10px] font-mono text-[var(--text-3)] uppercase">Observed</span>
+                <p className="font-bold text-[#39322D] tabular-nums">{formatInr(obs)}</p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[var(--canvas)] border border-[var(--line)]">
+                <span className="text-[10px] font-mono text-[var(--text-3)] uppercase">Claimed MRP</span>
+                <p className="font-bold text-[#39322D] tabular-nums">{claimedMrp ? formatInr(Number(claimedMrp)) : 'Unlisted'}</p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[var(--canvas)] border border-[var(--line)]">
+                <span className="text-[10px] font-mono text-[var(--text-3)] uppercase">Discount</span>
+                <p className="font-bold text-[#5B7D65] tabular-nums">
+                  {obs && claimedMrp && Number(claimedMrp) > obs ? `${Math.round(((Number(claimedMrp) - obs) / Number(claimedMrp)) * 100)}% OFF` : '0%'}
+                </p>
+              </div>
+            </div>
           </div>
-          <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)]">
-            <span className="text-[10px] uppercase font-mono text-[var(--text-3)] font-bold">Claimed MRP</span>
-            <p className="text-sm font-bold text-[#39322D] mt-0.5">{mrp ? formatInr(mrp) : 'N/A'}</p>
+        ) : (
+          <div className="p-4 rounded-xl bg-[var(--canvas)] border border-dashed border-[var(--line)] text-center text-xs text-[var(--text-3)]">
+            Observed listing price is unavailable; no comparison chart generated.
           </div>
-          <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)] col-span-2 sm:col-span-1">
-            <span className="text-[10px] uppercase font-mono text-[var(--text-3)] font-bold">Discount</span>
-            <p className="text-sm font-bold text-emerald-700 mt-0.5">
-              {obs && mrp && mrp > obs ? `${Math.round(((mrp - obs) / mrp) * 100)}% OFF` : '0%'}
-            </p>
-          </div>
-        </div>
+        )}
+
         <p className="text-xs text-[var(--text-3)] pt-1">
-          {peerExplanation || 'No peer listings exist for this category in our catalogue. Keeping raw listing price and MRP facts.'}
+          {peerExplanation || 'Verified cross-marketplace peer offers are unavailable for this exact variant. Showing extracted price facts only.'}
         </p>
       </div>
     );
@@ -107,9 +154,9 @@ export const PriceCorridorChart: React.FC<PriceCorridorChartProps> = ({
   const isBelowAnomaly = obs < fake || isAnomalous;
 
   return (
-    <div className={`p-5 rounded-2xl bg-white border border-[var(--line)] shadow-xs space-y-4 ${className}`}>
+    <div className={`p-5 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs space-y-3 ${className}`}>
       {/* Header with Title and Legend Badges */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[var(--line)]">
         <div>
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold text-[var(--ink)] font-heading uppercase tracking-wider">
@@ -136,9 +183,15 @@ export const PriceCorridorChart: React.FC<PriceCorridorChartProps> = ({
       </div>
 
       {/* Chart Canvas */}
-      <div className="h-64 w-full relative">
+      <div className="h-48 w-full relative">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={data} margin={{ top: 25, right: 30, left: 0, bottom: 15 }}>
+            <defs>
+              <linearGradient id="corridorDensityGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="#5B7D65" stopOpacity={0.34} />
+                <stop offset="95%" stopColor="#5B7D65" stopOpacity={0.04} />
+              </linearGradient>
+            </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="rgba(184,169,154,0.3)" vertical={false} />
 
             <XAxis
@@ -166,6 +219,16 @@ export const PriceCorridorChart: React.FC<PriceCorridorChartProps> = ({
                 fontSize: '11px',
                 color: '#fff',
               }}
+            />
+
+            {/* Smooth Peer Price Distribution Area */}
+            <Area
+              type="monotone"
+              dataKey="density"
+              stroke="#5B7D65"
+              strokeWidth={2.5}
+              fill="url(#corridorDensityGrad)"
+              isAnimationActive={true}
             />
 
             {/* Q1 Corridor Floor */}
@@ -274,7 +337,7 @@ export const PriceCorridorChart: React.FC<PriceCorridorChartProps> = ({
             <>
               <span className="text-[var(--bad)] font-bold">⚠️ Anomaly:</span>
               <span className="text-[var(--bad-ink)]">
-                Observed price ({formatInr(obs)}) is significantly below peer corridor Q1 ({formatInr(q1)}). Potential counterfeit or liquidation.
+                Observed price ({formatInr(obs)}) sits below verified peer range Q1 ({formatInr(q1)}). Verify seller &amp; variant before ordering.
               </span>
             </>
           ) : (

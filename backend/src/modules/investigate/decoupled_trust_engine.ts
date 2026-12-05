@@ -469,39 +469,40 @@ export class DecoupledTrustEngine {
     const hasReplicaTitle = Boolean(
       productTitle && /(?:first\s+copy|replica|duplicate\s+product)/i.test(productTitle)
     );
+    const hasLowSellerSignals = Boolean(typeof input.sellerRating === 'number' && input.sellerRating > 0 && input.sellerRating < 3.5);
     const hasCorroboratedFraudSignals = Boolean(
       input.isLookalike ||
       isPeerUndercut ||
       isMrpInflatedVsPeers ||
       hasCounterfeitComplaints ||
-      hasReplicaTitle
+      hasReplicaTitle ||
+      hasLowSellerSignals
     );
 
-    // Price Corridor & Discount Calibration
+    // Price Corridor & Discount Calibration (high discount alone NEVER triggers an automatic penalty)
     if (observedPrice && mrp && mrp > 0) {
       const discount = Math.round(((mrp - observedPrice) / mrp) * 100);
       const bLower = (brand || '').toLowerCase();
       const isStrictPricingBrand = ['apple', 'rolex', 'dyson', 'bose', 'sony', 'playstation', 'louis vuitton', 'gucci', 'prada', 'chanel', 'omega'].some(b => bLower.includes(b));
 
       if (isStrictPricingBrand && discount >= 50) {
-        riskFactors.push(`Severe pricing anomaly: ${discount}% discount on strict-MAP brand (${brand})`);
+        riskFactors.push(`Corroborated brand-tier pricing discrepancy: ${discount}% discount on strict-MAP brand (${brand}). Independent seller verification recommended.`);
         score -= 45;
       } else if (discount > 80) {
         if (hasCorroboratedFraudSignals) {
-          riskFactors.push(`Severe corroborated discount anomaly: ${discount}% off declared MRP ₹${mrp.toLocaleString()} backed by peer/authenticity risk signals`);
+          riskFactors.push(`Corroborated high-discount anomaly: ${discount}% off claimed MRP ₹${mrp.toLocaleString()} paired with independent peer/seller/authenticity risk signals`);
           score -= 26;
         } else {
-          riskFactors.push(`Uncorroborated steep promotional discount (${discount}% off MRP ₹${mrp.toLocaleString()}). Discount size alone does not prove counterfeit; verify seller and peer prices.`);
-          score -= 8;
+          missingData.push(`Unusually high promotional discount (${discount}% off claimed MRP ₹${mrp.toLocaleString()}). Such discounts can occur during legitimate clearance and promotional campaigns. Independent seller and product verification is recommended.`);
+          // Zero automatic score penalty for an uncorroborated high discount
+          confidence = Math.min(confidence, 0.65);
         }
       } else if (discount > 55) {
         if (hasCorroboratedFraudSignals) {
-          riskFactors.push(`Elevated discount (${discount}% off MRP) combined with corroborating peer/authenticity anomalies`);
+          riskFactors.push(`Elevated discount (${discount}% off MRP) combined with independent peer/seller/authenticity concerns`);
           score -= 14;
         } else {
-          positiveSignals.push(`Observed discount (${discount}% off claimed MRP ₹${mrp.toLocaleString()}) reflects ordinary promotional retail pricing; not treated as counterfeit proof.`);
-          // At most minimal neutral caution above 70%, keeping Listing Authenticity >= 74
-          score -= discount >= 72 ? 3 : 0;
+          positiveSignals.push(`Observed discount (${discount}% off claimed MRP ₹${mrp.toLocaleString()}) reflects promotional retail pricing; no automatic risk penalty applied.`);
         }
       } else if (discount >= 0) {
         positiveSignals.push(`Normal commercial pricing corridor: ${discount}% discount against declared MRP`);
@@ -826,8 +827,8 @@ export class DecoupledTrustEngine {
           pricingDesc = 'Promotional discount observed without contradicting peer corridor or counterfeit corroboration.';
         } else if (s >= 45) {
           pricingDelta = -8;
-          pricingLabel = 'Uncorroborated Steep Discount';
-          pricingDesc = 'Deep promotional discount observed; treat with verification caution rather than standalone counterfeit proof.';
+          pricingLabel = 'Requires Verification';
+          pricingDesc = 'Pricing signals show moderate discrepancy against peer offers or independent risk checks.';
         } else {
           pricingDelta = -22;
           pricingLabel = 'Corroborated Price Anomaly';

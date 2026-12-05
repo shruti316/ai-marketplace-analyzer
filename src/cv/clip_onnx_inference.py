@@ -104,6 +104,8 @@ class ClipVisionInferenceEngine:
 
     @staticmethod
     def _decode_pil_image(img_input: Any) -> Image.Image:
+        if isinstance(img_input, (bytes, bytearray)):
+            return Image.open(io.BytesIO(img_input)).convert("RGB")
         if isinstance(img_input, str):
             if img_input.startswith("data:image") or (len(img_input) > 200 and not os.path.exists(img_input)):
                 if "," in img_input:
@@ -242,15 +244,17 @@ class ClipVisionInferenceEngine:
                 "execution_time_ms": 0,
                 "fallback_applied": False,
                 "inference_status": "NO_PRODUCT_IMAGE",
-                "confidence": 0.0,
+                "confidence": None,
                 "confidence_type": "HEURISTIC_DECISION_CONFIDENCE",
-                "heuristic_decision_confidence": 0.0,
+                "heuristic_decision_confidence": None,
                 "calibration_status": "HEURISTIC_UNWEIGHTED_PENDING_EMPIRICAL_DATASET",
                 "counterfeit_probability": None,
+                "zero_penalty_applied": True,
                 "embedding_dimension": 0,
                 "embedding_sample": [],
                 "visual_alignment": {
                     "verdict": "NO_PRODUCT_IMAGE",
+                    "identity_verification_status": "UNASSESSED",
                     "max_cosine_similarity": None,
                     "mismatch_detected": False,
                     "best_matching_reference": None,
@@ -278,11 +282,12 @@ class ClipVisionInferenceEngine:
                     "execution_time_ms": round(latency_ms, 2),
                     "fallback_applied": False,
                     "inference_status": "REFERENCE_UNAVAILABLE",
-                    "confidence": 0.85,
+                    "confidence": None,
                     "confidence_type": "HEURISTIC_DECISION_CONFIDENCE",
-                    "heuristic_decision_confidence": 0.85,
+                    "heuristic_decision_confidence": None,
                     "calibration_status": "HEURISTIC_UNWEIGHTED_PENDING_EMPIRICAL_DATASET",
                     "counterfeit_probability": None,
+                    "zero_penalty_applied": True,
                     "image_quality": image_quality,
                     "embedding_dimension": 512,
                     "embedding_sample": [round(float(v), 4) for v in embedding[:5]],
@@ -311,11 +316,13 @@ class ClipVisionInferenceEngine:
                 "execution_time_ms": round(latency_ms, 2),
                 "fallback_applied": False,
                 "inference_status": "REFERENCE_UNAVAILABLE",
-                "confidence": 0.80,
+                "confidence": None,
                 "confidence_type": "HEURISTIC_DECISION_CONFIDENCE",
-                "heuristic_decision_confidence": 0.80,
+                "heuristic_decision_confidence": None,
                 "calibration_status": "HEURISTIC_UNWEIGHTED_PENDING_EMPIRICAL_DATASET",
                 "counterfeit_probability": None,
+                "zero_penalty_applied": True,
+                "image_quality": image_quality,
                 "embedding_dimension": 512,
                 "embedding_sample": [round(float(v), 4) for v in embedding[:5]],
                 "visual_alignment": {
@@ -487,8 +494,11 @@ def main():
 
     img_input = None
     if args.base64_file and os.path.exists(args.base64_file):
-        with open(args.base64_file, "r") as f:
-            img_input = f.read().strip()
+        with open(args.base64_file, "r", encoding="utf-8") as f:
+            b64_raw = f.read().strip()
+        if b64_raw.startswith("data:") and "," in b64_raw:
+            b64_raw = b64_raw.split(",", 1)[1]
+        img_input = base64.b64decode(b64_raw)
     elif args.image:
         img_input = args.image
     elif args.self_test:

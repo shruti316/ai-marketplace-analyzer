@@ -15,9 +15,9 @@ export interface ModelExecutionProvenance {
   execution_time_ms: number;
   fallback_applied: boolean;
   inference_status: 'SUCCESS' | 'REFERENCE_UNAVAILABLE' | 'NO_PRODUCT_IMAGE' | 'FALLBACK_DETERMINISTIC' | 'INFERENCE_FAILED' | 'TIMEOUT';
-  confidence: number;
+  confidence: number | null;
   confidence_type: 'HEURISTIC_DECISION_CONFIDENCE';
-  heuristic_decision_confidence: number;
+  heuristic_decision_confidence: number | null;
   calibration_status: 'HEURISTIC_UNWEIGHTED_PENDING_EMPIRICAL_DATASET';
   counterfeit_probability: number | null;
   fallback_reason?: string;
@@ -236,15 +236,20 @@ export class NeuralVisionService {
         try {
           const parsed = JSON.parse(stdout);
           const executionTime = Date.now() - startTime;
+          const parsedConf = typeof parsed.confidence === 'number' ? parsed.confidence : null;
+          const parsedHeuristicConf =
+            typeof parsed.heuristic_decision_confidence === 'number'
+              ? parsed.heuristic_decision_confidence
+              : parsedConf;
           resolve({
             model_type: 'CLIP_VIT_B32_VISION_INT8',
             model_version: parsed.model_version || '1.0.0',
             execution_time_ms: executionTime,
             fallback_applied: false,
             inference_status: parsed.inference_status || 'SUCCESS',
-            confidence: parsed.confidence ?? 0.88,
+            confidence: parsedConf,
             confidence_type: 'HEURISTIC_DECISION_CONFIDENCE',
-            heuristic_decision_confidence: parsed.heuristic_decision_confidence ?? parsed.confidence ?? 0.88,
+            heuristic_decision_confidence: parsedHeuristicConf,
             calibration_status: 'HEURISTIC_UNWEIGHTED_PENDING_EMPIRICAL_DATASET',
             counterfeit_probability: null, // Separate concept: visual disparity is not counterfeit proof
             evidence_provenance: parsed.visual_alignment?.best_matching_reference?.source_authority || 'VERIFIED_OFFICIAL_CATALOG_SPEC',
@@ -279,37 +284,29 @@ export class NeuralVisionService {
       fallback_applied: true,
       fallback_reason: reason,
       inference_status: status,
-      confidence: 0.70,
+      confidence: null,
       confidence_type: 'HEURISTIC_DECISION_CONFIDENCE',
-      heuristic_decision_confidence: 0.70,
+      heuristic_decision_confidence: null,
       calibration_status: 'HEURISTIC_UNWEIGHTED_PENDING_EMPIRICAL_DATASET',
       counterfeit_probability: null,
       evidence_provenance: 'DETERMINISTIC_BINARY_HEADER_INSPECTION',
-      embedding_dimension: 512,
-      embedding_sample: [0, 0, 0, 0, 0],
+      embedding_dimension: 0,
+      embedding_sample: [],
+      image_quality: null,
       visual_alignment: {
-        verdict: 'POSSIBLE_VARIANT_MATCH',
+        verdict: 'REFERENCE_UNAVAILABLE',
         identity_verification_status: 'FALLBACK_UNVERIFIED',
-        max_cosine_similarity: 0.75,
+        max_cosine_similarity: null,
         mismatch_detected: false,
-        best_matching_reference: {
-          sku: expectedSku || 'CATALOG-FALLBACK-01',
-          brand: 'UNVERIFIED',
-          title: 'Reference Catalog Metadata Fallback',
-          view_angle: 'FRONTAL',
-          reference_status: 'REFERENCE_UNAVAILABLE',
-          source_url: null,
-          source_name: 'Header Metadata Fallback (No Visual Catalog Match)',
-          local_image_path: null,
-          source_authority: 'HEADER_FALLBACK_INDEX',
-          image_sha256: '0000000000000000000000000000000000000000000000000000000000000000',
-        },
+        verdict_explanation: 'Visual embedding inference unavailable (UNASSESSED with zero penalty).',
+        best_matching_reference: null,
         expected_sku_check: expectedSku
           ? {
               expected_sku: expectedSku,
-              reference_status: 'FALLBACK_ESTIMATED',
-              matched_top_candidate: true,
-              target_sku_similarity: 0.75,
+              reference_status: 'REFERENCE_UNAVAILABLE',
+              failure_reason: reason,
+              matched_top_candidate: false,
+              target_sku_similarity: null,
             }
           : null,
       },

@@ -260,7 +260,7 @@ describe('Phase 2B Computer Vision UI Separation & Reference Image Handling', ()
     base.section_3_seller_trust.seller_tier = 'DIRECT_BRAND_FLAGSHIP';
     renderReport(base);
 
-    fireEvent.click(screen.getByText(/Inspect All Signal Cards/i));
+    fireEvent.click(screen.getByText(/Technical View/i));
     expect(screen.getByText(/Official Brand Flagship \(\+12 Trust Delta\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Price Corridor Chart unavailable/i)).toBeInTheDocument();
     expect(screen.getByText(/42\.5 \(Soft Focus\)/i)).toBeInTheDocument();

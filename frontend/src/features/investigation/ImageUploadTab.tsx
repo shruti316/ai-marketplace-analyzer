@@ -237,7 +237,11 @@ export const ImageUploadTab: React.FC<ImageUploadTabProps> = () => {
                   </span>
                 </div>
                 <Badge
-                  variant={inspectionResult.processing_status === 'SUCCESS' ? 'risk-low' : 'risk-moderate'}
+                  variant={
+                    inspectionResult.processing_status === 'COMPLETED' || inspectionResult.processing_status === 'SUCCESS'
+                      ? 'risk-low'
+                      : 'risk-moderate'
+                  }
                   size="sm"
                 >
                   {inspectionResult.processing_status}
@@ -249,25 +253,33 @@ export const ImageUploadTab: React.FC<ImageUploadTabProps> = () => {
                 <div className="p-3.5 rounded-xl bg-[var(--canvas)]/40 border border-[var(--line)]">
                   <p className="text-[11px] font-medium text-[var(--text-3)] font-mono">Dimensions</p>
                   <p className="text-sm font-bold text-[var(--ink)] mt-0.5 font-heading">
-                    {inspectionResult.image_metadata.width} × {inspectionResult.image_metadata.height}px
+                    {inspectionResult.image_metadata.width !== null && inspectionResult.image_metadata.height !== null
+                      ? `${inspectionResult.image_metadata.width} × ${inspectionResult.image_metadata.height}px`
+                      : 'UNASSESSED'}
                   </p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-[var(--canvas)]/40 border border-[var(--line)]">
                   <p className="text-[11px] font-medium text-[var(--text-3)] font-mono">Laplacian Blur Score</p>
                   <p className="text-sm font-bold text-[var(--ink)] mt-0.5 font-heading">
-                    {inspectionResult.quality_findings.blur_score.toFixed(1)}
+                    {typeof inspectionResult.quality_findings.blur_score === 'number'
+                      ? inspectionResult.quality_findings.blur_score.toFixed(1)
+                      : 'UNASSESSED'}
                   </p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-[var(--canvas)]/40 border border-[var(--line)]">
                   <p className="text-[11px] font-medium text-[var(--text-3)] font-mono">Resolution Tier</p>
                   <p className="text-sm font-bold text-[var(--ink)] mt-0.5 font-heading">
-                    {inspectionResult.quality_findings.resolution_tier}
+                    {inspectionResult.quality_findings.resolution_tier || 'UNASSESSED'}
                   </p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-[var(--canvas)]/40 border border-[var(--line)]">
                   <p className="text-[11px] font-medium text-[var(--text-3)] font-mono">White Background</p>
                   <p className="text-sm font-bold text-[var(--ink)] mt-0.5 font-heading">
-                    {inspectionResult.quality_findings.is_white_background ? 'Detected' : 'Natural/Studio'}
+                    {inspectionResult.quality_findings.is_white_background === null
+                      ? 'UNASSESSED'
+                      : inspectionResult.quality_findings.is_white_background
+                      ? 'Detected'
+                      : 'Natural/Studio'}
                   </p>
                 </div>
               </div>
@@ -284,21 +296,25 @@ export const ImageUploadTab: React.FC<ImageUploadTabProps> = () => {
                   <div>
                     <span className="text-[var(--text-3)]">Detected MRP: </span>
                     <span className="font-semibold text-[var(--ink)]">
-                      {inspectionResult.ocr_findings.extracted_mrp
+                      {inspectionResult.ocr_findings.extracted_mrp !== null
                         ? `₹${inspectionResult.ocr_findings.extracted_mrp}`
+                        : inspectionResult.ocr_findings.status === 'UNASSESSED'
+                        ? 'UNASSESSED'
                         : 'Not detected on packaging'}
                     </span>
                   </div>
                   <div>
                     <span className="text-[var(--text-3)]">Net Quantity: </span>
                     <span className="font-semibold text-[var(--ink)]">
-                      {inspectionResult.ocr_findings.extracted_net_quantity || 'Not detected'}
+                      {inspectionResult.ocr_findings.extracted_net_quantity ||
+                        (inspectionResult.ocr_findings.status === 'UNASSESSED' ? 'UNASSESSED' : 'Not detected')}
                     </span>
                   </div>
                   <div>
                     <span className="text-[var(--text-3)]">Batch / Mfg Code: </span>
                     <span className="font-semibold text-[var(--ink)]">
-                      {inspectionResult.ocr_findings.extracted_batch_code || 'Not detected'}
+                      {inspectionResult.ocr_findings.extracted_batch_code ||
+                        (inspectionResult.ocr_findings.status === 'UNASSESSED' ? 'UNASSESSED' : 'Not detected')}
                     </span>
                   </div>
                 </div>
@@ -313,9 +329,9 @@ export const ImageUploadTab: React.FC<ImageUploadTabProps> = () => {
               </div>
 
               {/* Warnings List */}
-              {inspectionResult.warnings.length > 0 && (
+              {(inspectionResult.warnings ?? []).length > 0 && (
                 <div className="space-y-1.5">
-                  {inspectionResult.warnings.map((w, idx) => (
+                  {(inspectionResult.warnings ?? []).map((w, idx) => (
                     <div key={idx} className="flex items-center gap-2 text-xs text-[var(--warn-ink)] bg-[var(--warn-bg)] px-3 py-1.5 rounded-lg border border-[var(--warn)]/30">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0 text-[var(--warn)]" />
                       <span>{w}</span>

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { URL } from 'node:url';
-import { safeFetchSingleImage } from '../investigate/ssrf_image_fetcher';
+import { inspectImageBufferHeader, safeFetchSingleImage } from '../investigate/ssrf_image_fetcher';
 import { IngestPayload, IngestReviewItem } from './ingest.schemas';
 import { urlRetrieverService, validatePriceAndDiscount } from '../investigate/url_retriever';
 import { decoupledTrustEngine } from '../investigate/decoupled_trust_engine';
@@ -291,24 +291,24 @@ export class IngestService {
       blur_score: number | null;
       resolution: string;
       brightness: number | null;
-      is_sharp: boolean;
+      is_sharp: boolean | null;
       status: string;
     };
     category_classification: {
       top_category: string;
-      confidence: number;
+      confidence: number | null;
       is_confident: boolean;
-      all_scores: Record<string, number>;
+      all_scores: Record<string, number | null>;
     };
     brand_recognition: {
       predicted_brand: string;
-      confidence: number;
+      confidence: number | null;
       is_confident: boolean;
       ocr_brand_found: boolean;
     };
     title_image_consistency: {
-      is_consistent: boolean;
-      similarity_score: number;
+      is_consistent: boolean | null;
+      similarity_score: number | null;
       mismatch_flag: boolean;
       explanation: string;
     };
@@ -341,28 +341,28 @@ export class IngestService {
       return {
         quality: {
           blur_score: null,
-          resolution: 'N/A',
+          resolution: 'UNASSESSED',
           brightness: null,
-          is_sharp: false,
+          is_sharp: null,
           status: 'NO_IMAGE_PROVIDED',
         },
         category_classification: {
-          top_category: 'No confident category',
-          confidence: 0,
+          top_category: 'UNASSESSED',
+          confidence: null,
           is_confident: false,
           all_scores: {},
         },
         brand_recognition: {
-          predicted_brand: 'No confident brand match',
-          confidence: 0,
+          predicted_brand: 'UNASSESSED',
+          confidence: null,
           is_confident: false,
           ocr_brand_found: false,
         },
         title_image_consistency: {
-          is_consistent: true,
-          similarity_score: 0.5,
+          is_consistent: null,
+          similarity_score: null,
           mismatch_flag: false,
-          explanation: 'No product images submitted for consistency comparison.',
+          explanation: 'UNASSESSED: No product images submitted for consistency comparison.',
         },
         packaging_ocr: {
           status: 'No packaging text in this image',
@@ -400,22 +400,32 @@ export class IngestService {
       console.warn('[IngestService] Python ML image inspection call bypassed:', err.message);
     }
 
-    // Quality metrics
-    const blur = mlResponse?.quality_findings?.blur_score ?? 1250.0;
-    const isSharp = blur >= 100.0;
-    const width = mlResponse?.image_metadata?.width || 679;
-    const height = mlResponse?.image_metadata?.height || 679;
-    const brightness = mlResponse?.quality_findings?.mean_brightness ?? 245.0;
+    const headerMeta = inspectImageBufferHeader(primary.buffer);
 
-    // Zero-shot category classification over the 14 defined labels
+    // Quality metrics strictly from measured ML output or decoded header (zero hardcoded fallbacks)
+    const rawBlur = mlResponse?.quality_findings?.blur_score;
+    const blur = typeof rawBlur === 'number' && Number.isFinite(rawBlur) ? Math.round(rawBlur * 10) / 10 : null;
+    const isSharp = blur !== null ? blur >= 100.0 : null;
+    const width =
+      typeof mlResponse?.image_metadata?.width === 'number' && mlResponse.image_metadata.width > 0
+        ? mlResponse.image_metadata.width
+        : headerMeta.dimensions?.[0] ?? null;
+    const height =
+      typeof mlResponse?.image_metadata?.height === 'number' && mlResponse.image_metadata.height > 0
+        ? mlResponse.image_metadata.height
+        : headerMeta.dimensions?.[1] ?? null;
+    const rawBright = mlResponse?.quality_findings?.mean_brightness;
+    const brightness =
+      typeof rawBright === 'number' && Number.isFinite(rawBright) ? Math.round(rawBright * 10) / 10 : null;
+
+    // Zero-shot category classification (title cue or measured ML confidence — never fabricate fallback scores)
     const titleLower = (title || '').toLowerCase();
-    let detectedCat = 'other';
-    let catConf = 0.30;
+    let detectedCat = 'UNASSESSED';
+    let catConf: number | null = null;
 
     for (const cat of ZERO_SHOT_CATEGORIES) {
       if (titleLower.includes(cat) || (cat === 'shoes' && titleLower.includes('footwear')) || (cat === 'watch' && titleLower.includes('analog'))) {
         detectedCat = cat;
-        catConf = 0.88;
         break;
       }
     }
@@ -425,18 +435,24 @@ export class IngestService {
       for (const cat of ZERO_SHOT_CATEGORIES) {
         if (mlCat.includes(cat)) {
           detectedCat = cat;
-          catConf = mlResponse.zero_shot_findings.category_confidence || 0.85;
+          catConf =
+            typeof mlResponse.zero_shot_findings.category_confidence === 'number'
+              ? mlResponse.zero_shot_findings.category_confidence
+              : null;
           break;
         }
       }
     }
 
-    const isCatConfident = catConf >= 0.35;
-    const topCategoryLabel = isCatConfident ? detectedCat : 'No confident category';
+    const isCatConfident = catConf !== null && catConf >= 0.35;
+    const topCategoryLabel = detectedCat !== 'UNASSESSED' ? detectedCat : 'UNASSESSED';
 
-    // Brand recognition
-    let detectedBrand = 'No confident brand match';
-    let brandConf = 0.20;
+    // Brand recognition (only mark confident when OCR or ML visually detected brand)
+    let detectedBrand = 'UNASSESSED';
+    let brandConf: number | null =
+      typeof mlResponse?.zero_shot_findings?.brand_confidence === 'number'
+        ? mlResponse.zero_shot_findings.brand_confidence
+        : null;
     let isBrandConfident = false;
     let ocrBrandFound = false;
 
@@ -446,32 +462,43 @@ export class IngestService {
       if (detectedOcrText.toLowerCase().includes(bLower)) {
         ocrBrandFound = true;
         detectedBrand = brand;
-        brandConf = 0.95;
+        brandConf =
+          typeof mlResponse?.ocr_findings?.mean_confidence === 'number'
+            ? mlResponse.ocr_findings.mean_confidence
+            : null;
         isBrandConfident = true;
-      } else if (titleLower.includes(bLower)) {
-        detectedBrand = brand;
-        brandConf = 0.75;
+      } else if (
+        mlResponse?.zero_shot_findings?.is_brand_confident &&
+        mlResponse?.zero_shot_findings?.detected_brand_guess
+      ) {
+        detectedBrand = mlResponse.zero_shot_findings.detected_brand_guess;
         isBrandConfident = true;
       }
     }
 
-    // Title-image consistency check
-    let titleImageConsistent = true;
+    // Title-image consistency check (UNASSESSED unless ML measured consistency or contradiction detected)
+    let titleImageConsistent: boolean | null =
+      typeof mlResponse?.zero_shot_findings?.title_image_consistent === 'boolean'
+        ? mlResponse.zero_shot_findings.title_image_consistent
+        : null;
     let mismatchFlag = false;
-    let consistencyScore = 0.85;
-    let consistencyExplanation = 'Listing image is visually consistent with product title.';
+    let consistencyScore: number | null =
+      typeof mlResponse?.zero_shot_findings?.consistency_score === 'number'
+        ? mlResponse.zero_shot_findings.consistency_score
+        : null;
+    let consistencyExplanation =
+      mlResponse?.zero_shot_findings?.consistency_note ||
+      'UNASSESSED: Automated visual title-image consistency model unavailable for ingested image.';
 
-    if (isCatConfident) {
+    if (detectedCat !== 'UNASSESSED') {
       if ((detectedCat === 'sneakers' || detectedCat === 'shoes') && titleLower.includes('watch') && !titleLower.includes('shoe')) {
         titleImageConsistent = false;
         mismatchFlag = true;
-        consistencyScore = 0.12;
-        consistencyExplanation = `Clear Title-Image Mismatch Detected: Image displays ${detectedCat}, but listing title describes a watch.`;
+        consistencyExplanation = `Clear Title-Image Mismatch Detected: Listing category resolves to ${detectedCat}, but listing title describes a watch.`;
       } else if (detectedCat === 'watch' && (titleLower.includes('sneaker') || titleLower.includes('shoe'))) {
         titleImageConsistent = false;
         mismatchFlag = true;
-        consistencyScore = 0.15;
-        consistencyExplanation = `Clear Title-Image Mismatch Detected: Image displays a watch, but listing title describes footwear.`;
+        consistencyExplanation = `Clear Title-Image Mismatch Detected: Listing category resolves to a watch, but listing title describes footwear.`;
       }
     }
 
@@ -507,21 +534,21 @@ export class IngestService {
 
     return {
       quality: {
-        blur_score: Math.round(blur * 10) / 10,
-        resolution: `${width} x ${height}px`,
-        brightness: Math.round(brightness * 10) / 10,
+        blur_score: blur,
+        resolution: width !== null && height !== null ? `${width} x ${height}px` : 'UNASSESSED',
+        brightness,
         is_sharp: isSharp,
-        status: isSharp ? 'Sharp Studio Quality' : 'Substandard Blur',
+        status: blur === null ? 'UNASSESSED' : isSharp ? 'Sharp Studio Quality' : 'Substandard Blur',
       },
       category_classification: {
         top_category: topCategoryLabel,
-        confidence: Math.round(catConf * 100) / 100,
+        confidence: catConf !== null ? Math.round(catConf * 100) / 100 : null,
         is_confident: isCatConfident,
-        all_scores: { [detectedCat]: catConf },
+        all_scores: catConf !== null && detectedCat !== 'UNASSESSED' ? { [detectedCat]: catConf } : {},
       },
       brand_recognition: {
         predicted_brand: detectedBrand,
-        confidence: Math.round(brandConf * 100) / 100,
+        confidence: brandConf !== null ? Math.round(brandConf * 100) / 100 : null,
         is_confident: isBrandConfident,
         ocr_brand_found: ocrBrandFound,
       },
@@ -1006,7 +1033,7 @@ export class IngestService {
           },
         },
         zero_shot_vision: {
-          status: cvFindings.category_classification.is_confident ? 'COMPLETED' : 'LOW_CONFIDENCE',
+          status: cvFindings.category_classification.is_confident ? 'COMPLETED' : 'UNASSESSED',
           predicted_category: cvFindings.category_classification.top_category,
           category_confidence: cvFindings.category_classification.confidence,
           predicted_brand: cvFindings.brand_recognition.predicted_brand,

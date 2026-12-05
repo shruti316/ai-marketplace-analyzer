@@ -47,12 +47,13 @@ interface DashboardInvestigation {
   price: number;
   mrp: number;
   trustScore: number;
+  isInsufficientEvidence: boolean;
   verdict: 'Authentic' | 'Caution' | 'Flagged';
   verdictLabel: string;
   imageUrl?: string | null;
 }
 
-const CHART_COLORS = ['#5B7D65', '#7A5448', '#B88641', '#8C7B6E', '#9B6E75'];
+const CHART_COLORS = ['#5B7D65', '#7A5448', '#B88641', '#8C7B6E', '#8C7B6E'];
 
 export const DashboardPage: React.FC = () => {
   const { user } = useAuth();
@@ -124,6 +125,12 @@ export const DashboardPage: React.FC = () => {
         price,
         mrp,
         trustScore,
+        isInsufficientEvidence: Boolean(
+          tier.includes('SPARSE') ||
+          tier.includes('INSUFFICIENT') ||
+          snap.five_dimension_trust?.recommendation === 'INSUFFICIENT_EVIDENCE' ||
+          overview.price_verification_status === 'BLOCKED'
+        ),
         verdict,
         verdictLabel,
         imageUrl: overview.image_url || summary.image_url || null,
@@ -140,6 +147,7 @@ export const DashboardPage: React.FC = () => {
   const safeCount = investigations.filter((i) => i.verdict === 'Authentic').length;
   const cautionCount = investigations.filter((i) => i.verdict === 'Caution').length;
   const flaggedCount = investigations.filter((i) => i.verdict === 'Flagged').length;
+  const insufficientEvidenceCount = investigations.filter((i) => i.isInsufficientEvidence).length;
   const avgTrustScore = useMemo(() => {
     if (totalCount === 0) return null;
     const sum = investigations.reduce((acc, i) => acc + i.trustScore, 0);
@@ -220,7 +228,7 @@ export const DashboardPage: React.FC = () => {
   const scoreBands = useMemo(() => {
     const bands = [
       { band: '80–100', label: 'Trusted', count: 0, fill: '#5B7D65' },
-      { band: '65–79', label: 'Moderate', count: 0, fill: '#B88641' },
+      { band: '65–79', label: 'Moderate', count: 0, fill: '#7A5448' },
       { band: '50–64', label: 'Sparse/Unclear', count: 0, fill: '#8C7B6E' },
       { band: '0–49', label: 'High Risk', count: 0, fill: '#B65D4F' },
     ];
@@ -322,7 +330,7 @@ export const DashboardPage: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('/scanner')}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[12px] bg-[#39322D] hover:bg-[#51463E] text-[#FFFCF8] text-xs sm:text-sm font-semibold shadow-xs transition-all cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[12px] bg-[#39322D] hover:bg-[#51463E] text-[#FFFFFF] text-xs sm:text-sm font-semibold shadow-xs transition-all cursor-pointer"
           >
             <ScanSearch className="w-4 h-4 text-[#EADDE0]" />
             <span>+ New Investigation</span>
@@ -429,10 +437,12 @@ export const DashboardPage: React.FC = () => {
           </div>
           <div className="flex items-baseline gap-2 mt-2">
             <span className="text-3xl font-semibold text-[#8E3D31] font-editorial tabular-nums">{flaggedCount}</span>
-            <span className="text-[11px] text-[#82776E] font-medium">alerts / sparse</span>
+            <span className="text-[11px] text-[#82776E] font-medium">
+              flagged{insufficientEvidenceCount > 0 ? ` · ${insufficientEvidenceCount} sparse/blocked` : ' / sparse'}
+            </span>
           </div>
           <p className="text-[11px] text-[#51463E] mt-1.5">
-            Low score, defect triggers, or blocked anti-bot pages
+            High-risk triggers and insufficient-evidence scans
           </p>
         </button>
       </div>
@@ -459,7 +469,9 @@ export const DashboardPage: React.FC = () => {
               </div>
 
               <div className="h-[190px] w-full">
-                {totalCount === 0 ? (
+                {isLoadingScans ? (
+                  <div className="h-full rounded-xl animate-shimmer border border-[#E8DCD0]" />
+                ) : totalCount === 0 ? (
                   <div className="h-full rounded-xl bg-[#F7F0E9]/70 border border-dashed border-[#E8DCD0] flex flex-col items-center justify-center p-4 text-center">
                     <TrendingUp className="w-5 h-5 text-[#B8A99A] mb-1.5" />
                     <p className="text-xs font-semibold text-[#39322D]">No activity recorded yet</p>
@@ -515,13 +527,15 @@ export const DashboardPage: React.FC = () => {
                   </h3>
                   <p className="text-[11px] text-[#82776E]">Listings grouped across calibrated score tiers</p>
                 </div>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#EADDE0]/75 text-[#51463E] border border-[#DDD0D3] font-medium">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#EADDE0]/75 text-[#51463E] border border-[#E8DCD0] font-medium">
                   0–100 Scale
                 </span>
               </div>
 
               <div className="h-[190px] w-full">
-                {totalCount === 0 ? (
+                {isLoadingScans ? (
+                  <div className="h-full rounded-xl animate-shimmer border border-[#E8DCD0]" />
+                ) : totalCount === 0 ? (
                   <div className="h-full rounded-xl bg-[#F7F0E9]/70 border border-dashed border-[#E8DCD0] flex flex-col items-center justify-center p-4 text-center">
                     <Layers className="w-5 h-5 text-[#B8A99A] mb-1.5" />
                     <p className="text-xs font-semibold text-[#39322D]">Awaiting scored investigations</p>
@@ -620,11 +634,13 @@ export const DashboardPage: React.FC = () => {
                   </p>
                 </div>
                 <div className="pt-1">
-                  {totalCount === 0 ? (
+                  {isLoadingScans ? (
+              <div className="h-32 rounded-xl animate-shimmer border border-[#E8DCD0]" />
+            ) : totalCount === 0 ? (
                     <button
                       type="button"
                       onClick={() => navigate('/scanner')}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#39322D] hover:bg-[#51463E] text-[#FFFCF8] text-xs font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#39322D] hover:bg-[#51463E] text-[#FFFFFF] text-xs font-semibold cursor-pointer"
                     >
                       <span>Open Product Scanner</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -717,7 +733,9 @@ export const DashboardPage: React.FC = () => {
               <p className="text-[11px] text-[#82776E]">Risk classification across saved investigations</p>
             </div>
 
-            {totalCount === 0 ? (
+            {isLoadingScans ? (
+              <div className="h-32 rounded-xl animate-shimmer border border-[#E8DCD0]" />
+            ) : totalCount === 0 ? (
               <div className="h-32 rounded-xl bg-[#F7F0E9]/70 border border-dashed border-[#E8DCD0] flex flex-col items-center justify-center p-4 text-center">
                 <ShieldCheck className="w-5 h-5 text-[#B8A99A] mb-1" />
                 <p className="text-xs font-semibold text-[#39322D]">No verdict data yet</p>
@@ -728,6 +746,16 @@ export const DashboardPage: React.FC = () => {
                 <div className="h-32 w-32 relative shrink-0">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
+                      <Tooltip
+                        formatter={(value: any, name: any) => [`${value} scans`, String(name)]}
+                        contentStyle={{
+                          backgroundColor: '#FFFCF8',
+                          borderColor: '#E8DED3',
+                          borderRadius: '10px',
+                          fontSize: '11px',
+                          color: '#39322D',
+                        }}
+                      />
                       <Pie
                         data={verdictPieData}
                         cx="50%"
@@ -787,50 +815,82 @@ export const DashboardPage: React.FC = () => {
             )}
           </div>
 
-          {/* Marketplace & Category Breakdown */}
-          <div className="bg-[#FFFCF8] rounded-[20px] border border-[#E8DED3] shadow-[0_4px_18px_rgba(57,50,45,0.04)] p-5 space-y-4">
+          {/* Marketplace & Category Breakdown (Horizontal Bar Charts) */}
+          <div className="bg-[#FFFCF8] rounded-[20px] border border-[#E8DED3] shadow-[0_4px_18px_rgba(57,50,45,0.05)] p-5 space-y-4">
             <div>
-              <h3 className="text-base font-semibold text-[#39322D] font-editorial">Marketplace &amp; Category Mix</h3>
-              <p className="text-[11px] text-[#82776E]">Proportional share from stored investigations</p>
+              <h3 className="text-base font-semibold text-[#39322D] font-editorial">Marketplace &amp; Category Distribution</h3>
+              <p className="text-[11px] text-[#82776E]">Real investigation volume by retail portal &amp; category</p>
             </div>
 
-            {totalCount === 0 ? (
+            {isLoadingScans ? (
+              <div className="h-44 rounded-xl animate-shimmer border border-[#E8DCD0]" />
+            ) : totalCount === 0 ? (
               <div className="py-5 rounded-xl bg-[#F7F0E9]/70 border border-dashed border-[#E8DCD0] text-center text-[11px] text-[#82776E]">
                 No marketplace or category distribution recorded yet.
               </div>
             ) : (
-              <div className="space-y-3.5">
-                <div className="space-y-2">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#82776E] font-semibold">
-                    By Marketplace
+              <div className="space-y-4">
+                <div>
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#82776E] font-semibold block mb-1.5">
+                    By Marketplace ({marketplaceBreakdown.length})
                   </span>
-                  {marketplaceBreakdown.map((m) => (
-                    <div key={m.name} className="space-y-1">
-                      <div className="flex justify-between text-[11px]">
-                        <span className="font-medium text-[#39322D] truncate">{m.name}</span>
-                        <span className="font-mono text-[#82776E]">{m.count} ({m.pct}%)</span>
-                      </div>
-                      <div className="h-1.5 rounded-full bg-[#F1E8DD] overflow-hidden">
-                        <div className="h-full rounded-full" style={{ width: `${m.pct}%`, backgroundColor: m.color }} />
-                      </div>
-                    </div>
-                  ))}
+                  <div className="h-[135px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={marketplaceBreakdown}
+                        layout="vertical"
+                        margin={{ top: 2, right: 16, left: 4, bottom: 2 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E8DED3" horizontal={false} />
+                        <XAxis type="number" allowDecimals={false} tick={{ fill: '#82776E', fontSize: 10 }} axisLine={false} tickLine={false} />
+                        <YAxis type="category" dataKey="name" width={88} tick={{ fill: '#39322D', fontSize: 10 }} axisLine={false} tickLine={false} />
+                        <Tooltip
+                          formatter={(value: any, _name: any, entry: any) => [`${value} scans (${entry?.payload?.pct ?? 0}%)`, 'Volume']}
+                          contentStyle={{
+                            backgroundColor: '#FFFCF8',
+                            borderColor: '#E8DED3',
+                            borderRadius: '10px',
+                            fontSize: '11px',
+                            color: '#39322D',
+                          }}
+                        />
+                        <Bar dataKey="count" radius={[0, 6, 6, 0]} maxBarSize={14}>
+                          {marketplaceBreakdown.map((m, idx) => (
+                            <Cell key={idx} fill={m.color} />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
                 </div>
 
-                <div className="pt-2 border-t border-[#E8DCD0] space-y-2">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#82776E] font-semibold">
-                    Top Categories
+                <div className="pt-3 border-t border-[#E8DCD0]">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#82776E] font-semibold block mb-1.5">
+                    By Product Category ({categoryBreakdown.length})
                   </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {categoryBreakdown.map((c) => (
-                      <span
-                        key={c.name}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F7F0E9] border border-[#E8DED3] text-[11px] font-medium text-[#51463E]"
+                  <div className="h-[135px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={categoryBreakdown}
+                        layout="vertical"
+                        margin={{ top: 2, right: 16, left: 4, bottom: 2 }}
                       >
-                        <span>{c.name}</span>
-                        <span className="font-mono text-[10px] text-[#82776E] font-semibold">{c.count}</span>
-                      </span>
-                    ))}
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E8DED3" horizontal={false} />
+                        <XAxis type="number" allowDecimals={false} tick={{ fill: '#82776E', fontSize: 10 }} axisLine={false} tickLine={false} />
+                        <YAxis type="category" dataKey="name" width={88} tick={{ fill: '#39322D', fontSize: 10 }} axisLine={false} tickLine={false} />
+                        <Tooltip
+                          formatter={(value: any, _name: any, entry: any) => [`${value} scans (${entry?.payload?.pct ?? 0}%)`, 'Volume']}
+                          contentStyle={{
+                            backgroundColor: '#FFFCF8',
+                            borderColor: '#E8DED3',
+                            borderRadius: '10px',
+                            fontSize: '11px',
+                            color: '#39322D',
+                          }}
+                        />
+                        <Bar dataKey="count" fill="#7A5448" radius={[0, 6, 6, 0]} maxBarSize={14} />
+                      </BarChart>
+                    </ResponsiveContainer>
                   </div>
                 </div>
               </div>
@@ -875,7 +935,7 @@ export const DashboardPage: React.FC = () => {
                   {aiServices?.packaging_ocr === 'ready_rapidocr' ? 'Ready (EN/HI)' : healthData ? 'Checked' : 'Checking'}
                 </span>
               </div>
-              <div className="flex items-center justify-between p-2 rounded-xl bg-[#EFE7DF]/70 border border-[#E8DCD0]">
+              <div className="flex items-center justify-between p-2 rounded-xl bg-[#EADDE0]/70 border border-[#E8DCD0]">
                 <span className="text-[#82776E] font-medium">MuRIL Classifier Heads</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#F5E9D3] text-[#7F531D] font-semibold">
                   Untrained (Disabled)
@@ -912,8 +972,8 @@ export const DashboardPage: React.FC = () => {
                 const isToday = day === todayDate;
 
                 let bgClass = 'text-[#51463E] hover:bg-[#F7F0E9]';
-                if (isSelected) bgClass = 'bg-[#39322D] text-[#FFFCF8]';
-                else if (volume >= 3) bgClass = 'bg-[#7A5448] text-[#FFFCF8] font-bold';
+                if (isSelected) bgClass = 'bg-[#39322D] text-[#FFFFFF]';
+                else if (volume >= 3) bgClass = 'bg-[#7A5448] text-[#FFFFFF] font-bold';
                 else if (volume === 2) bgClass = 'bg-[#EADDE0] text-[#39322D] font-semibold';
                 else if (volume === 1) bgClass = 'bg-[#F1E8DD] text-[#39322D]';
 

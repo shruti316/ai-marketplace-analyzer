@@ -247,17 +247,17 @@ export const ScoreContributionPanel: React.FC<ScoreContributionPanelProps> = ({
               onMouseLeave={() => onHoverModality?.(null)}
               animate={{
                 scale: isHighlighted ? 1.02 : 1,
-                borderColor: isHighlighted ? 'rgba(107, 45, 92, 0.45)' : 'rgba(184, 169, 154, 0.35)',
+                borderColor: isHighlighted ? 'rgba(122, 84, 72, 0.45)' : 'rgba(184, 169, 154, 0.35)',
               }}
               className={`p-4 rounded-2xl border transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between ${
                 isHighlighted
-                  ? 'bg-gradient-to-br from-[var(--heather)]/30 to-white shadow-md ring-2 ring-[var(--accent)]/30'
-                  : 'bg-white hover:bg-[var(--canvas)]/40'
+                  ? 'bg-gradient-to-br from-[#F7F0E9] to-[#FFFCF8] shadow-md ring-2 ring-[var(--accent)]/25'
+                  : 'bg-[#FFFCF8] hover:bg-[var(--canvas)]/50'
               }`}
             >
               <div>
-                <div className="flex items-start justify-between gap-3 mb-2">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <div
                       className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
                         isPositive

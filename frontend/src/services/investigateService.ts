@@ -325,11 +325,11 @@ export interface ProductIntelligenceReport {
       predicted_model?: string | null;
       predicted_category?: string | null;
       identity_verification_status?: string;
-      visual_similarity_score: number;
+      visual_similarity_score: number | null;
       visual_match_verdict: string;
-      logo_alignment_pct: number;
-      material_finish_pct: number;
-      packaging_conformity_pct: number;
+      logo_alignment_pct: number | null;
+      material_finish_pct: number | null;
+      packaging_conformity_pct: number | null;
       concordance_notes: string[];
       catalog_spec_id?: string;
       perceptual_hash_dhash?: string;
@@ -443,42 +443,51 @@ export interface UrlResolutionResult {
 }
 
 export interface ImageQualityFindings {
-  blur_score: number;
-  mean_brightness: number;
-  contrast_std: number;
+  status?: 'ASSESSED' | 'UNASSESSED' | string;
+  blur_score: number | null;
+  is_sharp?: boolean | null;
+  mean_brightness: number | null;
+  contrast_std: number | null;
+  background_luminance?: number | null;
   resolution_tier: string;
-  quality_status: string;
-  is_suitable_for_inference: boolean;
-  is_white_background: boolean;
-  transparency_detected: boolean;
+  quality_status?: string;
+  is_suitable_for_inference?: boolean;
+  is_white_background: boolean | null;
+  transparency_detected?: boolean;
 }
 
 export interface ImageOcrFindings {
-  engine_status: string;
-  detected_text: string;
-  word_count: number;
+  status?: 'ASSESSED' | 'UNASSESSED' | string;
+  engine_status?: string;
+  detected_text: string | null;
+  word_count: number | null;
+  mean_confidence?: number | null;
   extracted_mrp: number | null;
   extracted_net_quantity: string | null;
   extracted_batch_code: string | null;
+  compliance_status?: string;
   brand_alignment_status: string;
-  brand_confidence: number;
-  words: Array<{ text: string; confidence?: number }>;
+  brand_confidence?: number | null;
+  words?: Array<{ text: string; confidence?: number }>;
 }
 
 export interface ImageInspectionResult {
   request_id: string;
-  processing_status: 'SUCCESS' | 'DEGRADED_OCR_UNAVAILABLE' | string;
+  source?: string;
+  processing_status: 'COMPLETED' | 'SUCCESS' | 'PARTIAL' | 'UNASSESSED' | 'DEGRADED_OCR_UNAVAILABLE' | string;
   image_metadata: {
-    format: string;
-    width: number;
-    height: number;
-    aspect_ratio: number;
-    channels: number;
-    size_bytes: number;
+    format?: string | null;
+    width: number | null;
+    height: number | null;
+    aspect_ratio: number | null;
+    channels?: number | null;
+    size_bytes?: number | null;
   };
   quality_findings: ImageQualityFindings;
   ocr_findings: ImageOcrFindings;
-  evidence_records: Array<{
+  zero_shot_findings?: Record<string, any>;
+  clip_alignment?: Record<string, any>;
+  evidence_records?: Array<{
     evidence_id: string;
     evidence_type: string;
     modality: string;
@@ -487,10 +496,12 @@ export interface ImageInspectionResult {
     metrics: Record<string, unknown>;
     is_anomaly: boolean;
   }>;
-  warnings: string[];
-  processing_metadata: {
+  warnings?: string[];
+  zero_penalty_applied?: boolean;
+  counterfeit_probability?: number | null;
+  processing_metadata?: {
     latency_ms: number;
-    cv_engine_version: string;
+    cv_engine_version?: string;
     timestamp: number;
   };
 }

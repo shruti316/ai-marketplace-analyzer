@@ -91,6 +91,11 @@ class TrustAssessmentEngine:
             clip_z = float(clip_info.get("scaled_z_score", 0.0)) if clip_info and "scaled_z_score" in clip_info and pd.notna(clip_info.get("scaled_z_score")) else None
             is_clip_disc = bool(clip_info.get("is_discordant", False)) if clip_info else False
 
+            raw_white_bg = img0.get("is_white_background") if isinstance(img0, dict) else None
+            raw_blur = img0.get("blur_score") if isinstance(img0, dict) else None
+            raw_contrast = img0.get("contrast_std") if isinstance(img0, dict) else None
+            raw_suitable = img0.get("is_suitable_for_inference") if isinstance(img0, dict) else None
+
             visual_detail = VisualEvidenceDetail(
                 canonical_product_id=canonical_product_id,
                 visual_asset_id=iid,
@@ -98,10 +103,10 @@ class TrustAssessmentEngine:
                 clip_cosine_similarity=clip_sim,
                 clip_category_zscore=clip_z,
                 is_category_discordant=is_clip_disc,
-                is_white_background=True,
-                blur_score=150.0,
-                contrast_std=45.0,
-                is_suitable_for_inference=True,
+                is_white_background=bool(raw_white_bg) if raw_white_bg is not None and pd.notna(raw_white_bg) else None,
+                blur_score=float(raw_blur) if raw_blur is not None and pd.notna(raw_blur) else None,
+                contrast_std=float(raw_contrast) if raw_contrast is not None and pd.notna(raw_contrast) else None,
+                is_suitable_for_inference=bool(raw_suitable) if raw_suitable is not None and pd.notna(raw_suitable) else None,
                 shared_product_ids=peers,
                 sanitized_image_ref=f"asset://catalog_images/{canonical_product_id}.jpg",
                 explanation=dup_expl,

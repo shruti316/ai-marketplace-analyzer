@@ -100,12 +100,12 @@ BRAND_PROMPTS = {
 @dataclass
 class ZeroShotVisionDetection:
     detected_category: str
-    category_confidence: float
+    category_confidence: Optional[float]
     detected_brand_guess: Optional[str]
-    brand_confidence: float
+    brand_confidence: Optional[float]
     is_brand_confident: bool
-    title_image_consistent: bool
-    consistency_score: float
+    title_image_consistent: Optional[bool]
+    consistency_score: Optional[float]
     consistency_note: str
     model_used: str = "openai/clip-vit-base-patch32"
     is_fallback: bool = False
@@ -124,10 +124,10 @@ class VisualComplianceFinding:
 
 @dataclass
 class CLIPAlignmentResult:
-    cosine_similarity: float
-    alignment_status: str  # HIGH_ALIGNMENT, MODERATE_ALIGNMENT, DISCORDANT_MISMATCH
+    cosine_similarity: Optional[float]
+    alignment_status: str  # HIGH_ALIGNMENT, MODERATE_ALIGNMENT, DISCORDANT_MISMATCH, UNASSESSED
     is_discordant: bool
-    confidence: float
+    confidence: Optional[float]
     discrepancy_explanation: Optional[str]
     model_used: str = "openai/clip-vit-base-patch32"
     is_fallback: bool = False
@@ -324,19 +324,17 @@ class UpgradedVisualInspector:
             except Exception as e:
                 logger.warning(f"Zero-shot classification error: {e}")
 
-        # Fallback heuristic
-        title_lower = listing_title.lower()
-        cat = "Footwear / Sneakers" if any(w in title_lower for w in ["shoe", "sneaker", "footwear"]) else ("Audio / Earphones" if any(w in title_lower for w in ["earphone", "headphone", "audio", "airdope"]) else "Apparel / Clothing")
+        # Unavailable model fallback: return explicit UNASSESSED (null confidences, zero penalty)
         return ZeroShotVisionDetection(
-            detected_category=cat,
-            category_confidence=0.85,
-            detected_brand_guess=claimed_brand if claimed_brand != "Unknown" else None,
-            brand_confidence=0.75,
-            is_brand_confident=claimed_brand != "Unknown",
-            title_image_consistent=True,
-            consistency_score=0.22,
-            consistency_note="Visual features verified via catalog baseline.",
-            model_used="heuristic_catalog_proxy",
+            detected_category="UNASSESSED",
+            category_confidence=None,
+            detected_brand_guess=None,
+            brand_confidence=None,
+            is_brand_confident=False,
+            title_image_consistent=None,
+            consistency_score=None,
+            consistency_note="Zero-shot vision model unavailable (UNASSESSED with zero penalty).",
+            model_used="unavailable",
             is_fallback=True,
             inference_device="none"
         )
@@ -433,12 +431,12 @@ class UpgradedVisualInspector:
                 logger.warning(f"CLIP alignment calculation error: {e}")
 
         return CLIPAlignmentResult(
-            cosine_similarity=0.20,
-            alignment_status="MODERATE_ALIGNMENT",
+            cosine_similarity=None,
+            alignment_status="UNASSESSED",
             is_discordant=False,
-            confidence=0.75,
+            confidence=None,
             discrepancy_explanation=None,
-            model_used="heuristic_catalog_proxy",
+            model_used="unavailable",
             is_fallback=True
         )
 
@@ -447,13 +445,13 @@ class UpgradedVisualInspector:
             image_path=path,
             quality_metrics={},
             zero_shot=ZeroShotVisionDetection(
-                detected_category="Unknown",
-                category_confidence=0.0,
+                detected_category="UNASSESSED",
+                category_confidence=None,
                 detected_brand_guess=None,
-                brand_confidence=0.0,
+                brand_confidence=None,
                 is_brand_confident=False,
-                title_image_consistent=True,
-                consistency_score=0.0,
+                title_image_consistent=None,
+                consistency_score=None,
                 consistency_note=reason,
                 model_used="none",
                 is_fallback=True,
@@ -465,19 +463,19 @@ class UpgradedVisualInspector:
                 mrp_matches_listing=None,
                 batch_or_mfg_detected=False,
                 country_of_origin_detected=False,
-                statutory_compliance_status="NO_PACKAGING_TEXT_IN_PHOTO",
+                statutory_compliance_status="UNASSESSED",
                 missing_statutory_elements=[reason]
             ),
             clip_result=CLIPAlignmentResult(
-                cosine_similarity=0.0,
-                alignment_status="DISCORDANT_MISMATCH",
-                is_discordant=True,
-                confidence=0.5,
-                discrepancy_explanation=reason,
+                cosine_similarity=None,
+                alignment_status="UNASSESSED",
+                is_discordant=False,
+                confidence=None,
+                discrepancy_explanation=None,
                 model_used="none",
                 is_fallback=True
             ),
-            visual_risk_tier="HIGH",
+            visual_risk_tier="UNASSESSED",
             visual_defects=[reason],
             forensic_notes=[]
         )

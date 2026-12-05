@@ -214,6 +214,7 @@ export interface ProductIntelligenceReport {
       observed_price_inr: number | null;
       claimed_mrp_inr: number | null;
       category_corridor_status: string;
+      price_intelligence_outcome?: 'PRICE_CORROBORATED' | 'PROMOTIONAL_DISCOUNT_OBSERVED' | 'PRICE_DISCREPANCY' | 'UNVERIFIED_MRP' | 'INSUFFICIENT_PEER_EVIDENCE' | 'INVALID_PRICE_DATA';
       anomaly_explanation: string;
     };
     supporting_evidence: string[];
@@ -420,11 +421,11 @@ export interface ProductIntelligenceReport {
       predicted_model?: string | null;
       predicted_category?: string | null;
       identity_verification_status?: string;
-      visual_similarity_score: number;
-      visual_match_verdict: 'AUTHENTIC_MATCH' | 'VISUAL_ANOMALY' | 'UNVERIFIED' | 'EXACT_PRODUCT_MATCH' | 'VISUAL_SIMILARITY_ONLY' | 'POSSIBLE_VARIANT_MATCH' | 'VISUAL_DISPARITY' | 'REFERENCE_UNAVAILABLE';
-      logo_alignment_pct: number;
-      material_finish_pct: number;
-      packaging_conformity_pct: number;
+      visual_similarity_score: number | null;
+      visual_match_verdict: 'AUTHENTIC_MATCH' | 'VISUAL_ANOMALY' | 'UNVERIFIED' | 'UNASSESSED' | 'EXACT_PRODUCT_MATCH' | 'VISUAL_SIMILARITY_ONLY' | 'POSSIBLE_VARIANT_MATCH' | 'VISUAL_DISPARITY' | 'REFERENCE_UNAVAILABLE';
+      logo_alignment_pct: number | null;
+      material_finish_pct: number | null;
+      packaging_conformity_pct: number | null;
       concordance_notes: string[];
       catalog_spec_id?: string;
       perceptual_hash_dhash?: string;
@@ -440,9 +441,9 @@ export interface ProductIntelligenceReport {
       reference_image_sha256: string | null;
       cosine_similarity_score: number | null;
       confidence_type?: 'HEURISTIC_DECISION_CONFIDENCE';
-      heuristic_decision_confidence?: number;
+      heuristic_decision_confidence?: number | null;
       calibration_status?: 'HEURISTIC_UNWEIGHTED_PENDING_EMPIRICAL_DATASET';
-      model_confidence: number;
+      model_confidence: number | null;
       counterfeit_probability: number | null;
       evidence_provenance: string;
       verdict?: string;
@@ -459,6 +460,7 @@ export interface ProductIntelligenceReport {
       is_anomalous: boolean;
       status: 'MULTIPLE_VERIFIED_OFFERS' | 'SINGLE_OFFER_ONLY';
       cross_marketplace_comparison_status?: 'AVAILABLE' | 'UNAVAILABLE_SINGLE_OFFER' | 'UNAVAILABLE_NO_OFFERS' | 'INSUFFICIENT_COMPARABLE_EVIDENCE';
+      price_intelligence_outcome?: 'PRICE_CORROBORATED' | 'PROMOTIONAL_DISCOUNT_OBSERVED' | 'PRICE_DISCREPANCY' | 'UNVERIFIED_MRP' | 'INSUFFICIENT_PEER_EVIDENCE' | 'INVALID_PRICE_DATA';
       matching_confidence_explanation?: string;
     };
     mrp_corridor?: any;
@@ -632,9 +634,10 @@ export class InvestigationOrchestrator {
       /red\s*tape|campus|sparx|souled\s*store|bata|roadster|hrx|asian|woodland|flying\s*machine|peter\s*england|highlander|sonata/i.test(brand) ||
       /footwear|shoes|sneakers|casual\s*shoes|apparel|clothing|watches/i.test(category)
     );
-    // Strict MAP luxury brands flag >= 50%; general retail only flags steep discount anomaly at > 80%
+    // Strict MAP luxury brands flag >= 50%; uncorroborated discounts on regular brands stay contextual
     const anomalyDiscountThreshold = isStrictMapBrand ? 50 : 80;
-    const isSteepDiscountAnomaly = price !== null && discountPercent !== null && discountPercent > anomalyDiscountThreshold;
+    const isHighPromotionalDiscount = price !== null && discountPercent !== null && discountPercent > 80 && !isStrictMapBrand;
+    const isSteepDiscountAnomaly = Boolean(price !== null && discountPercent !== null && isStrictMapBrand && discountPercent >= 50);
     const pricingIntegrity = {
       is_steep_discount_anomaly: isSteepDiscountAnomaly,
       is_price_inconsistent: isPriceInconsistent,
@@ -646,22 +649,26 @@ export class InvestigationOrchestrator {
         : price === null
         ? 'PRICE_UNAVAILABLE_INSPECTION'
         : isSteepDiscountAnomaly
-        ? 'STEEP_DISCOUNT_CAUTION (Verify against peer corridor & seller)'
+        ? 'BRAND_TIER_PRICE_DISCREPANCY'
+        : isHighPromotionalDiscount
+        ? 'UNUSUALLY_HIGH_DISCOUNT_CONTEXTUAL'
         : (discountPercent !== null && discountPercent >= 55)
-        ? 'PROMOTIONAL_RETAIL_DISCOUNT (Not standalone counterfeit proof)'
+        ? 'PROMOTIONAL_RETAIL_DISCOUNT'
         : mrp === null
         ? 'STANDARD_RETAIL_PRICE (MRP unlisted)'
         : 'WITHIN_GENUINE_RETAIL_CORRIDOR',
       anomaly_explanation: isPriceInconsistent
         ? priceValidation.anomaly_note || 'Selling price exceeds declared manufacturer MRP.'
         : price === null
-        ? 'Listing price could not be automatically extracted from the submitted URL. Enter listing price for discount anomaly verification.'
+        ? 'Listing price could not be automatically extracted from the submitted URL. Enter listing price for verification.'
         : isSteepDiscountAnomaly
-        ? `Discount of ${discountPercent}% exceeds standard thresholds (>${anomalyDiscountThreshold}%). Cross-verify against exact-product peer MRP and seller credibility.`
+        ? `Observed discount (${discountPercent}%) differs substantially from strict brand pricing norms. Independent seller and product verification is recommended.`
+        : isHighPromotionalDiscount
+        ? `Unusually high promotional discount (${discountPercent}% off claimed MRP). Such discounts can occur during legitimate clearance and promotional campaigns. Independent seller and product verification is recommended.`
         : mrp === null
         ? 'Selling price observed; manufacturer declared MRP is unavailable on page.'
         : discountPercent !== null && discountPercent >= 55
-        ? `Observed discount of ${discountPercent}% falls within promotional clearance norms and is evaluated alongside independent peer offers rather than treated as automatic fraud.`
+        ? `Observed discount of ${discountPercent}% reflects promotional clearance pricing and is evaluated alongside independent peer offers rather than treated as automatic fraud.`
         : `Observed discount of ${discountPercent}% is consistent with standard retail pricing norms.`,
     };
 
@@ -1044,7 +1051,10 @@ export class InvestigationOrchestrator {
           : (refCanonicalCategory && refCanonicalCategory !== 'General Merchandise'
               ? refCanonicalCategory
               : zs.detected_category || classified.category);
-      const categoryConf = typeof zs.category_confidence === 'number' && zs.category_confidence > 0 ? zs.category_confidence : (neuralVisionResult?.confidence || classified.confidence);
+      const categoryConf =
+        typeof zs.category_confidence === 'number' && zs.category_confidence > 0
+          ? zs.category_confidence
+          : neuralVisionResult?.confidence ?? classified.confidence;
 
       // Bug A Fix: Nearest-neighbor reference brand (e.g. "Guava") MUST NEVER become predicted_brand
       // unless CLIP independently verified EXACT_PRODUCT_MATCH or POSSIBLE_VARIANT_MATCH.
@@ -1055,7 +1065,9 @@ export class InvestigationOrchestrator {
       const matchedReferenceBrand = bestRef?.brand && bestRef.brand !== 'Generic' && bestRef.brand !== 'UNVERIFIED' ? bestRef.brand : null;
       const matchedReferenceModel = bestRef?.title || null;
       const brandConf = isVerifiedIdentityMatch
-        ? (typeof zs.brand_confidence === 'number' && zs.brand_confidence > 0 ? zs.brand_confidence : (neuralVisionResult?.confidence || 0.88))
+        ? (typeof zs.brand_confidence === 'number' && zs.brand_confidence > 0
+            ? zs.brand_confidence
+            : neuralVisionResult?.confidence ?? null)
         : null;
 
       const listingImgUrl = extractedData.main_image_url || (input.image_base64 ? `data:image/jpeg;base64,${input.image_base64.slice(0, 100)}...` : null);
@@ -1096,16 +1108,20 @@ export class InvestigationOrchestrator {
           identity_verification_status: identityVerificationStatus,
           visual_similarity_score: simPct,
           visual_match_verdict: normalizedVerdict,
-          logo_alignment_pct: simPct >= 88 ? 98 : simPct >= 70 ? 76 : 55,
-          material_finish_pct: simPct >= 88 ? 96 : simPct >= 70 ? 74 : 52,
-          packaging_conformity_pct: 90,
+          logo_alignment_pct: null,
+          material_finish_pct: null,
+          packaging_conformity_pct: null,
           concordance_notes: [
             normalizedVerdict === 'EXACT_PRODUCT_MATCH'
               ? `CLIP ViT-B/32 ONNX INT8 cosine similarity: ${simScore.toFixed(4)} (${simPct}% concordance) matching ${bestRef.brand} SKU ${bestRef.sku}.`
               : `CLIP ViT-B/32 ONNX INT8 nearest catalog neighbor is ${bestRef.brand} — ${bestRef.title} (SKU ${bestRef.sku}) at ${simScore.toFixed(4)} (${simPct}% visual similarity).`,
             normalizedVerdict === 'VISUAL_SIMILARITY_ONLY'
               ? `Identity Verification: UNVERIFIED_VISUAL_SIMILARITY_ONLY — high visual similarity to another catalog item does NOT verify listed brand (${brand || 'Unknown'}).`
-              : `Visual alignment verdict: ${normalizedVerdict} (${identityVerificationStatus}). Heuristic decision confidence: ${Math.round((neuralVisionResult?.confidence ?? 0.88) * 100)}%.`,
+              : `Visual alignment verdict: ${normalizedVerdict} (${identityVerificationStatus}). Heuristic decision confidence: ${
+                  neuralVisionResult?.confidence !== null && neuralVisionResult?.confidence !== undefined
+                    ? `${Math.round(neuralVisionResult.confidence * 100)}%`
+                    : 'UNASSESSED'
+                }.`,
             `Reference authority: ${bestRef.source_authority}. Reference Image SHA-256: ${bestRef.image_sha256}.${refAsset.available ? '' : ' Verified reference image asset currently unavailable.'}`,
             'Counterfeit probability: UNASSESSED (Zero-penalty invariant: visual similarity or catalog absence never implies counterfeit status).'
           ],
@@ -1134,12 +1150,12 @@ export class InvestigationOrchestrator {
           predicted_brand: predictedBrand,
           predicted_model: predictedModel,
           predicted_category: detectedCategory,
-          identity_verification_status: variantCheck.is_mismatch_detected ? 'POSSIBLE_VARIANT' : 'VERIFIED_EXACT_MATCH',
-          visual_similarity_score: variantCheck.is_mismatch_detected ? Math.min(65.0, catalogSpec.visual_similarity_score - 30) : catalogSpec.visual_similarity_score,
-          visual_match_verdict: variantCheck.is_mismatch_detected ? (variantCheck.mismatch_severity === 'HIGH' ? 'VISUAL_DISPARITY' : 'POSSIBLE_VARIANT_MATCH') : catalogSpec.visual_match_verdict,
-          logo_alignment_pct: variantCheck.is_mismatch_detected ? 60 : catalogSpec.logo_alignment_pct,
-          material_finish_pct: variantCheck.is_mismatch_detected ? 58 : catalogSpec.material_finish_pct,
-          packaging_conformity_pct: catalogSpec.packaging_conformity_pct,
+          identity_verification_status: variantCheck.is_mismatch_detected ? 'POSSIBLE_VARIANT' : 'REFERENCE_UNAVAILABLE',
+          visual_similarity_score: null,
+          visual_match_verdict: variantCheck.is_mismatch_detected ? (variantCheck.mismatch_severity === 'HIGH' ? 'VISUAL_DISPARITY' : 'POSSIBLE_VARIANT_MATCH') : 'UNASSESSED',
+          logo_alignment_pct: null,
+          material_finish_pct: null,
+          packaging_conformity_pct: null,
           concordance_notes: variantCheck.is_mismatch_detected
             ? [`Visual variant check flagged: ${variantCheck.explanation}`, ...catalogSpec.concordance_notes]
             : catalogSpec.concordance_notes,
@@ -1194,7 +1210,9 @@ export class InvestigationOrchestrator {
           verdict: neuralVisionResult.visual_alignment?.verdict,
         } : undefined,
         modality_status_note: visualComparison
-          ? `Product photo inspected via CLIP ViT-B/32 ONNX INT8. Quality: ${isSharp ? 'Sharp' : 'Standard'}. Reference concordance: ${visualComparison.visual_similarity_score}%.`
+          ? visualComparison.visual_similarity_score !== null && visualComparison.visual_similarity_score !== undefined
+            ? `Product photo inspected via CLIP ViT-B/32 ONNX INT8. Quality: ${isSharp ? 'Sharp' : isSharp === false ? 'Soft' : 'UNASSESSED'}. Reference concordance: ${visualComparison.visual_similarity_score}%.`
+            : `Reference metadata linked (${visualComparison.catalog_spec_id || 'Catalog'}); pixel visual similarity UNASSESSED (zero penalty applied).`
           : (neuralVisionResult?.inference_status === 'REFERENCE_UNAVAILABLE')
           ? `Product photo inspected (${width}x${height}px). Canonical reference for SKU "${skuCandidate || brand}" is currently unavailable in official catalog. Modality remains neutral (zero penalty applied).`
           : hasOcrText
@@ -1441,7 +1459,7 @@ export class InvestigationOrchestrator {
     const radarSignals: RadarSignalItem[] = [
       {
         modality: 'Pricing Corridor',
-        listing_score: isSteepDiscountAnomaly ? 25 : Math.min(95, Math.max(65, mlTrustScore)),
+        listing_score: price !== null ? (fiveDimensionResult.dimensions.listing_authenticity.score ?? Math.min(95, Math.max(65, mlTrustScore))) : null,
         genuine_benchmark: 85,
         status: price !== null ? 'EVALUATED' : 'NOT_PROVIDED',
       },
@@ -1535,6 +1553,23 @@ export class InvestigationOrchestrator {
       fakeThreshold = 0;
     }
 
+    const isPeerUndercutDiscrepancy = Boolean(peerSellingMedian && price && price < peerSellingMedian * 0.5);
+    const isPeerMrpInflation = Boolean(peerMrpMedian && mrp && mrp > peerMrpMedian * 1.35);
+    const priceIntelligenceOutcome: 'PRICE_CORROBORATED' | 'PROMOTIONAL_DISCOUNT_OBSERVED' | 'PRICE_DISCREPANCY' | 'UNVERIFIED_MRP' | 'INSUFFICIENT_PEER_EVIDENCE' | 'INVALID_PRICE_DATA' =
+      isPriceInconsistent
+        ? 'INVALID_PRICE_DATA'
+        : price === null
+        ? 'INSUFFICIENT_PEER_EVIDENCE'
+        : (isPeerUndercutDiscrepancy || isPeerMrpInflation)
+        ? 'PRICE_DISCREPANCY'
+        : peerSellingMedian !== null
+        ? 'PRICE_CORROBORATED'
+        : (discountPercent !== null && discountPercent >= 50)
+        ? 'PROMOTIONAL_DISCOUNT_OBSERVED'
+        : mrp !== null
+        ? 'UNVERIFIED_MRP'
+        : 'INSUFFICIENT_PEER_EVIDENCE';
+
     const report: ProductIntelligenceReport = {
       investigation_id: investigationId,
       timestamp: nowIso,
@@ -1581,7 +1616,10 @@ export class InvestigationOrchestrator {
         fulfillment_channel: sellerTrust.fulfillment_channel,
         fulfillment_risk: sellerTrust.fulfillment_risk,
         rating_summary: sellerTrust.rating_summary,
-        pricing_integrity: pricingIntegrity,
+        pricing_integrity: {
+          ...pricingIntegrity,
+          price_intelligence_outcome: priceIntelligenceOutcome,
+        },
         supporting_evidence: sellerTrust.supporting_evidence,
         concerning_signals: sellerTrust.concerning_signals,
         explanation: sellerTrust.explanation,
@@ -1609,6 +1647,7 @@ export class InvestigationOrchestrator {
             fiveDimensionResult.dimensions.listing_authenticity.risk_level === 'CRITICAL_RISK',
           status: competitorSnapshot.corridor_status === 'MULTIPLE_VERIFIED_OFFERS' ? 'MULTIPLE_VERIFIED_OFFERS' : 'SINGLE_OFFER_ONLY',
           cross_marketplace_comparison_status: competitorSnapshot.cross_marketplace_comparison_status,
+          price_intelligence_outcome: priceIntelligenceOutcome,
           matching_confidence_explanation: competitorSnapshot.matching_confidence_explanation,
         },
         mrp_corridor: competitorSnapshot.mrp_corridor,

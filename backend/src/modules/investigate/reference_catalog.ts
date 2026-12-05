@@ -13,12 +13,7 @@ export interface CatalogReferenceSpec {
   category: string;
   reference_image_url: string;
   catalog_spec_id: string;
-  visual_similarity_score: number;
-  visual_match_verdict: 'AUTHENTIC_MATCH' | 'CONSISTENT_SPEC' | 'POSSIBLE_VARIANT_DISCREPANCY' | 'ANOMALOUS_DISCORDANCE';
-  logo_alignment_pct: number;
-  material_finish_pct: number;
-  packaging_conformity_pct: number;
-  concordance_notes: string[];
+  reference_notes: string[];
   canonical_colorways: string[];
   model_keywords: string[];
 }
@@ -26,11 +21,11 @@ export interface CatalogReferenceSpec {
 export interface VisualComparisonFinding {
   listing_image_url: string;
   reference_image_url: string;
-  visual_similarity_score: number;
-  visual_match_verdict: 'AUTHENTIC_MATCH' | 'CONSISTENT_SPEC' | 'POSSIBLE_VARIANT_DISCREPANCY' | 'ANOMALOUS_DISCORDANCE';
-  logo_alignment_pct: number;
-  material_finish_pct: number;
-  packaging_conformity_pct: number;
+  visual_similarity_score: number | null;
+  visual_match_verdict: 'UNASSESSED' | 'POSSIBLE_VARIANT_DISCREPANCY' | 'ANOMALOUS_DISCORDANCE';
+  logo_alignment_pct: number | null;
+  material_finish_pct: number | null;
+  packaging_conformity_pct: number | null;
   concordance_notes: string[];
   catalog_spec_id?: string;
 }
@@ -39,13 +34,14 @@ export interface VariantMismatchCheckResult {
   is_mismatch_detected: boolean;
   mismatch_severity: 'NONE' | 'LOW' | 'MODERATE' | 'HIGH';
   mismatch_type: 'NONE' | 'CATEGORY_MISMATCH' | 'BRAND_MISMATCH' | 'COLORWAY_MISMATCH' | 'SPECIFICATION_DIVERGENCE';
-  confidence: number;
+  confidence: number | null;
   explanation: string;
 }
 
 /**
- * Authentic manufacturer catalog reference database.
- * Independent specifications used to verify listing authenticity against verified brand blueprints.
+ * Authentic manufacturer catalog reference metadata database.
+ * Contains only verifiable catalog identifiers, reference URLs, and domain keywords
+ * without invented similarity or alignment percentages.
  */
 export const AUTHENTIC_REFERENCE_CATALOG: Record<string, CatalogReferenceSpec[]> = {
   sonata: [
@@ -54,15 +50,9 @@ export const AUTHENTIC_REFERENCE_CATALOG: Record<string, CatalogReferenceSpec[]>
       category: 'Watches',
       reference_image_url: 'https://m.media-amazon.com/images/I/71cKygr4oUL._SX679_.jpg',
       catalog_spec_id: 'SONATA-ACT-77083PP01',
-      visual_similarity_score: 96.4,
-      visual_match_verdict: 'AUTHENTIC_MATCH',
-      logo_alignment_pct: 98,
-      material_finish_pct: 95,
-      packaging_conformity_pct: 94,
-      concordance_notes: [
-        'Dial layout, hands index, and quartz movement markings match Sonata/Titan manufacturer specification.',
-        'Surface finish and dial texture conform to catalog parameters (96.4% visual feature concordance).',
-        'Zero cosmetic defects or dial typography distortion detected.',
+      reference_notes: [
+        'Catalog metadata entry for Sonata Act analog quartz specification (SONATA-ACT-77083PP01).',
+        'Visual pixel concordance is only reported when measured directly by an active vision model.',
       ],
       canonical_colorways: ['black', 'silver', 'gold', 'blue', 'brown'],
       model_keywords: ['volt', 'act', 'ocean', 'superfibre', 'analog', 'quartz', 'dial'],
@@ -74,15 +64,9 @@ export const AUTHENTIC_REFERENCE_CATALOG: Record<string, CatalogReferenceSpec[]>
       category: 'Watches',
       reference_image_url: 'https://m.media-amazon.com/images/I/71cKygr4oUL._SX679_.jpg',
       catalog_spec_id: 'TITAN-WRK-1805NM01',
-      visual_similarity_score: 97.2,
-      visual_match_verdict: 'AUTHENTIC_MATCH',
-      logo_alignment_pct: 99,
-      material_finish_pct: 96,
-      packaging_conformity_pct: 95,
-      concordance_notes: [
-        'Titan serif logo alignment, crown beveling, and hour marker precision match Titan Company blueprints.',
-        'Mineral glass reflection curve and stainless steel case brushing align with factory spec (97.2% concordance).',
-        'Caseback laser etching parameters and serial layout verified against catalog standard.',
+      reference_notes: [
+        'Catalog metadata entry for Titan Workwear analog specification (TITAN-WRK-1805NM01).',
+        'Visual pixel concordance is only reported when measured directly by an active vision model.',
       ],
       canonical_colorways: ['black', 'blue', 'brown', 'silver', 'rose gold'],
       model_keywords: ['workwear', 'karishma', 'neo', 'edge', 'octane', 'analog'],
@@ -94,15 +78,9 @@ export const AUTHENTIC_REFERENCE_CATALOG: Record<string, CatalogReferenceSpec[]>
       category: 'Footwear',
       reference_image_url: 'https://m.media-amazon.com/images/I/61k8wD5qP6L._SY695_.jpg',
       catalog_spec_id: 'REDTAPE-ATH-RTE342',
-      visual_similarity_score: 95.8,
-      visual_match_verdict: 'AUTHENTIC_MATCH',
-      logo_alignment_pct: 97,
-      material_finish_pct: 95,
-      packaging_conformity_pct: 93,
-      concordance_notes: [
-        'Outsole tread geometry, EVA mid-cushioning, and heel tape branding match Red Tape manufacturer specification.',
-        'Knit upper mesh density and embroidered crown emblem align with official catalog tooling (95.8% concordance).',
-        'Insole branding stamp and collar stitch uniformity conform to Red Tape factory standards.',
+      reference_notes: [
+        'Catalog metadata entry for Red Tape athleisure footwear specification (REDTAPE-ATH-RTE342).',
+        'Visual pixel concordance is only reported when measured directly by an active vision model.',
       ],
       canonical_colorways: ['white', 'black', 'grey', 'navy', 'blue', 'olive'],
       model_keywords: ['walking', 'sneaker', 'athleisure', 'casual', 'running', 'comfort'],
@@ -114,15 +92,9 @@ export const AUTHENTIC_REFERENCE_CATALOG: Record<string, CatalogReferenceSpec[]>
       category: 'Footwear',
       reference_image_url: 'https://m.media-amazon.com/images/I/51wXyK-57hL._SY695_.jpg',
       catalog_spec_id: 'NIKE-REV-DC3728',
-      visual_similarity_score: 97.1,
-      visual_match_verdict: 'AUTHENTIC_MATCH',
-      logo_alignment_pct: 99,
-      material_finish_pct: 96,
-      packaging_conformity_pct: 95,
-      concordance_notes: [
-        'Swoosh emblem proportion, placement angle (15°), and heat-pressed border conform to Nike specification.',
-        'Phylon midsole contour and rubber waffle outsole traction pattern match official catalog spec (97.1% concordance).',
-        'Tongue tab typography and collar padding density pass factory inspection benchmarks.',
+      reference_notes: [
+        'Catalog metadata entry for Nike athletic footwear specification (NIKE-REV-DC3728).',
+        'Visual pixel concordance is only reported when measured directly by an active vision model.',
       ],
       canonical_colorways: ['black', 'white', 'red', 'chicago', 'blue', 'grey', 'wolf grey', 'smoke grey'],
       model_keywords: ['revolution', 'air max', 'pegasus', 'court vision', 'jordan', 'dunk'],
@@ -134,15 +106,9 @@ export const AUTHENTIC_REFERENCE_CATALOG: Record<string, CatalogReferenceSpec[]>
       category: 'Footwear',
       reference_image_url: 'https://m.media-amazon.com/images/I/51uG2n-30UL._SY695_.jpg',
       catalog_spec_id: 'PUMA-SMASH-365215',
-      visual_similarity_score: 96.2,
-      visual_match_verdict: 'AUTHENTIC_MATCH',
-      logo_alignment_pct: 98,
-      material_finish_pct: 95,
-      packaging_conformity_pct: 94,
-      concordance_notes: [
-        'Lateral Puma formstrip curvature and leaping cat foil stamp align with authentic Puma tooling (96.2% concordance).',
-        'Vulcanized rubber foxing and vamp perforation pattern match Puma footwear specifications.',
-        'Heel counter stability and inner lining fabric match manufacturer reference.',
+      reference_notes: [
+        'Catalog metadata entry for Puma court footwear specification (PUMA-SMASH-365215).',
+        'Visual pixel concordance is only reported when measured directly by an active vision model.',
       ],
       canonical_colorways: ['black', 'white', 'peacoat', 'navy', 'red', 'green'],
       model_keywords: ['smash', 'court', 'softride', 'flyer', 'anzarun', 'sneaker'],
@@ -154,15 +120,9 @@ export const AUTHENTIC_REFERENCE_CATALOG: Record<string, CatalogReferenceSpec[]>
       category: 'Footwear',
       reference_image_url: 'https://m.media-amazon.com/images/I/61m1N10N7lL._SY695_.jpg',
       catalog_spec_id: 'ADIDAS-COR-EE9664',
-      visual_similarity_score: 96.8,
-      visual_match_verdict: 'AUTHENTIC_MATCH',
-      logo_alignment_pct: 98,
-      material_finish_pct: 96,
-      packaging_conformity_pct: 94,
-      concordance_notes: [
-        'Three-stripes serrated overlay spacing and Trefoil / Badge of Sport typography conform to Adidas specification.',
-        'Cloudfoam / rubber cupsole geometry matches official manufacturing blueprints (96.8% concordance).',
-        'Lace eyelet reinforcement and tongue label stitching meet strict quality parameters.',
+      reference_notes: [
+        'Catalog metadata entry for Adidas court footwear specification (ADIDAS-COR-EE9664).',
+        'Visual pixel concordance is only reported when measured directly by an active vision model.',
       ],
       canonical_colorways: ['cloud white', 'core black', 'white', 'black', 'navy', 'grey'],
       model_keywords: ['grand court', 'stan smith', 'superstar', 'advantage', 'ultraboost', 'runfalcon'],
@@ -174,15 +134,9 @@ export const AUTHENTIC_REFERENCE_CATALOG: Record<string, CatalogReferenceSpec[]>
       category: 'Electronics',
       reference_image_url: 'https://m.media-amazon.com/images/I/61SUj2aKoEL._SX679_.jpg',
       catalog_spec_id: 'APPLE-APP-MTJV3HN',
-      visual_similarity_score: 98.2,
-      visual_match_verdict: 'AUTHENTIC_MATCH',
-      logo_alignment_pct: 99,
-      material_finish_pct: 98,
-      packaging_conformity_pct: 97,
-      concordance_notes: [
-        'Acoustic mesh aperture, force sensor stem, and white polycarbonate finish match Apple industrial design spec (98.2% concordance).',
-        'Magnetic lid closure tolerances and laser-etched serial font conform to Apple Cupertino parameters.',
-        'Zero mold seams or surface injection blemishes detected.',
+      reference_notes: [
+        'Catalog metadata entry for Apple AirPods specification (APPLE-APP-MTJV3HN).',
+        'Visual pixel concordance is only reported when measured directly by an active vision model.',
       ],
       canonical_colorways: ['white', 'space grey', 'silver', 'midnight', 'starlight'],
       model_keywords: ['airpods', 'iphone', 'watch', 'macbook', 'ipad', 'pro', 'magsafe'],
@@ -194,15 +148,9 @@ export const AUTHENTIC_REFERENCE_CATALOG: Record<string, CatalogReferenceSpec[]>
       category: 'Electronics',
       reference_image_url: 'https://m.media-amazon.com/images/I/51SKmu2G9FL._SX679_.jpg',
       catalog_spec_id: 'SONY-WH-CH520',
-      visual_similarity_score: 95.5,
-      visual_match_verdict: 'AUTHENTIC_MATCH',
-      logo_alignment_pct: 98,
-      material_finish_pct: 95,
-      packaging_conformity_pct: 93,
-      concordance_notes: [
-        'Swivel ear cup housing, matte textured polymer finish, and Sony typography match official catalog specification (95.5% concordance).',
-        'Ear pad protein leather stitching and headband adjustment slider match factory tolerance.',
-        'Driver aperture baffle alignment verified against manufacturer engineering schematics.',
+      reference_notes: [
+        'Catalog metadata entry for Sony WH-CH520 specification (SONY-WH-CH520).',
+        'Visual pixel concordance is only reported when measured directly by an active vision model.',
       ],
       canonical_colorways: ['black', 'blue', 'beige', 'white'],
       model_keywords: ['wh-1000xm', 'wh-ch', 'wf-1000xm', 'bravia', 'headphones', 'earphones'],
@@ -214,15 +162,9 @@ export const AUTHENTIC_REFERENCE_CATALOG: Record<string, CatalogReferenceSpec[]>
       category: 'Electronics',
       reference_image_url: 'https://m.media-amazon.com/images/I/61tapeOXotL._SX679_.jpg',
       catalog_spec_id: 'BOAT-RCKZ-450',
-      visual_similarity_score: 94.8,
-      visual_match_verdict: 'AUTHENTIC_MATCH',
-      logo_alignment_pct: 97,
-      material_finish_pct: 94,
-      packaging_conformity_pct: 92,
-      concordance_notes: [
-        'boAt emblem debossing on headband outer frame conforms to official audio tooling (94.8% concordance).',
-        'Matte soft-touch ear cup coating and tactile button placement match boAt production specifications.',
-        'Foldable hinge structural clearance and 40mm driver casing align with genuine catalog asset.',
+      reference_notes: [
+        'Catalog metadata entry for boAt Rockerz 450 specification (BOAT-RCKZ-450).',
+        'Visual pixel concordance is only reported when measured directly by an active vision model.',
       ],
       canonical_colorways: ['black', 'lustre red', 'hazel beige', 'aqua blue'],
       model_keywords: ['rockerz', 'airdopes', 'wave', 'storm', 'bassheads', 'earphones'],
@@ -288,12 +230,12 @@ export class AuthenticReferenceCatalogService {
     return {
       listing_image_url: effectiveListingUrl || bestSpec.reference_image_url,
       reference_image_url: bestSpec.reference_image_url,
-      visual_similarity_score: bestSpec.visual_similarity_score,
-      visual_match_verdict: bestSpec.visual_match_verdict,
-      logo_alignment_pct: bestSpec.logo_alignment_pct,
-      material_finish_pct: bestSpec.material_finish_pct,
-      packaging_conformity_pct: bestSpec.packaging_conformity_pct,
-      concordance_notes: bestSpec.concordance_notes,
+      visual_similarity_score: null,
+      visual_match_verdict: 'UNASSESSED',
+      logo_alignment_pct: null,
+      material_finish_pct: null,
+      packaging_conformity_pct: null,
+      concordance_notes: bestSpec.reference_notes,
       catalog_spec_id: bestSpec.catalog_spec_id,
     };
   }
@@ -381,13 +323,12 @@ export class AuthenticReferenceCatalogService {
       : tLower.includes('navy blue') || tLower.includes('royal blue') || tLower.includes('blue') ? 'blue'
       : null;
 
-    // Normal congruent check
     return {
       is_mismatch_detected: false,
       mismatch_severity: 'NONE',
       mismatch_type: 'NONE',
-      confidence: 0.95,
-      explanation: 'Visual appearance, category features, and declared specifications exhibit high concordance with authentic brand standards.',
+      confidence: null,
+      explanation: 'No category or brand mismatch rule triggered; numeric visual similarity remains UNASSESSED without model measurement.',
     };
   }
 

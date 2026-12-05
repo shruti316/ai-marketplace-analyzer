@@ -99,6 +99,28 @@ async function runTests() {
   assert.equal(case2.non_masking_applied, false, 'Case 2 must not trigger non-masking');
   assert.notEqual(case2.recommendation, 'DO_NOT_RECOMMEND', 'Case 2 must never say DO_NOT_RECOMMEND on promotional discount alone');
 
+  // Case 2b: Extreme uncorroborated 93% discount (₹200 selling vs ₹3,000 MRP) -> ZERO automatic penalty
+  const case2b = decoupledTrustEngine.evaluateFiveDimensions({
+    url: new URL('https://www.amazon.in/dp/B0CLEARANCE93'),
+    platformName: 'Amazon India',
+    productTitle: 'Generic Everyday Analog Watch',
+    brand: 'TimeWear',
+    category: 'Watches',
+    observedPrice: 200,
+    mrp: 3000,
+    priceVerificationStatus: 'VERIFIED',
+    sellerName: 'Appario Retail Private Ltd',
+    sellerRating: 4.5,
+    fulfillmentType: 'Fulfilled by Amazon',
+    claimedStarRating: 4.4,
+    ratingsCount: 800,
+    nlpReport: reviewNlpEngine.analyzeReviews(cleanReviews, { claimedStarRating: 4.4, ratingsCount: 800 }),
+    reviewCount: cleanReviews.length,
+  });
+  const case2bPricingContrib = case2b.score_breakdown.contributions.find((c) => c.key === 'pricing');
+  assert.ok((case2bPricingContrib?.delta ?? -1) >= 0, `Case 2b uncorroborated ₹200 vs ₹3,000 discount must have ZERO automatic penalty (got delta ${case2bPricingContrib?.delta})`);
+  assert.ok(case2b.overall_trust_score >= 70, `Case 2b score must stay >= 70 without corroborating risk signals (got ${case2b.overall_trust_score})`);
+
   // Case 3: Extreme 88% discount WITH corroborated counterfeit complaints -> Low score & HIGH/CRITICAL risk
   const fakeComplaintReviews = makeReviews([
     { text: 'Fake counterfeit duplicate item, logo sticker fell off immediately.', rating: 1 },
