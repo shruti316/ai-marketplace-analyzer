@@ -1,110 +1,182 @@
-# TrustSphere — AI-Powered Indian Marketplace Trust Intelligence Platform
+# TrustSphere — AI-Based Marketplace Trust Intelligence Platform
 
-TrustSphere is an independent, evidence-driven product trust and listing intelligence platform designed to detect e-commerce anomalies, deceptive discounts, manipulated reviews, and merchant risks across Indian marketplaces including Amazon India, Flipkart, Myntra, Decathlon, and Croma.
+TrustSphere is an evidence-driven product trust, listing verification, and multimodal marketplace intelligence platform tailored for Indian e-commerce (`amazon.in`, `flipkart.com`, `myntra.com`, brand stores) and international catalogs (`amazon.com`, `walmart.com`, `bestbuy.com`).
 
-**Live Deployment**: [https://ai-marketplace-analyzer.vercel.app/](https://ai-marketplace-analyzer.vercel.app/)
-
-
-
----
-
-## Key Capabilities
-
-- **Decoupled 5-Dimension Trust Scorecard**: Evaluates *Product Quality*, *Seller Reliability*, *Listing Authenticity*, and *Website Legitimacy* independently.
-- **Non-Masking Invariant**: Mathematical guarantee that platform or brand reputation cannot mask acute product defects, counterfeit indicators, or deceptive pricing.
-- **Clause-Level Aspect Sentiment Analysis (ABSA)**: 9-dimension review analysis supporting Hinglish idioms and code-mixed reviews with defect isolation.
-- **Layered Multi-Marketplace Extraction Waterfall**: Resilient 4-stage metadata extraction (`JSON-LD` → `Embedded State` → `Semantic DOM` → `Heuristic URL Slug`).
-- **Statistical Price Corridor Anomaly Detection**: Median Absolute Deviation (MAD) $z$-score evaluation against brand and category corridors.
-- **Zero-Penalty Invariant**: Unassessed dimensions (e.g., zero reviews) are honestly labeled `UNASSESSED` without applying unfair score penalties.
+- **Live Web App (Vercel):** [https://ai-marketplace-analyzer.vercel.app/](https://ai-marketplace-analyzer.vercel.app/)
+- **ML Inference Space (Hugging Face ZeroGPU):** [https://06remontada06-trustphere-ml.hf.space/](https://06remontada06-trustphere-ml.hf.space/)
+- **Full Technical Reference:** [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md)
 
 ---
 
-## System Architecture
+## 1. Key Features
+
+- **Decoupled Multi-Dimension Trust Scoring**: Computes independent scores for *Price Anomaly*, *Seller Reliability*, *Review NLP Sentiment*, and *Platform Security & Legal*, alongside neutral diagnostic signals for *Computer Vision* and *Packaging OCR*.
+- **Non-Masking & Zero-Penalty Invariants**: Brand/platform reputation never masks acute price or review anomalies, and missing/unassessed modalities (`0` reviews, unuploaded packaging photos, blocked buyer photos) contribute `±0` trust penalty and remain explicitly marked `UNASSESSED` or neutral.
+- **Computer Vision & Perceptual Hashing (`src/cv/`)**:
+  - OpenCV quality gate (Laplacian variance blur scoring, glare/white-background estimation, CIELAB $\Delta E$ colour difference, GrabCut foreground segmentation, EXIF normalization).
+  - 64-bit `dHash` & SHA-256 deduplication for **Listing Product Photos vs. Buyer Review Photos** (`Consistent`, `Minor Differences`, `Visual Mismatch`, `Insufficient Evidence`).
+  - Quantized `CLIP ViT-B/32` INT8 ONNX visual-text alignment (`512`-d L2-normalized embeddings) and ResNet-18 feature similarity benchmarks.
+  - Barcode & QR detection (`src/cv/barcode_reader.py`) with CLAHE contrast enhancement, quiet-zone padding, and EAN-13 checksum validation.
+- **Dual-Script Packaging OCR (`src/ocr/`)**:
+  - RapidOCR ONNX (`en_PP-OCRv5` + `devanagari_rec_v5`, with Windows WinRT OCR fallback) extracts Brand, Product Name, Model/SKU, MRP, Net Quantity, Batch/Lot, Mfg/Expiry Dates, Manufacturer, Packer/Importer, and FSSAI/AYUSH registrations.
+  - Interactive bounding-box overlay and strict `Listing / URL Declarations` vs `Packaging OCR` comparison with evidence gating so non-packaging gallery scans never fabricate missing label rows.
+- **Multilingual Review ABSA (`review_nlp_engine.ts` / `src/nlp/`)**: Clause-level Aspect-Based Sentiment Analysis covering English, Hindi, and Hinglish idioms with defect isolation (authenticity complaints, broken seals, wrong item alerts).
+- **Multi-Product Multimodal Comparison (`/comparisons`)**: Side-by-side comparison of 2–5 marketplace or brand-site URLs across price corridor alignment, seller intelligence, review NLP, computer vision quality/consistency, and specifications, visualized with `MultiProductRadarChart` and `PriceCorridorChart`.
+- **Evidence-Grounded AI Assistant & Vision Lab (`/vision-lab`)**: Interactive workbench for testing CV blur/glare/barcode/OCR gates and asking evidence-grounded questions about stored investigations.
+- **Manifest V3 Browser Extension (`extension/`)**: Captures live DOM metadata, review text, and customer review photographs directly from Amazon India, Flipkart, and Myntra in the user's browser session.
+
+---
+
+## 2. System Architecture
 
 ```text
-+-------------------------------------------------------------+
-|               TrustSphere Frontend (React 18 SPA)          |
-|         Vercel Edge Network • Tailwind CSS • Light Plum UI  |
-+------------------------------+------------------------------+
-                               | HTTPS / REST
-                               v
-+-------------------------------------------------------------+
-|               TrustSphere API Gateway (Express 5)           |
-|            Render Web Service • TypeScript • JWT Auth       |
-+--------------+-------------------------------+--------------+
-               |                               |
-               v                               v
-+------------------------------+ +----------------------------+
-|  TiDB Cloud (Distributed SQL)| | Hugging Face Spaces        |
-|  MySQL 8.0 Wire-Compatible   | | ZeroGPU (Nvidia A100)      |
-|  Catalog, Users & History    | | CLIP, ResNet & Tesseract   |
-+------------------------------+ +----------------------------+
++-----------------------------------------------------------------------+
+|  Frontend SPA (React 18, Vite 6, TypeScript, Tailwind CSS)            |
+|  Hosted on Vercel  |  Same-origin proxy: /api/* -> api/proxy.js       |
++-----------------------------------+-----------------------------------+
+                                    | HTTPS (x-forwarded + SSRF guards)
+                                    v
++-----------------------------------------------------------------------+
+|  Backend API Gateway (Node.js 20, Express 5, TypeScript, Zod)         |
+|  Hosted on Render Free Web Service (rootDir: backend)                 |
+|  - URL Extraction Waterfall (JSON-LD -> Embedded State -> DOM -> Slug)|
+|  - Decoupled Trust Engine & Comparison Service                        |
+|  - Optional local Python CV/OCR workers (.venv) in full-stack mode    |
++-------------------+-------------------------------+-------------------+
+                    |                               |
+                    v                               v
++---------------------------------------+  +----------------------------+
+|  TiDB Cloud / MySQL 8.0 Database      |  | Hugging Face Spaces        |
+|  - Parameterized SQL + Migrations     |  | 06Remontada06/trustphere-ml|
+|  - Investigations, Auth, Audit Logs   |  | ZeroGPU CLIP & RapidOCR    |
++---------------------------------------+  +----------------------------+
+```
+
+> **Note on Epistemic Separation:** Computer Vision quality/similarity checks evaluate image clarity, perceptual uniqueness, and visual consistency (`±0 pts` trust penalty). Visual similarity alone never certifies a product as physically authentic or counterfeit (`counterfeit_probability = null`).
+
+---
+
+## 3. Technology Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | React 18, TypeScript, Vite 6, Tailwind CSS, Vitest, Testing Library |
+| **API & Proxy** | Node.js 20, Express 5, TypeScript, Zod, JWT (`bcryptjs`), Vercel Serverless Proxy (`api/proxy.js`) |
+| **Computer Vision & OCR** | Python 3.11, OpenCV (`cv2`), ONNX Runtime (`CLIP ViT-B/32` INT8), PyTorch (`ResNet-18`), RapidOCR ONNX (`en_PP-OCRv5`, `devanagari_rec_v5`), Pillow |
+| **NLP & Tabular ML** | Clause-level ABSA Lexicon Engine, scikit-learn, joblib (`advanced_multimodal_gated_model_v1_1.joblib`), pandas, Parquet |
+| **Database** | TiDB Cloud Serverless / MySQL 8.0 (`mysql2`) with versioned SQL migrations (`backend/database/migrations/`) |
+| **Extension & Infra** | Chrome Manifest V3 (`extension/`), Vercel, Render Free Tier, Hugging Face ZeroGPU, GitHub Actions CI |
+
+---
+
+## 4. Repository Structure
+
+```text
+ai-based-marketplace-analyzer/
+├── api/                         # Vercel Serverless same-origin proxy (api/proxy.js)
+├── backend/                     # Express 5 + TypeScript API, trust engine & DB layer
+│   ├── database/migrations/     # Versioned SQL migrations and runners
+│   ├── src/modules/             # investigate, comparison, trust, auth, assistant, ingest
+│   └── tests/                   # Vitest unit, integration, & contract suites
+├── data/                        # Curated & Indian marketplace multimodal datasets & OCR benchmarks
+├── deploy/huggingface-space/    # Gradio ML inference service deployed to HF Spaces
+├── docs/                        # Extended technical project documentation
+├── extension/                   # Chrome Manifest V3 DOM + buyer-photo capture extension
+├── frontend/                    # React 18 + Vite 6 + Tailwind SPA & Vitest tests
+├── manifests/                   # Stratified image/SKU sampling manifests
+├── MODEL_CARDS/                 # Model cards (CLIP, ResNet-18, RapidOCR, ABSA, Fusion, Pricing)
+├── models/                      # ONNX CLIP ViT-B/32 INT8, RapidOCR weights, joblib artifacts
+├── notebooks/                   # Exploratory EDA, cleaning, NLP, and CV notebooks
+├── reports/                     # Dataset certification, benchmark, and audit artifacts
+├── scripts/                     # Training, calibration, ONNX export, and local dev orchestrator
+├── src/                         # Python ML/CV/OCR packages (cv/, ocr/, nlp/, pricing/, trust_engine/)
+├── tests/                       # Pytest ML, CV, OCR, invariance, and leakage suites
+├── .env.example                 # Root reference environment template
+├── Dockerfile                   # Python AI container definition
+├── render.yaml                  # Render Free Node.js service Blueprint
+└── vercel.json                  # Vercel SPA & /api rewrite config
 ```
 
 ---
 
-## Technology Stack
+## 5. Environment Variable Reference
 
-- **Frontend**: React 18, Vite 6, TypeScript, Tailwind CSS, Lucide Icons
-- **Backend**: Node.js 20, Express 5, TypeScript, MySQL2
-- **ML / Vision**: Python 3.11, PyTorch, CLIP (`ViT-B/32`), ResNet-18, Tesseract OCR
-- **Browser Extension**: Manifest V3, Content Script DOM Extractors (Amazon, Flipkart, Myntra)
+Never commit `.env` files. Copy `.env.example`, `backend/.env.example`, and `frontend/.env.example` and populate placeholder values locally:
 
----
-
-## TrustSphere Chrome Extension (Manifest V3)
-
-TrustSphere includes a native Manifest V3 browser extension to capture real-time product listings, discounts, and customer reviews directly from the rendered DOM of supported Indian e-commerce sites (bypassing anti-bot walls transparently in the user's authentic browser session).
-
-### Installation Steps
-1. Open Google Chrome (or any Chromium browser like Edge/Brave) and navigate to `chrome://extensions/`.
-2. Toggle on **Developer mode** in the top-right corner.
-3. Click the **Load unpacked** button.
-4. Select the `extension/` directory from this repository.
-5. Click the extension icon in your toolbar, select **Settings**, and paste your TrustSphere JWT session token (default backend URL: `http://localhost:5000`).
-6. Navigate to any live product on **Amazon.in**, **Flipkart.com**, or **Myntra.com** and click **Check this product**. The full multimodal investigation will open in your TrustSphere dashboard!
-- **Database**: TiDB Cloud Serverless (MySQL 8.0 wire-compatible)
-- **Deployment**: Vercel (Frontend), Render (Backend), Hugging Face Spaces (ZeroGPU ML)
+| File | Key Variables | Description |
+| :--- | :--- | :--- |
+| `backend/.env` | `PORT`, `NODE_ENV`, `JWT_SECRET`, `CORS_ALLOWED_ORIGINS` | Server port (`5000`), mode, signing secret (`>= 32` chars), allowed origins |
+| `backend/.env` | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_SSL` | MySQL 8.0 / TiDB Cloud connection details |
+| `backend/.env` | `MIGRATION_DB_USER`, `MIGRATION_DB_PASSWORD` | Dedicated least-privilege migration credentials (optional) |
+| `backend/.env` | `HF_SPACE_ID`, `HF_SPACE_URL`, `HF_TOKEN` | Hugging Face ZeroGPU space target (`06Remontada06/trustphere-ml`) |
+| `frontend/.env` | `VITE_API_BASE_URL`, `VITE_APP_ENV` | Local API URL (`http://127.0.0.1:5000`); omit in Vercel prod to use `/api/*` proxy |
+| Vercel Env | `BACKEND_HOST` | Origin hostname of Render backend used by `api/proxy.js` |
 
 ---
 
-## Quick Start (Local Development)
+## 6. Local Development Setup
 
 ### Prerequisites
-- Node.js 20+ & npm 10+
-- Python 3.11+ (for local ML components)
+- **Node.js 20+** and **npm 10+**
+- **Python 3.11+** (recommended inside `.venv/` for CLIP ONNX, OpenCV, and RapidOCR workers)
+- Access to a **MySQL 8.0 / TiDB** database
 
-### Setup & Run
+### Installation & Running Locally
 ```bash
-# 1. Clone repository
-git clone https://github.com/shruti316/ai-marketplace-analyzer.git
-cd ai-marketplace-analyzer
-
-# 2. Install dependencies
+# 1. Install Node workspace, backend, and frontend dependencies
 npm install
 npm --prefix backend install
 npm --prefix frontend install
 
-# 3. Configure local environment variables
+# 2. Create Python virtual environment & install ML/CV/OCR dependencies
+python -m venv .venv
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+
+# 3. Configure environment files (do NOT commit .env files)
 cp backend/.env.example backend/.env
 cp frontend/.env.example frontend/.env
 
-# 4. Start full-stack local development
+# 4. Run database migrations & start dev servers (Frontend :3000, Backend :5000)
+npm --prefix backend run migrate
 npm run dev
 ```
 
-The frontend will start at `http://localhost:3000` and the backend API at `http://localhost:5000`.
+### Chrome Extension (Optional)
+1. Open `chrome://extensions/`, enable **Developer mode**, and click **Load unpacked**.
+2. Select `extension/` from this repository, open **Settings**, and configure your TrustSphere session token and API endpoint.
 
 ---
 
-## Documentation
+## 7. Testing & Verification
 
-Comprehensive technical specifications, schema references, scoring mathematics, deployment procedures, and API contracts are available in:
+```bash
+# Build & test Backend (TypeScript build + Vitest)
+npm --prefix backend run build
+npm --prefix backend run test
 
-📖 **[Full Project Documentation](docs/PROJECT_DOCUMENTATION.md)**
+# Build & test Frontend (TypeScript/Vite build + Vitest)
+npm --prefix frontend run build
+npm --prefix frontend run test
+
+# Run Python ML / CV / OCR tests (from activated .venv)
+python -m pytest tests/ -q
+```
 
 ---
 
-## License
+## 8. Deployment Guide (Free-Tier Architecture)
 
-This project is licensed under the [MIT License](LICENSE).
+1. **Frontend (Vercel):** Connects to the `main` branch via `vercel.json` (`outputDirectory: frontend/dist`). Configure `BACKEND_HOST` in Vercel Environment Variables so `/api/*` proxies seamlessly via `api/proxy.js` without third-party cookie or CORS issues.
+2. **Backend (Render Free Tier):** Blueprint defined in `render.yaml` (`rootDir: backend`, `buildCommand: npm install --include=dev && npm run build`, `startCommand: npm run start`, `healthCheckPath: /live`). Set TiDB Cloud DB credentials, `JWT_SECRET`, `CORS_ALLOWED_ORIGINS`, and `HF_SPACE_URL` in Render Environment Variables.
+3. **ML Space (Hugging Face ZeroGPU):** Deploy files under `deploy/huggingface-space/` to `06Remontada06/trustphere-ml` for remote CLIP + OCR execution on demand.
+
+---
+
+## 9. Known Limitations & Future Improvements
+
+- **Anti-Bot Marketplace Throttling:** Live server-side fetches against Amazon, Flipkart, or Myntra can occasionally encounter captcha/403 blocks or omitted customer review images; the Manifest V3 Chrome Extension captures authenticated browser DOM directly when server-side fetches are restricted.
+- **Quarantined Neural Classifier Heads:** Untrained `MuRIL` classifier heads are intentionally disabled until labeled fraud supervision expands; live ABSA currently relies on the audited multi-lingual lexicon engine.
+- **Node-Only Cloud Host Constraints:** On Render's free Node runtime without local Python `.venv`, remote ML falls back to Hugging Face ZeroGPU (`inspectImage`) or honest deterministic header inspection (`±0 pts` penalty).
+- **Future Work:** Dedicated worker queue for asynchronous batch scraping, expanded packaging barcode/FSSAI/BIS API verification, and fine-tuned supervised counterfeit classification once verified counterfeit training pairs are curated.

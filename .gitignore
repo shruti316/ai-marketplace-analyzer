@@ -11,6 +11,7 @@ env/
 
 # Testing & Coverage
 .pytest_cache/
+.vitest-cache/
 .coverage
 htmlcov/
 
@@ -56,6 +57,9 @@ data/archive/
 AI_Based_Marketplace_Analyzer_Source_Code*
 *.zip
 *.docx
+*.pptx
+rendered_slides/
+TrustSphere_CV_Presentation_Package/
 
 # Model training staging & backup artifacts
 models/staging/
