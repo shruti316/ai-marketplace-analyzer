@@ -406,7 +406,7 @@ export class NeuralOCRService {
     const warmBudgetMs = options.timeoutMs ?? Math.min(45000, 12000 + boundedCandidates * 8500);
     const effectiveBudgetMs =
       options.timeoutMs === undefined && !this.workerWarmed
-        ? Math.min(45000, warmBudgetMs + 12000)
+        ? Math.min(45000, warmBudgetMs + 22000)
         : warmBudgetMs;
 
     let lease = null;
@@ -451,7 +451,7 @@ export class NeuralOCRService {
     inferenceBudgetMs: number
   ): Promise<PackagingOCRResult> {
     try {
-      await this.ensureWarmWorker(18000);
+      await this.ensureWarmWorker(25000);
     } catch {
       // Fall back to one-shot spawn with separated init + inference budget if persistent worker fails
       return this.executePythonPipeline(candidates, options, inferenceBudgetMs);

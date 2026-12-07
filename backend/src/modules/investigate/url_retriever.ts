@@ -10,6 +10,34 @@ import {
   ValidatedPriceItem,
 } from './marketplace_adapters';
 
+/**
+ * Produces a canonical asset key for marketplace CDN image URLs by stripping resize/crop tokens
+ * (e.g. Amazon `._SX679_`, `._SY695_`, Flipkart `/image/128/128/`, query params) so duplicate resolution variants map identically.
+ */
+export function canonicalImageAssetKey(rawUrl: string): string {
+  const clean = (rawUrl || '').trim().replace(/&amp;/g, '&');
+  if (!clean) return '';
+  try {
+    const u = new URL(clean);
+    let pathKey = u.pathname
+      .replace(/\._[^/.]+_\./gi, '.')
+      .replace(/\._[A-Z0-9_,]+_(?=\.[a-z0-9]+$)/gi, '')
+      .replace(/\/image\/\d+\/\d+\//gi, '/image/SIZE/')
+      .replace(/\/w_\d+(?:,[a-z_]+\d+)*\//gi, '/w_SIZE/');
+    return `${u.hostname.toLowerCase()}${pathKey}`;
+  } catch {
+    return clean.split('?')[0].replace(/\._[^/.]+_\./gi, '.').toLowerCase();
+  }
+}
+
+export interface ReviewImageRecord {
+  image_url: string;
+  source: string;
+  rating?: number | null;
+  review_snippet?: string | null;
+  verified_purchase?: boolean | null;
+}
+
 export function decodeHtmlEntities(input: string): string {
   if (!input) return '';
   return input
@@ -322,7 +350,7 @@ export class UrlRetrieverService {
    * Follows up to 5 HTTP redirects safely with SSRF validation on every hop
    * (supports amzn.in, amzn.to, fkrt.it, dl.flipkart.com, myntr.in, bit.ly, and canonical redirects).
    */
-  private async safeFetchPageHtml(initialUrl: URL): Promise<{
+  private async safeFetchPageHtml(initialUrl: URL, timeoutMs = 7500): Promise<{
     ok: boolean;
     status: number;
     finalUrl: URL;
@@ -340,7 +368,7 @@ export class UrlRetrieverService {
 
     for (let hop = 0; hop <= 5; hop++) {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 7500);
+      const timeout = setTimeout(() => controller.abort(), timeoutMs);
       let response: Response | null = null;
       try {
         response = await fetch(currentUrl.toString(), {
@@ -652,8 +680,18 @@ export class UrlRetrieverService {
           jsonLdData.description ||
           embeddedStateData.description ||
           domDetails.description ||
+          (metaTags['description'] && metaTags['description'].length > 20 ? metaTags['description'] : undefined) ||
           (metaTags['og:description'] && metaTags['og:description'].length > 15 ? metaTags['og:description'] : undefined);
-        const resolvedModel = jsonLdData.model || embeddedStateData.model || slugData.model;
+        const specModelVal =
+          domDetails.specs?.['Model number'] ||
+          domDetails.specs?.['Item model number'] ||
+          domDetails.specs?.['Model Number'] ||
+          domDetails.specs?.['Model Name'] ||
+          domDetails.specs?.['Part Number'] ||
+          domDetails.specs?.['Style Code'] ||
+          embeddedStateData.specs?.['Model Number'] ||
+          embeddedStateData.specs?.['Model Name'];
+        const resolvedModel = jsonLdData.model || embeddedStateData.model || specModelVal || slugData.model;
         const resolvedSku = jsonLdData.sku || slugData.sku_or_asin;
         const resolvedVariants = embeddedStateData.variants || jsonLdData.variants;
 
@@ -670,26 +708,40 @@ export class UrlRetrieverService {
 
         const resolvedImage = jsonLdData.image || embeddedStateData.image || domImage || metaData.main_image_url || slugData.main_image_url;
 
-        // Collect unique high-res gallery images (up to 10) across JSON-LD, embedded state, and DOM
-        const gallerySet = new Set<string>(slugData.gallery_images || []);
-        if (resolvedImage) gallerySet.add(resolvedImage);
-        for (const ji of (jsonLdData.images || [])) {
-          if (gallerySet.size >= 10) break;
-          if (ji && /^https?:\/\//i.test(ji)) gallerySet.add(ji);
-        }
-        for (const ei of (embeddedStateData.images || [])) {
-          if (gallerySet.size >= 10) break;
-          if (ei && /^https?:\/\//i.test(ei)) gallerySet.add(ei);
-        }
-        for (const m of htmlChunk.matchAll(/"(?:hiRes|large)"\s*:\s*"(https:\/\/[^"]+)"/g)) {
-          if (gallerySet.size >= 10) break;
-          if (!m[1].includes('sprite') && !m[1].includes('icon')) gallerySet.add(m[1]);
-        }
+        // Collect unique high-res gallery images (up to 6+ distinct assets) prioritizing full-size over resized CDN variants
+        const galleryKeyMap = new Map<string, string>();
+        const addGalleryCandidate = (rawUrl?: string | null) => {
+          if (!rawUrl || galleryKeyMap.size >= 10) return;
+          const clean = decodeHtmlEntities(String(rawUrl)).trim();
+          if (!/^https?:\/\//i.test(clean)) return;
+          const lower = clean.toLowerCase();
+          if (lower.includes('sprite') || lower.includes('icon') || lower.includes('avatar') || lower.includes('.svg') || lower.includes('transparent-pixel')) return;
+          const upgraded = clean
+            .replace(/\._(?:SX|SY|UX|UY|AC_US|AC_UL|AC_SR|SS)\d+[^.]*\./gi, '._SL1500_.')
+            .replace(/\/image\/\d+\/\d+\//, '/image/832/832/');
+          const key = canonicalImageAssetKey(upgraded);
+          if (!key) return;
+          const existing = galleryKeyMap.get(key);
+          if (!existing || upgraded.includes('SL1500') || upgraded.includes('hiRes') || (!existing.includes('832') && upgraded.includes('832'))) {
+            galleryKeyMap.set(key, upgraded);
+          }
+        };
+
+        for (const ji of (jsonLdData.images || [])) addGalleryCandidate(ji);
+        for (const ei of (embeddedStateData.images || [])) addGalleryCandidate(ei);
+        for (const m of htmlChunk.matchAll(/"hiRes"\s*:\s*"(https:\/\/[^"]+)"/g)) addGalleryCandidate(m[1]);
+        for (const m of htmlChunk.matchAll(/"large"\s*:\s*"(https:\/\/[^"]+)"/g)) addGalleryCandidate(m[1]);
         for (const m of htmlChunk.matchAll(/<img[^>]*?class=["'][^"']*?(?:_0DkuPH|q6DClP|DByuf4)[^"']*?["'][^>]*?src=["'](https:\/\/[^"']+)["']/g)) {
-          if (gallerySet.size >= 10) break;
-          gallerySet.add(m[1].replace(/\/image\/\d+\/\d+\//, '/image/832/832/'));
+          addGalleryCandidate(m[1]);
         }
-        const resolvedGallery = Array.from(gallerySet).slice(0, 10);
+        addGalleryCandidate(resolvedImage);
+        for (const si of (slugData.gallery_images || [])) addGalleryCandidate(si);
+        const resolvedGallery = Array.from(galleryKeyMap.values()).slice(0, 6);
+        const listingExcludeKeys = new Set<string>(Array.from(galleryKeyMap.keys()));
+        if (resolvedImage) {
+          const rk = canonicalImageAssetKey(resolvedImage);
+          if (rk) listingExcludeKeys.add(rk);
+        }
 
         // Real specifications only (embedded state + DOM tables + canonical conflict note — never invented)
         const resolvedSpecs: Record<string, string> = {
@@ -716,7 +768,53 @@ export class UrlRetrieverService {
         const resolvedFulfillment = embeddedStateData.fulfillment || domDetails.fulfillment || slugData.fulfillment_type || null;
 
         // Live review retrieval across JSON-LD, embedded hydration state, DOM cards, and public marketplace review endpoints
-        const extractedReviewImages = this.parseDomReviewImages(htmlChunk);
+        let extractedReviewImageRecords = this.parseDomReviewImagesWithMetadata(
+          htmlChunk,
+          listingExcludeKeys,
+          slugData.marketplace
+        );
+        let reviewImagesNote: string | undefined = undefined;
+        if (extractedReviewImageRecords.length < 6) {
+          let secondaryReviewUrl: string | null = null;
+          if (adapter.platformId === 'PLATFORM_AMAZON_IN' && resolvedSku && /^[A-Z0-9]{10}$/i.test(resolvedSku)) {
+            secondaryReviewUrl = `https://${activeUrl.hostname}/product-reviews/${resolvedSku}/ref=cm_cr_dp_d_show_all_btm?ie=UTF8&reviewerType=all_reviews&mediaType=media_reviews_only`;
+          } else if (adapter.platformId === 'PLATFORM_FLIPKART' && activeUrl.pathname.includes('/p/')) {
+            secondaryReviewUrl = `https://${activeUrl.hostname}${activeUrl.pathname.replace('/p/', '/product-reviews/')}`;
+          }
+          if (secondaryReviewUrl) {
+            try {
+              const secTarget = this.validateAndNormalizeUrl(secondaryReviewUrl);
+              const secFetch = await this.safeFetchPageHtml(secTarget, 4000);
+              if (secFetch && secFetch.ok && !secFetch.wasBlocked && secFetch.text.length > 500) {
+                const moreRecords = this.parseDomReviewImagesWithMetadata(
+                  secFetch.text,
+                  listingExcludeKeys,
+                  slugData.marketplace
+                );
+                const seenKeys = new Set(
+                  extractedReviewImageRecords
+                    .map((r) => canonicalImageAssetKey(r.image_url))
+                    .filter((k): k is string => Boolean(k))
+                );
+                for (const rec of moreRecords) {
+                  if (extractedReviewImageRecords.length >= 6) break;
+                  const k = canonicalImageAssetKey(rec.image_url);
+                  if (!k || seenKeys.has(k) || listingExcludeKeys.has(k)) continue;
+                  seenKeys.add(k);
+                  extractedReviewImageRecords.push(rec);
+                }
+              } else if (secFetch && secFetch.wasBlocked && extractedReviewImageRecords.length < 6) {
+                reviewImagesNote = `Showing ${extractedReviewImageRecords.length} buyer photo(s) from the public listing page; the expanded marketplace review photo gallery is gated behind login/anti-bot protection.`;
+              }
+            } catch {
+              // Secondary public review fetch unavailable; keep public main-page captures only
+            }
+          }
+        }
+        if (!reviewImagesNote && extractedReviewImageRecords.length > 0 && extractedReviewImageRecords.length < 6) {
+          reviewImagesNote = `Retrieved ${extractedReviewImageRecords.length} publicly exposed buyer review photo(s) from ${slugData.marketplace} (up to 6 shown when publicly accessible).`;
+        }
+        const extractedReviewImages = extractedReviewImageRecords.map((r) => r.image_url);
         let extractedReviews: NonNullable<ExtractedProductData['reviews']> = [];
         let reviewRetrievalStatus: ExtractedProductData['review_retrieval_status'] = 'UNAVAILABLE';
         let reviewRetrievalProvenance = 'NONE';
@@ -949,6 +1047,8 @@ export class UrlRetrieverService {
           main_image_url: resolvedImage,
           gallery_images: resolvedGallery,
           review_images: extractedReviewImages,
+          review_images_note: reviewImagesNote,
+          review_image_records: extractedReviewImageRecords,
           seller_name: resolvedSeller,
           fulfillment_type: resolvedFulfillment,
           extraction_provenance: (priceExtractionSource === 'JSON_LD' || priceExtractionSource === 'EMBEDDED_STATE')
@@ -1999,15 +2099,17 @@ export class UrlRetrieverService {
       const merchantDiv =
         htmlChunk.match(/id=["']merchant-info["'][\s\S]*?<\/div>/i)?.[0] ||
         htmlChunk.match(/id=["']offer-display-features["'][\s\S]{0,4000}/i)?.[0] ||
+        htmlChunk.match(/id=["']tabular-buybox["'][\s\S]{0,4000}/i)?.[0] ||
         '';
 
       const sellerMatch =
         htmlChunk.match(/id=["']sellerProfileTriggerId["'][^>]*>([^<]+)<\/a>/i) ||
-        merchantDiv.match(/Sold by[\s\S]{0,180}?<a[^>]*>([^<]+)<\/a>/i) ||
+        merchantDiv.match(/Sold by[\s\S]{0,260}?<a[^>]*>([^<]+)<\/a>/i) ||
+        merchantDiv.match(/Sold by\s*:?\s*(?:<[^>]+>\s*)*<span[^>]*class=["'][^"']*tabular-buybox-text[^"']*["'][^>]*>(?:<[^>]+>\s*)*([^<]+)/i) ||
         merchantDiv.match(/Sold by\s*:?\s*<span[^>]*>([^<]+)<\/span>/i);
       if (sellerMatch && sellerMatch[1]) {
         const s = decodeHtmlEntities(sellerMatch[1]).replace(/\s+/g, ' ').trim();
-        if (s && !/^(amazon|returns|policy|details)$/i.test(s)) out.seller = s;
+        if (s && s.length <= 80 && !/^(amazon|returns|policy|details)$/i.test(s)) out.seller = s;
       }
 
       if (
@@ -2029,16 +2131,92 @@ export class UrlRetrieverService {
         }
       }
 
-      // Amazon technical spec tables
-      const techSection =
-        htmlChunk.match(/id=["']productDetails_techSpec_section_1["'][\s\S]*?<\/table>/i)?.[0] ||
-        htmlChunk.match(/class=["'][^"']*?prodDetTable[^"']*?["'][\s\S]*?<\/table>/i)?.[0] ||
-        '';
-      for (const row of techSection.matchAll(/<th[^>]*>([\s\S]*?)<\/th>\s*<td[^>]*>([\s\S]*?)<\/td>/gi)) {
-        const k = decodeHtmlEntities(row[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-        const v = decodeHtmlEntities(row[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-        if (k && v && k.length < 60 && v.length < 180 && Object.keys(specs).length < 12) {
-          specs[k] = v;
+      // Amazon technical spec tables + detailBullets_feature_div + productFactsDesktopExpander
+      const addSpecPair = (rawKey: string, rawVal: string) => {
+        const cleanK = decodeHtmlEntities(rawKey.replace(/<[^>]+>/g, ' '))
+          .replace(/[\u200E\u200F\u202A-\u202E]/g, '')
+          .replace(/[:\s]+$/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const cleanV = decodeHtmlEntities(rawVal.replace(/<[^>]+>/g, ' '))
+          .replace(/[\u200E\u200F\u202A-\u202E]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (
+          cleanK &&
+          cleanV &&
+          cleanK.length >= 2 &&
+          cleanK.length < 70 &&
+          cleanV.length >= 1 &&
+          cleanV.length < 220 &&
+          !/^(customer reviews|best sellers rank)$/i.test(cleanK) &&
+          Object.keys(specs).length < 24
+        ) {
+          specs[cleanK] = cleanV;
+        }
+      };
+
+      const techTables =
+        htmlChunk.match(
+          /<table[^>]+(?:id=["'](?:productDetails_techSpec_section_1|productDetails_techSpec_section_2|productDetails_detailBullets_sections1|productDetails_db_sections)["']|class=["'][^"']*?prodDetTable[^"']*?["'])[^>]*>[\s\S]*?<\/table>/gi
+        ) || [];
+      for (const tbl of techTables) {
+        for (const row of tbl.matchAll(/<th[^>]*>([\s\S]*?)<\/th>\s*<td[^>]*>([\s\S]*?)<\/td>/gi)) {
+          addSpecPair(row[1], row[2]);
+        }
+      }
+
+      const detailBulletsDiv =
+        htmlChunk.match(/id=["']detailBullets_feature_div["'][\s\S]*?<\/ul>/i)?.[0] || '';
+      if (detailBulletsDiv) {
+        for (const li of detailBulletsDiv.matchAll(
+          /<span[^>]+class=["']a-text-bold["'][^>]*>([\s\S]*?)<\/span>\s*<span[^>]*>([\s\S]*?)<\/span>/gi
+        )) {
+          addSpecPair(li[1], li[2]);
+        }
+      }
+
+      const factsBlock =
+        htmlChunk.match(/id=["']productFactsDesktopExpander["'][\s\S]*?(?=<\/div>\s*<\/div>\s*<\/div>|id=["']feature-bullets["'])/i)?.[0] || '';
+      if (factsBlock) {
+        for (const row of factsBlock.matchAll(
+          /<div[^>]+class=["'][^"']*product-facts-detail[^"']*["'][^>]*>[\s\S]*?<span[^>]*>([\s\S]*?)<\/span>[\s\S]*?<span[^>]*>([\s\S]*?)<\/span>/gi
+        )) {
+          addSpecPair(row[1], row[2]);
+        }
+        if (!out.description) {
+          const factBullets = Array.from(factsBlock.matchAll(/<ul[^>]*>[\s\S]*?<\/ul>/gi))
+            .flatMap((ul) => Array.from(ul[0].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)))
+            .map((m) => decodeHtmlEntities(m[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim())
+            .filter((b) => b.length > 10);
+          if (factBullets.length > 0) {
+            out.description = factBullets.slice(0, 4).join(' • ').slice(0, 700);
+          }
+        }
+      }
+      if (!out.description) {
+        const prodDescMatch = htmlChunk.match(/<div[^>]+id=["']productDescription["'][^>]*>([\s\S]*?)<\/div>/i);
+        const cleanDesc = decodeHtmlEntities((prodDescMatch?.[1] || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+        if (cleanDesc.length > 20 && !/^productDescription/i.test(cleanDesc)) {
+          out.description = cleanDesc.slice(0, 700);
+        }
+      }
+
+      // Description / bullet statutory extraction fallback (Country of Origin, Net Quantity, Model, Manufacturer, Packer, Importer)
+      if (out.description) {
+        const descPatterns: Array<[string, RegExp]> = [
+          ['Country of Origin', /Country of Origin\s*[:\-]\s*([A-Za-z][A-Za-z\s]{1,40})(?:\s*[•|.;]|$)/i],
+          ['Manufacturer', /Manufacturer\s*[:\-]\s*([^•|;]{3,100})(?:\s*[•|;]|$)/i],
+          ['Packer', /Packer\s*[:\-]\s*([^•|;]{3,100})(?:\s*[•|;]|$)/i],
+          ['Importer', /Importer\s*[:\-]\s*([^•|;]{3,100})(?:\s*[•|;]|$)/i],
+          ['Net Quantity', /(?:Net\s*Quantity|Item\s*Weight|Net\s*Weight|Net\s*Contents)\s*[:\-]\s*([^•|;]{2,60})(?:\s*[•|;]|$)/i],
+          ['Item model number', /(?:Model\s*(?:Number|No\.?|Name)|Part\s*Number|Style\s*Code)\s*[:\-]\s*([A-Za-z0-9][A-Za-z0-9\-_\/.]{2,40})/i],
+        ];
+        for (const [label, rx] of descPatterns) {
+          if (!specs[label]) {
+            const dm = out.description.match(rx);
+            if (dm?.[1]) addSpecPair(label, dm[1]);
+          }
         }
       }
 
@@ -2076,10 +2254,14 @@ export class UrlRetrieverService {
     // Flipkart DOM Seller, Ratings vs Written Counts
     if (hostLower.includes('flipkart')) {
       const fkSellerMatch =
-        htmlChunk.match(/id=["']sellerName["'][\s\S]{0,200}?<span>([^<]+)<\/span>/i) ||
-        htmlChunk.match(/class=["'][^"']*?(?:_3enT-a|yeLeUj)[^"']*?["'][^>]*>([^<]+)</i);
+        htmlChunk.match(/id=["']sellerName["'][\s\S]{0,200}?<span[^>]*>([^<]+)<\/span>/i) ||
+        htmlChunk.match(/class=["'][^"']*?(?:_3enT-a|yeLeUj|cvCpHS)[^"']*?["'][^>]*>([^<]+)</i) ||
+        htmlChunk.match(/"sellerName"\s*:\s*"([^"]{2,80})"/i);
       if (fkSellerMatch && fkSellerMatch[1]) {
-        out.seller = decodeHtmlEntities(fkSellerMatch[1]).trim();
+        const cleanFkSeller = decodeHtmlEntities(fkSellerMatch[1]).replace(/\s+/g, ' ').trim();
+        if (cleanFkSeller && !/^see other sellers$/i.test(cleanFkSeller)) {
+          out.seller = cleanFkSeller;
+        }
       }
       if (htmlChunk.includes('F-Assured') || htmlChunk.includes('plus-badge')) {
         out.fulfillment = 'Flipkart Assured (F-Assured Warehouse)';
@@ -2299,16 +2481,25 @@ export class UrlRetrieverService {
   }
 
   /**
-   * Extracts anonymized customer review photo URLs (max 6) from SSR HTML (Amazon, Flipkart, generic review tiles).
-   * Never attaches reviewer names or user identifiers to photo URLs.
+   * Extracts anonymized customer review photo records (max 6) with review association and source metadata
+   * from SSR HTML (Amazon, Flipkart, Decathlon, Myntra, generic review tiles).
+   * Strictly excludes listing gallery assets, avatars, icons, sprites, and buyer names.
    */
-  public parseDomReviewImages(htmlChunk: string): string[] {
+  public parseDomReviewImagesWithMetadata(
+    htmlChunk: string,
+    excludeAssetKeys: Set<string> = new Set<string>(),
+    platformName = 'Marketplace'
+  ): ReviewImageRecord[] {
     if (!htmlChunk || typeof htmlChunk !== 'string') return [];
-    const seen = new Set<string>();
+    const byKey = new Map<string, ReviewImageRecord>();
 
-    const normalizeAndAdd = (rawUrl: string | undefined) => {
-      if (!rawUrl || seen.size >= 6) return;
-      const clean = rawUrl.trim().replace(/&amp;/g, '&');
+    const normalizeAndAdd = (
+      rawUrl: string | undefined,
+      source: string,
+      meta?: { rating?: number | null; review_snippet?: string | null; verified_purchase?: boolean | null }
+    ) => {
+      if (!rawUrl || byKey.size >= 6) return;
+      const clean = decodeHtmlEntities(rawUrl).trim();
       const lower = clean.toLowerCase();
       if (
         !/^https?:\/\//i.test(clean) ||
@@ -2318,46 +2509,179 @@ export class UrlRetrieverService {
         lower.includes('pixel') ||
         lower.includes('transparent') ||
         lower.includes('icon') ||
-        lower.includes('.svg')
+        lower.includes('badge') ||
+        lower.includes('logo') ||
+        lower.includes('.svg') ||
+        lower.includes('play-button') ||
+        lower.includes('/videos/')
       ) {
         return;
       }
       const upgraded = clean
         .replace(/\._[A-Z0-9_,]+_?\./, '._SL1000_.')
         .replace(/\/image\/\d+\/\d+\//, '/image/832/832/');
-      seen.add(upgraded);
+      const key = canonicalImageAssetKey(upgraded);
+      if (!key || excludeAssetKeys.has(key) || byKey.has(key)) {
+        return;
+      }
+      byKey.set(key, {
+        image_url: upgraded,
+        source,
+        rating: meta?.rating ?? null,
+        review_snippet: meta?.review_snippet ? meta.review_snippet.slice(0, 140) : null,
+        verified_purchase: meta?.verified_purchase ?? null,
+      });
     };
 
-    const extractImgsFromBlock = (block: string) => {
-      for (const m of block.matchAll(/<img[^>]*?(?:data-src|src)=["'](https?:\/\/[^"']+)["']/gi)) {
-        if (seen.size >= 6) break;
-        normalizeAndAdd(m[1]);
+    const stripTags = (raw: string) =>
+      decodeHtmlEntities(raw.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+
+    const extractImgsFromBlock = (
+      block: string,
+      source: string,
+      meta?: { rating?: number | null; review_snippet?: string | null; verified_purchase?: boolean | null }
+    ) => {
+      for (const m of block.matchAll(
+        /<img[^>]*?(?:data-old-hires|data-a-hires|data-image-src|data-src|src)=["'](https?:\/\/[^"']+)["']/gi
+      )) {
+        if (byKey.size >= 6) break;
+        normalizeAndAdd(m[1], source, meta);
+      }
+      for (const lm of block.matchAll(/data-lazyimagesource=["'](https?:\/\/[^"']+)["']/gi)) {
+        if (byKey.size >= 6) break;
+        normalizeAndAdd(lm[1], source, meta);
+      }
+      for (const mm of block.matchAll(
+        /<[^>]+data-mediatype=["']IMAGE["'][^>]*?data-(?:url|thumbnailurl)=["'](https?:\/\/[^"']+)["']/gi
+      )) {
+        if (byKey.size >= 6) break;
+        normalizeAndAdd(mm[1], source, meta);
+      }
+      for (const mmRev of block.matchAll(
+        /<[^>]+data-(?:url|thumbnailurl)=["'](https?:\/\/[^"']+)["'][^>]*?data-mediatype=["']IMAGE["']/gi
+      )) {
+        if (byKey.size >= 6) break;
+        normalizeAndAdd(mmRev[1], source, meta);
+      }
+      for (const sm of block.matchAll(/<img[^>]*?srcset=["']([^"']+)["']/gi)) {
+        if (byKey.size >= 6) break;
+        const candidates = sm[1]
+          .split(',')
+          .map((part) => part.trim().split(/\s+/)[0])
+          .filter((u) => /^https?:\/\//i.test(u));
+        if (candidates.length > 0) {
+          normalizeAndAdd(candidates[candidates.length - 1], source, meta);
+        }
+      }
+      for (const bm of block.matchAll(/background-image\s*:\s*url\((?:&quot;|["'])?(https?:\/\/[^)"'&]+)(?:&quot;|["'])?\)/gi)) {
+        if (byKey.size >= 6) break;
+        normalizeAndAdd(bm[1], source, meta);
       }
     };
 
-    // 1. Amazon customer review containers & review-image tiles
-    const amzTiles = htmlChunk.match(/<[^>]+(?:data-hook=["']review-image-tile["']|class=["'][^"']*review-image-tile-section[^"']*["'])[^>]*>[\s\S]{0,1200}/gi) || [];
-    for (const tile of amzTiles) extractImgsFromBlock(tile);
+    // 1. Amazon inline customer review cards first (preserving star rating & snippet, never capturing reviewer names)
     const amazonBlocks = htmlChunk.split(/data-hook=["']review["']|<div[^>]+id=["']customer_review-[^"']+["']/i);
-    for (let i = 1; i < amazonBlocks.length && seen.size < 6; i++) {
-      extractImgsFromBlock(amazonBlocks[i].slice(0, 4500));
+    for (let i = 1; i < amazonBlocks.length && byKey.size < 6; i++) {
+      const blk = amazonBlocks[i].slice(0, 7500);
+      const rateM = blk.match(/review-star-rating[^>]*>(?:<[^>]+>\s*)*([\d\.]+)\s*out of\s*5/i) ||
+                    blk.match(/a-icon-alt[^>]*>\s*([\d\.]+)\s*out of\s*5/i);
+      const bodyM = blk.match(/data-hook=["']review-body["'][^>]*>(?:<[^>]+>\s*)*([\s\S]*?)<\/span>/i) ||
+                    blk.match(/data-hook=["']reviewText["'][^>]*>([\s\S]*?)<\/span>/i);
+      const isVerified = /Verified Purchase/i.test(blk);
+      extractImgsFromBlock(blk, `${platformName} Review Photo`, {
+        rating: rateM ? parseFloat(rateM[1]) : null,
+        review_snippet: bodyM?.[1] ? stripTags(bodyM[1]) : null,
+        verified_purchase: isVerified,
+      });
     }
 
-    // 2. Flipkart customer review containers
-    const fkBlocks = htmlChunk.split(/<div[^>]*?class=["'][^"']*?(?:_27M-vq|_2wzgFH|EPCmJX|_16PBlm|RcXBOT|_2nMSwS|_1PBCrt)[^"']*?["']/i);
-    for (let i = 1; i < fkBlocks.length && seen.size < 6; i++) {
-      extractImgsFromBlock(fkBlocks[i].slice(0, 4500));
-    }
-
-    // 3. Embedded JSON review photo URLs (only when clearly keyed as reviewImages / reviewPhotos)
-    for (const m of htmlChunk.matchAll(/"(?:reviewImages|reviewPhotos|buyerImages)"\s*:\s*\[([^\]]{0,2000})\]/gi)) {
-      for (const u of m[1].matchAll(/"(https?:\/\/[^"]+)"/g)) {
-        if (seen.size >= 6) break;
-        normalizeAndAdd(u[1]);
+    // 1b. Amazon "Reviews with images" strip & cr-media-carousel (handles data-mediatype="IMAGE" / data-url / data-lazyimagesource)
+    if (byKey.size < 6) {
+      const medleyIdx = htmlChunk.search(/id=["']reviewsMedley["']|data-hook=["']reviews-medley-widget["']|cr-media-carousel_customer-reviews/i);
+      const medleyScope = medleyIdx !== -1 ? htmlChunk.slice(medleyIdx, medleyIdx + 900000) : htmlChunk;
+      for (const cm of medleyScope.matchAll(
+        /<[^>]+(?:cm_cr_image_carousel|data-mediatype=["']IMAGE["']|data-lazyimagesource=|ReviewMediaList|review-image-tile)[^>]*>/gi
+      )) {
+        if (byKey.size >= 6) break;
+        const tag = cm[0];
+        if (/data-mediatype=["']VIDEO["']/i.test(tag)) continue;
+        const urlM =
+          tag.match(/data-lazyimagesource=["'](https?:\/\/[^"']+)["']/i) ||
+          tag.match(/data-url=["'](https?:\/\/[^"']+)["']/i) ||
+          tag.match(/data-thumbnailurl=["'](https?:\/\/[^"']+)["']/i);
+        if (urlM?.[1]) {
+          normalizeAndAdd(urlM[1], `${platformName} Review Gallery`);
+        }
+      }
+      if (byKey.size < 6) {
+        const amzGalleryContainer =
+          medleyScope.match(
+            /(?:id=["'](?:cm-cr-dp-review-images|reviews-image-gallery|cr-media-gallery-popover)["']|data-hook=["'](?:cm-cr-dp-review-images|cr-media-carousel|review-image-tile-gallery|ReviewMediaList)["'])[\s\S]{0,120000}/i
+          )?.[0] || '';
+        if (amzGalleryContainer) {
+          extractImgsFromBlock(amzGalleryContainer, `${platformName} Review Gallery`);
+        }
       }
     }
 
-    return Array.from(seen).slice(0, 6);
+    const amzTiles =
+      htmlChunk.match(
+        /<[^>]+(?:data-hook=["'](?:review-image-tile|cm-cr-dp-review-image-tile|cmps-review-image-tile|cr-media-thumbnail)["']|class=["'][^"']*(?:review-image-tile-section|cr-lightbox-image-thumbnail|cr-media-thumbnail)[^"']*["'])[^>]*>[\s\S]{0,1600}/gi
+      ) || [];
+    for (const tile of amzTiles) {
+      if (byKey.size >= 6) break;
+      extractImgsFromBlock(tile, `${platformName} Review Photo`);
+    }
+
+    // 2. Flipkart customer review containers & review-image blobs (rukminim.../blobio/)
+    const fkImageBlocks =
+      htmlChunk.match(
+        /<div[^>]*?class=["'][^"']*?(?:tbc-review|_1PBCrt|_2nMSwS|Be4x5X|_6K-7Co)[^"']*?["'][^>]*>[\s\S]{0,3200}/gi
+      ) || [];
+    for (const fkb of fkImageBlocks) {
+      if (byKey.size >= 6) break;
+      extractImgsFromBlock(fkb, `${platformName} Review Photo`);
+    }
+    const fkBlocks = htmlChunk.split(
+      /<div[^>]*?class=["'][^"']*?(?:_27M-vq|_2wzgFH|EPCmJX|_16PBlm|RcXBOT|_2nMSwS|_1PBCrt|Be4x5X)[^"']*?["']/i
+    );
+    for (let i = 1; i < fkBlocks.length && byKey.size < 6; i++) {
+      const blk = fkBlocks[i].slice(0, 6000);
+      const rateM = blk.match(/class=["'][^"']*?(?:XQDdHH|_3LWZlK)[^"']*?["'][^>]*>([\d\.]+)/i);
+      const textM = blk.match(/class=["'][^"']*?(?:ZmyHeo|t-ZTKy)[^"']*?["'][^>]*>([\s\S]*?)<\/div>/i);
+      const isVerified = /Certified Buyer/i.test(blk);
+      extractImgsFromBlock(blk, `${platformName} Review Photo`, {
+        rating: rateM ? parseFloat(rateM[1]) : null,
+        review_snippet: textM?.[1] ? stripTags(textM[1]) : null,
+        verified_purchase: isVerified,
+      });
+    }
+
+    // 3. Embedded JSON / Amazon a-state review photo URLs (only when clearly keyed as review/buyer media)
+    for (const m of htmlChunk.matchAll(
+      /"(?:reviewImages|reviewPhotos|buyerImages|reviewMediaUrls|customerMedia|ugcImages|customerImages|mediaList)"\s*:\s*\[([^\]]{0,8000})\]/gi
+    )) {
+      for (const u of m[1].matchAll(/"(https?:\/\/[^"]+)"/g)) {
+        if (byKey.size >= 6) break;
+        normalizeAndAdd(u[1], `${platformName} Review Media`);
+      }
+    }
+    if (byKey.size < 6) {
+      for (const sm of htmlChunk.matchAll(
+        /<script[^>]+type=["']a-state["'][^>]*?(?:reviews-image-gallery|cr-media|review-image)[^>]*>([\s\S]*?)<\/script>/gi
+      )) {
+        for (const u of sm[1].matchAll(/"(https?:\/\/[^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/gi)) {
+          if (byKey.size >= 6) break;
+          normalizeAndAdd(u[1], `${platformName} Review Gallery`);
+        }
+      }
+    }
+
+    return Array.from(byKey.values()).slice(0, 6);
+  }
+
+  public parseDomReviewImages(htmlChunk: string, excludeAssetKeys: Set<string> = new Set<string>()): string[] {
+    return this.parseDomReviewImagesWithMetadata(htmlChunk, excludeAssetKeys).map((r) => r.image_url);
   }
 }
 

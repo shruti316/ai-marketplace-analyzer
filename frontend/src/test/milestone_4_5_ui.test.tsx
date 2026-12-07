@@ -256,4 +256,13 @@ describe('Milestone 4.5 Frontend Sticky Nav & Custom AI Assistant', () => {
     });
     expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument();
   });
+
+  it('displays URL product attributes, Seller Governance verification badge, and suppresses empty OCR table when 0 packaging regions found', () => {
+    renderReportPage('/investigate/result?id=inv_m45_ui_test&view=technical');
+    expect(screen.getByText(/Section 2: Product Listing Investigation \(Extracted from URL\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Section 3: Domain, Legal & Seller Governance/i)).toBeInTheDocument();
+    expect(screen.getByTestId('seller-verification-badge')).toBeInTheDocument();
+    expect(screen.getByText(/No packaging label photo in product URL gallery/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Source 2: Packaging OCR/i)).toBeNull();
+  });
 });

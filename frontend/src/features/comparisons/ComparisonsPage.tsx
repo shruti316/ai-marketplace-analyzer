@@ -23,12 +23,33 @@ import { toast } from 'sonner';
 import { MultiProductRadarChart, ProductComparisonDimension } from '../../components/charts/MultiProductRadarChart';
 import { TypewriterText } from '../../components/ui/TypewriterText';
 import { BrandVsMarketplaceVisualCard } from '../../components/vision/BrandVsMarketplaceVisualCard';
-import { comparisonService, ComparisonRecord, VisualComparisonResult } from '../../services/comparisonService';
+import {
+  comparisonService,
+  ComparisonCriterion,
+  ComparisonRecord,
+  CriteriaComparisonResult,
+  VisualComparisonResult,
+} from '../../services/comparisonService';
 import { catalogService } from '../../services/catalogService';
 import { investigateService } from '../../services/investigateService';
 import { formatCurrencyINR } from '../../lib/utils';
 import { useAuth } from '../../hooks/useAuth';
 import { AssistantDrawer } from '../assistant/AssistantDrawer';
+
+const COMPARISON_CRITERIA_OPTIONS: Array<{
+  id: ComparisonCriterion;
+  label: string;
+  description: string;
+}> = [
+  { id: 'overall', label: 'Overall Comparison', description: 'Balanced evaluation across all retrieved signals' },
+  { id: 'price', label: 'Price Comparison', description: 'Selling price, MRP gap & discount verification' },
+  { id: 'quality', label: 'Product Quality', description: 'Ratings, review sentiment & photo clarity' },
+  { id: 'specifications', label: 'Specifications', description: 'Side-by-side product spec attributes' },
+  { id: 'brand_authenticity', label: 'Brand Authenticity', description: 'Authorized channel & domain provenance' },
+  { id: 'computer_vision', label: 'Computer Vision', description: 'CLIP visual match, colour delta & sharpness' },
+  { id: 'packaging_ocr', label: 'Packaging & OCR', description: 'Label text, MRP, batch & statutory fields' },
+  { id: 'seller_reliability', label: 'Seller Reliability', description: 'Merchant verification & fulfillment posture' },
+];
 
 interface CardSlotState {
   id: string;
@@ -44,6 +65,13 @@ interface CardSlotState {
   imageUrl?: string | null;
   galleryImages?: string[];
   seller?: string;
+  sellerName?: string | null;
+  fulfillmentType?: string | null;
+  sellerRating?: number | null;
+  claimedRating?: number | null;
+  ratingsCount?: number | null;
+  specifications?: Record<string, string>;
+  reviews?: string[];
   uploadedImageBase64?: string | null;
   uploadedImageName?: string | null;
   isEditing?: boolean;
@@ -51,6 +79,73 @@ interface CardSlotState {
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E'];
+
+/** Extracts genuine product brand from title / backend suggested_brand / catalog id without matching URL query params (e.g. utm_source=google). */
+export const inferCleanBrand = (
+  rawTitle: string,
+  suggestedBrand?: string | null,
+  catalogBrandId?: string | null
+): string => {
+  const cleanTitle = (rawTitle || '').trim();
+  const titleLower = cleanTitle.toLowerCase();
+
+  // Reject spurious 'Google' if title itself is clearly another product and doesn't mention Pixel/Google hardware
+  const sb = (suggestedBrand || '').trim();
+  if (
+    sb &&
+    sb.toUpperCase() !== 'GENERIC' &&
+    sb.toLowerCase() !== 'brand' &&
+    !(sb.toLowerCase() === 'google' && !/\b(google\s+pixel|pixel\s+\d+|google\s+nest|chromecast)\b/i.test(titleLower))
+  ) {
+    return sb;
+  }
+
+  const BRAND_PATTERNS: Array<[RegExp, string]> = [
+    [/\bpuma\b/i, 'Puma'],
+    [/\bbruton\b/i, 'BRUTON'],
+    [/\bu\.?\s*s\.?\s*polo(\s+assn\.?)?\b/i, 'U.S. Polo Assn.'],
+    [/\bnike\b/i, 'Nike'],
+    [/\badidas\b/i, 'Adidas'],
+    [/\breebok\b/i, 'Reebok'],
+    [/\bcampus\b/i, 'Campus'],
+    [/\bsparx\b/i, 'Sparx'],
+    [/\basian\b/i, 'Asian'],
+    [/\bbata\b/i, 'Bata'],
+    [/\bred\s+tape\b/i, 'RED TAPE'],
+    [/\bwoodland\b/i, 'Woodland'],
+    [/\bskechers\b/i, 'Skechers'],
+    [/\basics\b/i, 'ASICS'],
+    [/\bsamsung\b|\bgalaxy\b/i, 'Samsung'],
+    [/\bapple\b|\biphone\b/i, 'Apple'],
+    [/\boneplus\b/i, 'OnePlus'],
+    [/\b(google\s+pixel|pixel\s+\d+|google\s+nest|chromecast)\b/i, 'Google'],
+    [/\bsony\b/i, 'Sony'],
+    [/\bboat\b/i, 'boAt'],
+    [/\bplum\b/i, 'Plum'],
+    [/\bminimalist\b/i, 'Minimalist'],
+    [/\bcetaphil\b/i, 'Cetaphil'],
+    [/\bmamaearth\b/i, 'Mamaearth'],
+    [/\bnykaa\b/i, 'Nykaa'],
+    [/\bsonata\b/i, 'Sonata'],
+    [/\btitan\b/i, 'Titan'],
+    [/\bfastrack\b/i, 'Fastrack'],
+    [/\bkotty\b/i, 'KOTTY'],
+    [/\btokyo\s+talkies\b/i, 'TOKYO TALKIES'],
+  ];
+
+  for (const [rx, label] of BRAND_PATTERNS) {
+    if (rx.test(titleLower)) return label;
+  }
+
+  if (catalogBrandId) {
+    const cleaned = catalogBrandId.replace(/^BRAND_\d+_/, '').replace(/_/g, ' ').trim();
+    if (cleaned) return cleaned;
+  }
+
+  const cleanedTitle = cleanTitle.replace(/^buy\s+/i, '').trim();
+  const firstWord = cleanedTitle.split(/[\s|,:-]+/)[0];
+  return firstWord && firstWord.length > 1 ? firstWord : 'Brand';
+};
 
 export const detectPlatform = (newUrl: string): string | null => {
   const trimmed = newUrl.trim().toLowerCase();
@@ -221,6 +316,23 @@ export const ComparisonsPage: React.FC = () => {
   const [lastAgentQuery, setLastAgentQuery] = useState<string | null>(null);
   const [visualComparison, setVisualComparison] = useState<VisualComparisonResult | null>(null);
   const [isVisualComparing, setIsVisualComparing] = useState<boolean>(false);
+  const [selectedCriteria, setSelectedCriteria] = useState<ComparisonCriterion[]>(['overall']);
+  const [criteriaComparison, setCriteriaComparison] = useState<CriteriaComparisonResult | null>(null);
+  const [isCriteriaComparing, setIsCriteriaComparing] = useState<boolean>(false);
+
+  const handleToggleCriterion = (criterionId: ComparisonCriterion) => {
+    setSelectedCriteria((prev) => {
+      if (criterionId === 'overall') {
+        return ['overall'];
+      }
+      const withoutOverall = prev.filter((c) => c !== 'overall');
+      const exists = withoutOverall.includes(criterionId);
+      const next = exists
+        ? withoutOverall.filter((c) => c !== criterionId)
+        : [...withoutOverall, criterionId];
+      return next.length > 0 ? next : ['overall'];
+    });
+  };
 
   // Extract canonical IDs for query
   const canonicalIds = cardSlots.map((s) => s.id).filter((id) => id && !id.startsWith('slot_init_') && !id.startsWith('cand_'));
@@ -382,30 +494,24 @@ export const ComparisonsPage: React.FC = () => {
         rawTitle = `${platform} Product Listing`;
       }
 
-      const lower = (rawTitle + ' ' + rawUrl).toLowerCase();
+      // Inspect only title + URL pathname (never query string params like utm_source=google)
+      let urlPath = '';
+      try {
+        urlPath = new URL(rawUrl).pathname;
+      } catch {
+        urlPath = '';
+      }
+      const lower = (rawTitle + ' ' + urlPath).toLowerCase();
       const isBeauty = lower.match(/facewash|face-wash|cleanser|moistur|serum|sunscreen|cream|lotion|skin|hair|beauty|plum|nykaa|shampoo/);
       const isFootwear = lower.match(/shoe|sneaker|runner|footwear|boot|sandal|trainer/);
       const isAudio = lower.match(/earphone|headphone|airdope|earbud|audio|tws/);
       const isPhone = lower.match(/\b(phone|mobile|smartphone|galaxy|iphone|pixel|oneplus|redmi|realme|poco)\b/);
 
-      const brand = lower.includes('samsung') || lower.includes('galaxy') ? 'Samsung'
-        : lower.includes('apple') || lower.includes('iphone') ? 'Apple'
-        : lower.includes('oneplus') ? 'OnePlus'
-        : lower.includes('google') || lower.includes('pixel') ? 'Google'
-        : lower.includes('sony') ? 'Sony'
-        : lower.includes('boat') ? 'boAt'
-        : lower.includes('plum') ? 'Plum'
-        : lower.includes('minimalist') ? 'Minimalist'
-        : lower.includes('cetaphil') ? 'Cetaphil'
-        : lower.includes('mamaearth') ? 'Mamaearth'
-        : lower.includes('nykaa') ? 'Nykaa'
-        : lower.includes('nike') ? 'Nike'
-        : lower.includes('adidas') ? 'Adidas'
-        : lower.includes('puma') ? 'Puma'
-        : lower.includes('kotty') ? 'KOTTY'
-        : lower.includes('tokyo') ? 'TOKYO TALKIES'
-        : isCatalog ? (res.product?.brand_id?.replace(/^BRAND_\d+_/, '')?.replace(/_/g, ' ') || 'Brand')
-        : ((res as any).suggested_brand && (res as any).suggested_brand.toUpperCase() !== 'GENERIC' ? (res as any).suggested_brand : (rawTitle ? rawTitle.split(' ')[0] : 'Brand'));
+      const brand = inferCleanBrand(
+        rawTitle,
+        (res as any).suggested_brand,
+        isCatalog ? res.product?.brand_id : null
+      );
 
       const category = isPhone ? 'Smartphones & Mobile Devices'
         : isBeauty ? 'Skincare & Cleansers'
@@ -432,6 +538,15 @@ export const ComparisonsPage: React.FC = () => {
         imgUrl = null;
       }
 
+      const extractedSellerName = (res as any).seller_name || null;
+      const extractedFulfillment = (res as any).fulfillment_type || null;
+      const extractedSpecs = (res as any).specs && typeof (res as any).specs === 'object' ? (res as any).specs : undefined;
+      const extractedReviews = Array.isArray((res as any).sample_reviews)
+        ? (res as any).sample_reviews
+            .map((r: any) => (typeof r === 'string' ? r : r?.review_text))
+            .filter((t: any): t is string => typeof t === 'string' && t.trim().length > 0)
+        : undefined;
+
       setCardSlots((prev) => {
         const next = [...prev];
         next[slotIdx] = {
@@ -447,7 +562,14 @@ export const ComparisonsPage: React.FC = () => {
           mrp,
           imageUrl: next[slotIdx].uploadedImageBase64 || imgUrl || next[slotIdx].imageUrl || null,
           galleryImages: Array.isArray((res as any).gallery_images) ? (res as any).gallery_images : [],
-          seller: `${platform} Verified Merchant`,
+          seller: extractedSellerName || `${platform} Seller (Unverified)`,
+          sellerName: extractedSellerName,
+          fulfillmentType: extractedFulfillment,
+          sellerRating: typeof (res as any).seller_rating === 'number' ? (res as any).seller_rating : null,
+          claimedRating: typeof (res as any).suggested_rating === 'number' ? (res as any).suggested_rating : null,
+          ratingsCount: typeof (res as any).suggested_review_count === 'number' ? (res as any).suggested_review_count : null,
+          specifications: extractedSpecs,
+          reviews: extractedReviews,
           priceNotFound,
         };
         return next;
@@ -459,26 +581,14 @@ export const ComparisonsPage: React.FC = () => {
         const parts = u.pathname.split('/').filter(p => p && p !== 'dp' && p !== 'p' && !p.startsWith('itm') && p.length > 3);
         const platform = detectPlatform(rawUrl) || 'Marketplace';
         const title = parts.length > 0 ? parts[0].replace(/-/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : `${platform} Product Listing`;
-        const lowerC = (title + ' ' + rawUrl).toLowerCase();
+        const lowerC = (title + ' ' + u.pathname).toLowerCase();
         const isBeauty = lowerC.match(/facewash|face-wash|cleanser|moistur|serum|sunscreen|cream|lotion|skin|hair|beauty|plum|nykaa|shampoo/);
         const isFootwear = lowerC.match(/shoe|sneaker|runner|footwear|boot|sandal|trainer/);
         const isAudio = lowerC.match(/earphone|headphone|airdope|earbud|audio|tws/);
         const isPhone = lowerC.match(/\b(phone|mobile|smartphone|iphone|galaxy|pixel|oneplus|redmi|realme|poco)\b/);
         const isWatch = lowerC.match(/watch|quartz|analog|dial|wrist|wearable|sonata|titan/);
 
-        const brandFallback = lowerC.includes('apple') || lowerC.includes('iphone') ? 'Apple'
-          : lowerC.includes('samsung') || lowerC.includes('galaxy') ? 'Samsung'
-          : lowerC.includes('oneplus') ? 'OnePlus'
-          : lowerC.includes('google') || lowerC.includes('pixel') ? 'Google'
-          : lowerC.includes('sonata') ? 'Sonata'
-          : lowerC.includes('plum') ? 'Plum'
-          : lowerC.includes('minimalist') ? 'Minimalist'
-          : lowerC.includes('cetaphil') ? 'Cetaphil'
-          : lowerC.includes('mamaearth') ? 'Mamaearth'
-          : lowerC.includes('nykaa') ? 'Nykaa'
-          : lowerC.includes('nike') ? 'Nike'
-          : lowerC.includes('adidas') ? 'Adidas'
-          : title.split(' ')[0] || 'Brand';
+        const brandFallback = inferCleanBrand(title);
 
         const categoryFallback = isWatch ? 'Watches'
           : isPhone ? 'Mobile Phones & Smartphones'
@@ -657,8 +767,54 @@ export const ComparisonsPage: React.FC = () => {
     }
   };
 
+  const runCriteriaComparison = async (slotsToCompare: CardSlotState[]): Promise<CriteriaComparisonResult | null> => {
+    if (slotsToCompare.length < 2) return null;
+    setIsCriteriaComparing(true);
+    try {
+      const res = await comparisonService.evaluateCriteria({
+        selected_criteria: selectedCriteria,
+        products: slotsToCompare.slice(0, 5).map((s, idx) => ({
+          id: s.id && !s.id.startsWith('slot_init_') ? s.id : `cand_${Date.now()}_${idx}`,
+          url: s.url?.trim() || undefined,
+          product_title: s.productTitle?.trim() || `Product ${OPTION_LETTERS[idx] || idx + 1}`,
+          brand: s.brandName?.trim() || undefined,
+          category: s.category?.trim() || undefined,
+          marketplace: s.marketplace?.trim() || undefined,
+          observed_price_inr: typeof s.price === 'number' && s.price > 0 ? s.price : null,
+          mrp_inr: typeof s.mrp === 'number' && s.mrp > 0 ? s.mrp : null,
+          seller_name: s.sellerName ?? (s.seller && !s.seller.includes('Unverified') ? s.seller : null),
+          fulfillment_type: s.fulfillmentType ?? null,
+          seller_rating: typeof s.sellerRating === 'number' ? s.sellerRating : null,
+          claimed_star_rating: typeof s.claimedRating === 'number' ? s.claimedRating : null,
+          ratings_count: typeof s.ratingsCount === 'number' ? s.ratingsCount : null,
+          specifications: s.specifications,
+          images: Array.from(
+            new Set(
+              [s.uploadedImageBase64, s.imageUrl, ...(s.galleryImages || [])].filter(
+                (v): v is string => typeof v === 'string' && v.trim().length > 10
+              )
+            )
+          ).slice(0, 6),
+          reviews: s.reviews,
+        })),
+      });
+      setCriteriaComparison(res);
+      if (res.visual_comparison) {
+        setVisualComparison(res.visual_comparison);
+      }
+      setErrorMessage(null);
+      return res;
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Criteria evaluation failed.';
+      setErrorMessage(msg);
+      return null;
+    } finally {
+      setIsCriteriaComparing(false);
+    }
+  };
+
   // Run Comparison
-  const handleRunComparison = () => {
+  const handleRunComparison = async () => {
     const populatedSlots = cardSlots.filter(
       (s) =>
         (s.id && !s.id.startsWith('slot_init_')) ||
@@ -672,13 +828,6 @@ export const ComparisonsPage: React.FC = () => {
       return;
     }
 
-    // Require listing price (BUG 6)
-    const missingPriceSlot = populatedSlots.find((s) => !s.price || Number(s.price) <= 0);
-    if (missingPriceSlot) {
-      setErrorMessage('Please enter a valid listing price for each product before running comparison.');
-      return;
-    }
-
     // Category compatibility check (BUG 6)
     const families = Array.from(new Set(populatedSlots.map((s) => normalizeCategoryFamily(s.category, s.productTitle))));
     if (families.length > 1 && !families.includes('General')) {
@@ -686,29 +835,50 @@ export const ComparisonsPage: React.FC = () => {
       return;
     }
 
-    const ids: string[] = [];
-    const customProducts: any[] = [];
+    setErrorMessage(null);
+    const criteriaRes = await runCriteriaComparison(populatedSlots);
 
-    populatedSlots.forEach((s, idx) => {
-      const effectiveId =
-        s.id && !s.id.startsWith('slot_init_')
-          ? s.id
-          : `cand_${Date.now()}_${idx}`;
-      ids.push(effectiveId);
-      customProducts.push({
-        canonical_product_id: effectiveId,
-        product_title: s.productTitle || (s.url ? s.url.split('/').pop()?.replace(/[-_]/g, ' ') : `Product ${OPTION_LETTERS[idx] || idx + 1}`),
-        brand: s.brandName || 'Brand Verified',
-        category: s.category || 'Apparel & Clothing',
-        marketplace: s.marketplace || (s.url.includes('amazon') ? 'Amazon India' : s.url.includes('myntra') ? 'Myntra' : 'Flipkart'),
-        observed_price_inr: Number(s.price),
-        mrp_inr: s.mrp ? Number(s.mrp) : Math.round(Number(s.price) * 1.3),
-        main_image_url: s.imageUrl || s.uploadedImageBase64 || '',
+    const missingPriceSlot = populatedSlots.find((s) => !s.price || Number(s.price) <= 0);
+    if (!missingPriceSlot) {
+      const ids: string[] = [];
+      const customProducts: any[] = [];
+
+      populatedSlots.forEach((s, idx) => {
+        const effectiveId =
+          s.id && !s.id.startsWith('slot_init_')
+            ? s.id
+            : `cand_${Date.now()}_${idx}`;
+        const criteriaProd = criteriaRes?.products?.[idx];
+        const scoreObj = criteriaRes?.overall_summary?.per_product_scores?.[idx];
+        ids.push(effectiveId);
+        customProducts.push({
+          canonical_product_id: effectiveId,
+          product_title: s.productTitle || criteriaProd?.title || (s.url ? s.url.split('/').pop()?.replace(/[-_]/g, ' ') : `Product ${OPTION_LETTERS[idx] || idx + 1}`),
+          brand: s.brandName || criteriaProd?.brand || 'Brand Verified',
+          category: s.category || criteriaProd?.category || 'Apparel & Clothing',
+          marketplace: s.marketplace || criteriaProd?.marketplace || (s.url.includes('amazon') ? 'Amazon India' : s.url.includes('myntra') ? 'Myntra' : 'Flipkart'),
+          observed_price_inr: Number(s.price),
+          mrp_inr: s.mrp ? Number(s.mrp) : (criteriaProd?.mrp_inr || Math.round(Number(s.price) * 1.3)),
+          main_image_url: s.imageUrl || s.uploadedImageBase64 || criteriaProd?.photos?.[0] || '',
+          url: s.url?.trim() || undefined,
+          seller_name: s.sellerName ?? criteriaProd?.seller_name ?? null,
+          fulfillment_type: s.fulfillmentType ?? criteriaProd?.fulfillment_type ?? null,
+          seller_rating: typeof s.sellerRating === 'number' ? s.sellerRating : null,
+          claimed_star_rating: typeof s.claimedRating === 'number' ? s.claimedRating : (criteriaProd?.claimed_star_rating ?? null),
+          ratings_count: typeof s.ratingsCount === 'number' ? s.ratingsCount : (criteriaProd?.ratings_count ?? null),
+          specifications: s.specifications,
+          reviews: s.reviews,
+          images: Array.from(
+            new Set([s.uploadedImageBase64, s.imageUrl, ...(s.galleryImages || [])].filter((v): v is string => typeof v === 'string' && v.trim().length > 10))
+          ).slice(0, 6),
+          multimodal_score: typeof scoreObj?.overall_score === 'number' ? scoreObj.overall_score : undefined,
+        });
       });
-    });
 
-    createMutation.mutate({ ids, customProducts });
-    void runBrandVsMarketplaceVisual(populatedSlots);
+      createMutation.mutate({ ids, customProducts });
+    } else if (!selectedCriteria.includes('computer_vision') && !selectedCriteria.includes('overall')) {
+      void runBrandVsMarketplaceVisual(populatedSlots);
+    }
   };
 
   const demoComparison: ComparisonRecord = {
@@ -763,37 +933,44 @@ export const ComparisonsPage: React.FC = () => {
     setAgentQuestion(query);
     setLastAgentQuery(query);
 
-    const itemA = activeComparison.items[0];
-    const itemB = activeComparison.items[1];
-    const priceA = itemA.observed_price_inr ? Number(itemA.observed_price_inr) : 0;
-    const priceB = itemB.observed_price_inr ? Number(itemB.observed_price_inr) : 0;
-    const delta = Math.abs(priceA - priceB);
-    const titleA = itemA.product_title || 'Product A';
-    const titleB = itemB.product_title || 'Product B';
+    const itemsList = activeComparison.items;
+    const scoreRows = criteriaComparison?.overall_summary?.per_product_scores;
     const winnerId = activeComparison.recommended_product_id;
-    const isAWinner =
-      winnerId === itemA.canonical_product_id ||
-      activeComparison.recommendation_rationale?.toLowerCase().includes(titleA.toLowerCase().slice(0, 10));
-    const winner = isAWinner ? itemA : itemB;
-    const loser = isAWinner ? itemB : itemA;
-    const winnerLetter = isAWinner ? 'Product A' : 'Product B';
-    const loserLetter = isAWinner ? 'Product B' : 'Product A';
+    let winnerIdx = itemsList.findIndex((it) => it.canonical_product_id === winnerId);
+    if (winnerIdx < 0 && typeof criteriaComparison?.overall_summary?.better_index === 'number') {
+      winnerIdx = criteriaComparison.overall_summary.better_index;
+    }
+    if (winnerIdx < 0) winnerIdx = 0;
+
+    const winner = itemsList[winnerIdx];
+    const others = itemsList.filter((_, i) => i !== winnerIdx);
+    const loser = others[0] || itemsList[1] || itemsList[0];
+    const winnerLetter = `Product ${OPTION_LETTERS[winnerIdx] || winnerIdx + 1}`;
+    const loserLetter = `Product ${OPTION_LETTERS[itemsList.indexOf(loser)] || 2}`;
+    const priceA = itemsList[0]?.observed_price_inr ? Number(itemsList[0].observed_price_inr) : 0;
+    const winnerPrice = winner.observed_price_inr ? Number(winner.observed_price_inr) : priceA;
+    const prices = itemsList.map((it) => Number(it.observed_price_inr) || 0).filter((v) => v > 0);
+    const delta = prices.length >= 2 ? Math.max(...prices) - Math.min(...prices) : 0;
+
+    const perItemLines = itemsList.flatMap((it, i) => {
+      const letter = OPTION_LETTERS[i] || String(i + 1);
+      const mm = scoreRows?.[i];
+      const pVal = it.observed_price_inr ? Number(it.observed_price_inr) : 0;
+      const trust = mm ? mm.overall_score : Math.round((1 - (it.continuous_anomaly_score || 0.2)) * 100);
+      return [
+        `product ${letter.toLowerCase()} title: ${it.product_title || `Product ${letter}`}`,
+        `product ${letter.toLowerCase()} price: ₹${pVal.toLocaleString('en-IN')}`,
+        `product ${letter.toLowerCase()} multimodal score: ${trust}/100 (Price ${mm?.price_score ?? trust}, Brand ${mm?.brand_score ?? trust}, Reviews ${mm?.review_score ?? trust}, Seller ${mm?.seller_score ?? trust})`,
+        `product ${letter.toLowerCase()} verdict: ${it.predicted_risk_tier || mm?.risk_tier || 'LOW_OBSERVED_ANOMALY'}${mm?.price_anomaly_note ? ` · Flag: ${mm.price_anomaly_note}` : ''}`,
+      ];
+    });
 
     const compContext = [
-      'COMPARISON CONTEXT:',
-      `product a title: ${titleA}`,
-      `product a price: ₹${priceA.toLocaleString('en-IN')}`,
-      `product a rating: ${(itemA as any)?.rating_summary?.average_rating || 4.2} / 5`,
-      `product a trust score: ${Math.round((1 - (itemA.continuous_anomaly_score || 0.15)) * 100)}/100`,
-      `product a verdict: ${itemA.predicted_risk_tier || 'LOW_OBSERVED_ANOMALY'}`,
-      `product b title: ${titleB}`,
-      `product b price: ₹${priceB.toLocaleString('en-IN')}`,
-      `product b rating: ${(itemB as any)?.rating_summary?.average_rating || 3.9} / 5`,
-      `product b trust score: ${Math.round((1 - (itemB.continuous_anomaly_score || 0.35)) * 100)}/100`,
-      `product b verdict: ${itemB.predicted_risk_tier || 'MODERATE_ANOMALY'}`,
-      `recommended winner: ${winner.product_title || winnerLetter}`,
-      `price difference: ₹${delta.toLocaleString('en-IN')}`,
-      `recommendation rationale: ${activeComparison.recommendation_rationale || `${winner.product_title || winnerLetter} offers a safer purchase with lower anomaly risk.`}`,
+      `COMPARISON CONTEXT (${itemsList.length} OFFERINGS):`,
+      ...perItemLines,
+      `recommended winner: ${winnerLetter} — ${winner.product_title || winnerLetter}`,
+      `price spread: ₹${delta.toLocaleString('en-IN')}`,
+      `recommendation rationale: ${criteriaComparison?.overall_summary?.rationale || activeComparison.recommendation_rationale || `${winner.product_title || winnerLetter} offers the strongest multimodal trust profile.`}`,
     ].join('\n');
 
     try {
@@ -808,19 +985,21 @@ export const ComparisonsPage: React.FC = () => {
         throw new Error('No answer received');
       }
     } catch {
-      // Grounded fallback naming actual products, prices, and recommendation
       const lower = query.toLowerCase();
       let answer = '';
       if (lower.includes('pick') || lower.includes('win') || lower.includes('choose') || (lower.includes('why') && lower.includes('one'))) {
-        answer = `We selected ${winner.product_title || winnerLetter} because its pricing corridor (₹${(winner.observed_price_inr ? Number(winner.observed_price_inr) : priceA).toLocaleString('en-IN')}) and verified seller history provide a safer purchase than ${loser.product_title || loserLetter}. Recommendation: Buy ${winner.product_title || winnerLetter}.`;
+        answer = `Across all ${itemsList.length} offerings, ${winnerLetter} (${winner.product_title}) leads on multimodal trust combining brand authenticity, review sentiment, and safe pricing corridor (₹${winnerPrice.toLocaleString('en-IN')}).`;
       } else if (lower.includes('safest') || lower.includes('safe')) {
-        answer = `${winner.product_title || winnerLetter} is the safest choice with lower anomaly risks across pricing and seller fulfillment channels compared to ${loser.product_title || loserLetter}. Recommendation: Buy ${winner.product_title || winnerLetter}.`;
+        answer = `${winnerLetter} (${winner.product_title}) has the lowest combined risk across brand provenance, seller governance, reviews, and pricing corridor compared to ${loser.product_title || loserLetter}.`;
       } else if (lower.includes('cheaper') || lower.includes('cheap') || lower.includes('risky')) {
-        answer = `The cheaper option has abnormal pricing corridors deviating from typical category baselines. Unusually steep discounts often indicate grey-market stock or unverified seller quality. Recommendation: Double-check before buying the cheaper item, or stick with ${winner.product_title || winnerLetter}.`;
+        const flagged = scoreRows?.find((s) => s.price_anomaly_note);
+        answer = flagged
+          ? `${flagged.label} triggers a pricing anomaly flag (${flagged.price_anomaly_note}). Extreme discount outliers often carry higher seller or authenticity risk than ${winner.product_title}.`
+          : `Steeply discounted third-party listings can indicate elevated quality or seller risk compared to ${winner.product_title}.`;
       } else if (lower.includes('simple') || lower.includes('words') || lower.includes('plain')) {
-        answer = `In simple words: ${winner.product_title || winnerLetter} is the trustworthy choice with normal prices and verified merchant fulfillment. ${loser.product_title || loserLetter} shows warning signs like pricing spread or seller verification gaps. Recommendation: Buy ${winner.product_title || winnerLetter}.`;
+        answer = `In simple words: ${winnerLetter} (${winner.product_title}) gives the best overall balance of verified brand quality, solid reviews, and realistic pricing across all ${itemsList.length} options.`;
       } else {
-        answer = `Comparing ${titleA} (₹${priceA.toLocaleString('en-IN')}) and ${titleB} (₹${priceB.toLocaleString('en-IN')}): ${winner.product_title || winnerLetter} is the recommended choice with lower risk and optimal value. Recommendation: Buy ${winner.product_title || winnerLetter}.`;
+        answer = `Comparing ${itemsList.length} offerings: ${winnerLetter} (${winner.product_title} at ₹${winnerPrice.toLocaleString('en-IN')}) leads on combined brand, review, seller, CV, and pricing safety scores.`;
       }
       setAgentAnswer(answer);
     } finally {
@@ -871,13 +1050,57 @@ export const ComparisonsPage: React.FC = () => {
             variant="primary"
             size="lg"
             onClick={handleRunComparison}
-            disabled={readyCount < 2 || createMutation.isPending}
-            isLoading={createMutation.isPending}
+            disabled={readyCount < 2 || createMutation.isPending || isCriteriaComparing}
+            isLoading={createMutation.isPending || isCriteriaComparing}
             rightIcon={<Sparkles className="w-4 h-4 text-[#EADDE0]" />}
             className="bg-[#39322D] hover:bg-[#51463E] text-white font-bold px-7 shadow-xs min-h-[44px] active:scale-[0.98] transition-all cursor-pointer"
           >
-            {createMutation.isPending ? 'Comparing...' : 'Compare Products'}
+            {createMutation.isPending || isCriteriaComparing ? 'Comparing...' : 'Compare Products'}
           </Button>
+        </div>
+      </div>
+
+      {/* =========================================================================
+          1B. COMPARISON BASIS / CRITERIA SELECTOR
+         ========================================================================= */}
+      <div className="bg-white rounded-[24px] border border-[rgba(184,169,154,0.35)] shadow-[0_6px_20px_rgba(57,50,45,0.05)] p-5 sm:p-6 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm sm:text-base font-bold text-[#39322D] font-heading">
+              Comparison Basis &amp; Selected Criteria
+            </h2>
+            <p className="text-xs text-[var(--text-3)]">
+              Choose the specific dimensions you want to evaluate. Missing evidence is reported as &ldquo;Cannot Evaluate&rdquo; without fabricated scores.
+            </p>
+          </div>
+          <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-[#F8F4EE] text-[#6F635B] border border-[rgba(184,169,154,0.35)] self-start sm:self-center">
+            {selectedCriteria.includes('overall')
+              ? 'All Criteria (Overall Mode)'
+              : `${selectedCriteria.length} Selected`}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {COMPARISON_CRITERIA_OPTIONS.map((opt) => {
+            const isSelected = selectedCriteria.includes(opt.id);
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => handleToggleCriterion(opt.id)}
+                title={opt.description}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                  isSelected
+                    ? 'bg-[#39322D] text-white border-[#39322D] shadow-xs'
+                    : 'bg-[#F8F4EE] text-[#51463E] border-[rgba(184,169,154,0.4)] hover:bg-[#EADDE0]/70 hover:text-[#39322D]'
+                }`}
+              >
+                {isSelected && <Check className="w-3 h-3" />}
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -933,21 +1156,13 @@ export const ComparisonsPage: React.FC = () => {
             const dbProduct = slotProductsData?.find((p) => p && p.canonical_product_id === slot.id);
 
             const displayTitle = slot.productTitle || dbProduct?.product_title || '';
-            let displayBrand = slot.brandName || dbProduct?.brand_name || '';
-            if (!displayBrand || displayBrand.toUpperCase() === 'GENERIC') {
-              const lowerT = displayTitle.toLowerCase();
-              if (lowerT.includes('samsung') || lowerT.includes('galaxy')) displayBrand = 'Samsung';
-              else if (lowerT.includes('apple') || lowerT.includes('iphone')) displayBrand = 'Apple';
-              else if (lowerT.includes('oneplus')) displayBrand = 'OnePlus';
-              else if (lowerT.includes('google') || lowerT.includes('pixel')) displayBrand = 'Google';
-              else if (lowerT.includes('sony')) displayBrand = 'Sony';
-              else if (lowerT.includes('boat')) displayBrand = 'boAt';
-              else if (lowerT.includes('nike')) displayBrand = 'Nike';
-              else if (lowerT.includes('adidas')) displayBrand = 'Adidas';
-              else if (lowerT.includes('puma')) displayBrand = 'Puma';
-              else if (lowerT.includes('kotty')) displayBrand = 'KOTTY';
-              else if (displayTitle.split(' ')[0]?.length > 2) displayBrand = displayTitle.split(' ')[0];
-            }
+            const rawSlotBrand = slot.brandName || dbProduct?.brand_name || '';
+            const displayBrand =
+              rawSlotBrand &&
+              rawSlotBrand.toUpperCase() !== 'GENERIC' &&
+              !(rawSlotBrand.toLowerCase() === 'google' && !/\b(google\s+pixel|pixel\s+\d+|google\s+nest|chromecast)\b/i.test(displayTitle))
+                ? rawSlotBrand
+                : inferCleanBrand(displayTitle, null, dbProduct?.brand_name);
             const displayMarketplace = slot.marketplace || (dbProduct as any)?.platform_name || (slot.id.startsWith('amazon') ? 'Amazon India' : slot.id.startsWith('myntra') ? 'Myntra' : 'Flipkart');
             const displayPrice = slot.price ?? (dbProduct?.average_price ? Number(dbProduct.average_price) : undefined);
             const displayMrp = slot.mrp ?? ((dbProduct as any)?.mrp_inr ? Number((dbProduct as any).mrp_inr) : undefined);
@@ -1279,6 +1494,159 @@ export const ComparisonsPage: React.FC = () => {
       )}
 
       {/* =========================================================================
+          3A. CRITERIA-DRIVEN EVALUATION MATRIX
+         ========================================================================= */}
+      {isCriteriaComparing && (
+        <div className="bg-white rounded-[24px] border border-[rgba(184,169,154,0.35)] shadow-xs p-6 flex items-center gap-3 text-xs text-[#6F635B]">
+          <Loader2 className="w-4 h-4 animate-spin text-[#7A5448]" />
+          <span>Evaluating selected comparison criteria ({selectedCriteria.join(', ')})...</span>
+        </div>
+      )}
+
+      {criteriaComparison && !isCriteriaComparing && (
+        <div className="bg-white rounded-[24px] border border-[rgba(184,169,154,0.35)] shadow-[0_8px_24px_rgba(57,50,45,0.06)] p-6 sm:p-7 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--line)]">
+            <div>
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--accent)]">
+                Criteria-Grounded Evaluation ({criteriaComparison.evaluated_bases.length} Dimension{criteriaComparison.evaluated_bases.length === 1 ? '' : 's'})
+              </span>
+              <h3 className="text-lg font-bold text-[#39322D] font-heading mt-0.5">
+                {criteriaComparison.overall_summary.better_product === 'Cannot Evaluate'
+                  ? 'Insufficient Data to Pick a Winner'
+                  : criteriaComparison.overall_summary.better_product === 'Tie'
+                  ? 'Selected Criteria Show Comparable Offerings'
+                  : `${criteriaComparison.overall_summary.better_product} Leads on Selected Criteria`}
+              </h3>
+              <p className="text-xs text-[#51463E] mt-1">
+                {criteriaComparison.overall_summary.rationale}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 text-[11px] font-mono shrink-0">
+              <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                {criteriaComparison.overall_summary.evaluated_count} Evaluated
+              </span>
+              {criteriaComparison.overall_summary.cannot_evaluate_count > 0 && (
+                <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                  {criteriaComparison.overall_summary.cannot_evaluate_count} Cannot Evaluate
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {criteriaComparison.criteria_results.map((crit) => {
+              const isCannotEval = crit.status === 'CANNOT_EVALUATE';
+              const isPartial = crit.status === 'PARTIAL';
+              return (
+                <div
+                  key={crit.criterion}
+                  className="p-4 sm:p-5 rounded-2xl bg-[#F8F4EE]/75 border border-[rgba(184,169,154,0.35)] space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-bold text-[#39322D] font-heading">{crit.label}</h4>
+                      <p className="text-xs text-[#51463E] mt-0.5 leading-relaxed">{crit.evidence_summary}</p>
+                    </div>
+                    <span
+                      className={`text-[10px] font-mono font-bold px-2.5 py-1 rounded-full border shrink-0 ${
+                        isCannotEval
+                          ? 'bg-slate-100 text-slate-700 border-slate-300'
+                          : isPartial
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : crit.better_product === 'Tie'
+                          ? 'bg-[#EADDE0]/70 text-[#39322D] border-[#B8A99A]/40'
+                          : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      }`}
+                    >
+                      {crit.better_product === 'Cannot Evaluate'
+                        ? 'Cannot Evaluate'
+                        : crit.better_product === 'Tie'
+                        ? 'Comparable'
+                        : `Better: ${crit.better_product}`}
+                    </span>
+                  </div>
+
+                  <div className={`grid grid-cols-1 gap-2.5 text-xs ${crit.per_product_details.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+                    {crit.per_product_details.map((pd, pIdx) => (
+                      <div
+                        key={pIdx}
+                        className={`p-3 rounded-xl border ${
+                          crit.better_index === pIdx
+                            ? 'bg-white border-emerald-300 shadow-2xs'
+                            : 'bg-white/80 border-[rgba(184,169,154,0.3)]'
+                        }`}
+                      >
+                        <div className="font-mono text-[10px] font-bold uppercase text-[var(--accent)]">
+                          {pd.label}
+                        </div>
+                        <div className="text-[#39322D] font-medium mt-0.5 leading-snug">{pd.summary}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {crit.spec_rows && crit.spec_rows.length > 0 && (
+                    <div className="rounded-xl border border-[rgba(184,169,154,0.3)] bg-white overflow-hidden">
+                      <table className="w-full text-left text-[11px] border-collapse">
+                        <thead>
+                          <tr className="bg-[#F8F4EE] border-b border-[var(--line)] font-mono text-[10px] uppercase text-[var(--text-3)]">
+                            <th className="p-2.5">Specification</th>
+                            {criteriaComparison.products.map((p) => (
+                              <th key={p.index} className="p-2.5">{p.label}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--line)]">
+                          {crit.spec_rows.map((row, rIdx) => (
+                            <tr key={rIdx}>
+                              <td className="p-2.5 font-medium text-[#39322D]">{row.attribute}</td>
+                              {row.values.map((val, vIdx) => (
+                                <td key={vIdx} className="p-2.5 text-[#51463E]">{val}</td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {crit.ocr_rows && crit.ocr_rows.length > 0 && (
+                    <div className="rounded-xl border border-[rgba(184,169,154,0.3)] bg-white overflow-hidden">
+                      <table className="w-full text-left text-[11px] border-collapse">
+                        <thead>
+                          <tr className="bg-[#F8F4EE] border-b border-[var(--line)] font-mono text-[10px] uppercase text-[var(--text-3)]">
+                            <th className="p-2.5">OCR Label Field</th>
+                            {criteriaComparison.products.map((p) => (
+                              <th key={p.index} className="p-2.5">{p.label}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--line)]">
+                          {crit.ocr_rows.map((row, rIdx) => (
+                            <tr key={rIdx}>
+                              <td className="p-2.5 font-medium text-[#39322D]">{row.field}</td>
+                              {row.values.map((val, vIdx) => (
+                                <td key={vIdx} className="p-2.5 text-[#51463E]">{val}</td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {crit.missing_evidence.length > 0 && (
+                    <div className="text-[11px] text-[#6F635B] bg-white/70 px-3 py-2 rounded-lg border border-dashed border-[rgba(184,169,154,0.45)]">
+                      Missing evidence: {crit.missing_evidence.join(' · ')}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
           3B. BRAND SITE VS MARKETPLACE VISUAL COMPARISON
          ========================================================================= */}
       <BrandVsMarketplaceVisualCard visual={visualComparison} isLoading={isVisualComparing} />
@@ -1287,81 +1655,213 @@ export const ComparisonsPage: React.FC = () => {
           4. COMPARISON REPORT
          ========================================================================= */}
       {activeComparison && !isComparisonLoading && activeComparison.items && activeComparison.items.length >= 2 && (() => {
-        const itemA = activeComparison.items[0];
-        const itemB = activeComparison.items[1];
-        const priceA = itemA.observed_price_inr !== null ? Number(itemA.observed_price_inr) : 0;
-        const priceB = itemB.observed_price_inr !== null ? Number(itemB.observed_price_inr) : 0;
-        const titleA = itemA.product_title || 'Product A';
-        const titleB = itemB.product_title || 'Product B';
-        const delta = Math.abs(priceA - priceB);
-
-        // Winner determination
+        const itemsList = activeComparison.items;
+        const mmScores = criteriaComparison?.overall_summary?.per_product_scores || [];
         const hasExplicitWinner = activeComparison.recommended_product_id !== null && activeComparison.recommended_product_id !== undefined;
-        const isAWinner = hasExplicitWinner
-          ? activeComparison.recommended_product_id === itemA.canonical_product_id
-          : (priceA <= priceB && (itemA.predicted_risk_tier?.includes('LOW') || !itemB.predicted_risk_tier?.includes('LOW')));
-        const winner = isAWinner ? itemA : itemB;
-        const loser = isAWinner ? itemB : itemA;
-        const winnerLetter = isAWinner ? 'Product A' : 'Product B';
-        const loserLetter = isAWinner ? 'Product B' : 'Product A';
 
+        let winnerIdx = itemsList.findIndex((it) => it.canonical_product_id === activeComparison.recommended_product_id);
+        if (winnerIdx < 0 && typeof criteriaComparison?.overall_summary?.better_index === 'number') {
+          winnerIdx = criteriaComparison.overall_summary.better_index;
+        }
+        if (winnerIdx < 0) {
+          let bestVal = -1;
+          itemsList.forEach((it, i) => {
+            const s = mmScores[i]?.overall_score ?? Math.round((1 - (Number(it.continuous_anomaly_score) || 0.2)) * 100);
+            if (s > bestVal) {
+              bestVal = s;
+              winnerIdx = i;
+            }
+          });
+        }
+        if (winnerIdx < 0) winnerIdx = 0;
+
+        const winner = itemsList[winnerIdx];
+        const winnerLetter = `Product ${OPTION_LETTERS[winnerIdx] || winnerIdx + 1}`;
         const winnerPrice = winner.observed_price_inr ? Number(winner.observed_price_inr) : 0;
+        const pricesAll = itemsList.map((it) => Number(it.observed_price_inr) || 0).filter((v) => v > 0);
+        const delta = pricesAll.length >= 2 ? Math.max(...pricesAll) - Math.min(...pricesAll) : 0;
+        const winnerMm = mmScores[winnerIdx];
+        const safeOthers = itemsList
+          .map((it, i) => ({ it, i, mm: mmScores[i] }))
+          .filter((x) => x.i !== winnerIdx && !x.mm?.price_anomaly_note && Number(x.it.observed_price_inr) > 0);
+        const nextSafeAlt = safeOthers.sort((a, b) => (b.mm?.overall_score ?? 0) - (a.mm?.overall_score ?? 0))[0];
+        const safeSavingsVsAlt =
+          nextSafeAlt && Number(nextSafeAlt.it.observed_price_inr) > winnerPrice && winnerPrice > 0
+            ? Math.round(Number(nextSafeAlt.it.observed_price_inr) - winnerPrice)
+            : 0;
 
-        // Radar chart dimensions - 5 Standardized Dimensions
-        const radarProducts: ProductComparisonDimension[] = activeComparison.items.map((item, idx) => {
+        const findCritRow = (critId: string) =>
+          criteriaComparison?.criteria_results?.find((c) => c.criterion === critId);
+
+        const critPrice = findCritRow('price');
+        const critQuality = findCritRow('quality');
+        const critBrand = findCritRow('brand_authenticity');
+        const critSeller = findCritRow('seller_reliability');
+        const critCv = findCritRow('computer_vision');
+        const critSpecs = findCritRow('specifications');
+
+        // Radar chart dimensions backed by real multimodal metrics across ALL N products
+        const radarProducts: ProductComparisonDimension[] = itemsList.map((item, idx) => {
           const isItemWinner = hasExplicitWinner
             ? activeComparison.recommended_product_id === item.canonical_product_id
-            : ((idx === 0 && isAWinner) || (idx === 1 && !isAWinner));
-          const score = item.continuous_anomaly_score !== undefined && item.continuous_anomaly_score !== null
-            ? Math.round(Math.max(25, Math.min(95, (1 - Number(item.continuous_anomaly_score)) * 100)))
-            : (isItemWinner ? 84 : 72);
+            : idx === winnerIdx;
+          const mm = mmScores[idx];
+          const dbTrust =
+            item.continuous_anomaly_score !== undefined && item.continuous_anomaly_score !== null
+              ? Math.round(Math.max(20, Math.min(96, (1 - Number(item.continuous_anomaly_score)) * 100)))
+              : 74;
+          const overall = mm?.overall_score ?? dbTrust;
           return {
             id: item.canonical_product_id || `prod_${idx}`,
-            label: item.product_title || `Product ${OPTION_LETTERS[idx]}`,
-            shortName: `Product ${OPTION_LETTERS[idx]}`,
-            overallTrust: score,
-            productQuality: isItemWinner ? 88 : 72,
-            sellerReliability: isItemWinner ? 90 : 78,
-            listingAuthenticity: isItemWinner ? 86 : 75,
-            websiteLegitimacy: 95,
-            trustScore: score,
-            priceScore: isItemWinner ? 90 : 76,
-            merchantScore: isItemWinner ? 88 : 82,
-            reviewScore: isItemWinner ? 86 : 74,
-            specScore: isItemWinner ? 85 : 82,
+            label: item.product_title || `Product ${OPTION_LETTERS[idx] || idx + 1}`,
+            shortName: `Product ${OPTION_LETTERS[idx] || idx + 1}`,
+            overallTrust: overall,
+            productQuality: mm?.review_score ?? overall,
+            sellerReliability: mm?.seller_score ?? (item.predicted_risk_tier?.includes('LOW') ? 76 : 55),
+            listingAuthenticity: mm?.brand_score ?? (mm?.price_score ?? overall),
+            websiteLegitimacy: mm ? Math.round((mm.brand_score + mm.spec_score) / 2) : 82,
+            trustScore: overall,
+            priceScore: mm?.price_score ?? overall,
+            merchantScore: mm?.seller_score ?? overall,
+            reviewScore: mm?.review_score ?? overall,
+            specScore: mm?.spec_score ?? overall,
             isWinner: isItemWinner,
           };
         });
 
+        const multimodalMatrixRows = [
+          {
+            label: '1. Price & Discount Corridor',
+            crit: critPrice,
+            cells: itemsList.map((item, idx) => {
+              const p = Number(item.observed_price_inr) || 0;
+              const mm = mmScores[idx];
+              const pd = critPrice?.per_product_details?.[idx];
+              return {
+                score: mm?.price_score,
+                text: pd?.summary || (p > 0 ? formatCurrencyINR(p) : 'N/A'),
+                caution: Boolean(mm?.price_anomaly_note),
+              };
+            }),
+            fallbackWinnerIdx: (() => {
+              let best = 0;
+              let bestScore = -1;
+              itemsList.forEach((_, idx) => {
+                const sc = mmScores[idx]?.price_score ?? 50;
+                if (sc > bestScore) { bestScore = sc; best = idx; }
+              });
+              return best;
+            })(),
+          },
+          {
+            label: '2. Reviews & NLP Sentiment',
+            crit: critQuality,
+            cells: itemsList.map((_, idx) => {
+              const mm = mmScores[idx];
+              const pd = critQuality?.per_product_details?.[idx];
+              return {
+                score: mm?.review_score,
+                text: pd?.summary || (mm ? `Review Index: ${mm.review_score}/100` : 'Assessed via baseline signals'),
+                caution: (mm?.review_score ?? 80) < 60,
+              };
+            }),
+            fallbackWinnerIdx: winnerIdx,
+          },
+          {
+            label: '3. Brand & Seller Governance',
+            crit: critBrand || critSeller,
+            cells: itemsList.map((item, idx) => {
+              const mm = mmScores[idx];
+              const pdB = critBrand?.per_product_details?.[idx];
+              const pdS = critSeller?.per_product_details?.[idx];
+              return {
+                score: mm ? Math.round((mm.brand_score + mm.seller_score) / 2) : undefined,
+                text: pdB?.summary || pdS?.summary || item.seller_display_name || item.platform_name || 'Marketplace listing',
+                caution: (mm?.brand_score ?? 80) < 55,
+              };
+            }),
+            fallbackWinnerIdx: winnerIdx,
+          },
+          {
+            label: '4. Computer Vision & Clarity',
+            crit: critCv,
+            cells: itemsList.map((_, idx) => {
+              const mm = mmScores[idx];
+              const pd = critCv?.per_product_details?.[idx];
+              return {
+                score: mm?.cv_score,
+                text: pd?.summary || (mm ? `Visual Clarity Score: ${mm.cv_score}/100` : 'Image inspection ready'),
+                caution: false,
+              };
+            }),
+            fallbackWinnerIdx: winnerIdx,
+          },
+          {
+            label: '5. Technical Specifications',
+            crit: critSpecs,
+            cells: itemsList.map((_, idx) => {
+              const mm = mmScores[idx];
+              const pd = critSpecs?.per_product_details?.[idx];
+              return {
+                score: mm?.spec_score,
+                text: pd?.summary || (mm ? `Spec Depth: ${mm.spec_score}/100` : 'Category attributes checked'),
+                caution: (mm?.spec_score ?? 80) < 55,
+              };
+            }),
+            fallbackWinnerIdx: winnerIdx,
+          },
+          {
+            label: '6. Overall Multimodal Trust',
+            crit: undefined,
+            isHighlight: true,
+            winnerLabelOverride: winnerLetter,
+            cells: itemsList.map((item, idx) => {
+              const mm = mmScores[idx];
+              const trust = mm?.overall_score ?? Math.round((1 - (Number(item.continuous_anomaly_score) || 0.2)) * 100);
+              return {
+                score: trust,
+                text: `${trust}/100 · ${(mm?.risk_tier || item.predicted_risk_tier || 'ASSESSED').replace(/_/g, ' ')}`,
+                caution: trust < 62,
+              };
+            }),
+            fallbackWinnerIdx: winnerIdx,
+          },
+        ];
+
         return (
           <div className="space-y-8 animate-fadeIn pt-4">
             {/* A. OVERALL WINNER BANNER */}
-            {activeComparison.recommended_product_id === null ? (
+            {!hasExplicitWinner && criteriaComparison?.overall_summary?.better_product === 'Cannot Evaluate' ? (
               <div className="p-6 sm:p-8 rounded-[24px] bg-gradient-to-br from-rose-50 via-white to-[var(--heather)]/30 border-2 border-rose-300 shadow-[0_8px_24px_rgba(214,59,75,0.08)] space-y-3">
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--bad-ink)] bg-[var(--bad-bg)] px-3 py-1 rounded-full border border-[var(--bad)]/30 shadow-xs flex items-center gap-1.5">
-                    <AlertTriangle className="w-3.5 h-3.5 text-rose-600" /> Caution · Neither Product Recommended
+                    <AlertTriangle className="w-3.5 h-3.5 text-rose-600" /> Caution · Insufficient Safe Evidence
                   </span>
                 </div>
 
                 <h2 className="text-xl sm:text-2xl font-black text-[#39322D] font-heading">
-                  Neither product is recommended for purchase.
+                  No clear safe recommendation yet across the {itemsList.length} products.
                 </h2>
 
                 <p className="text-xs sm:text-sm text-[#51463E] leading-relaxed max-w-3xl">
-                  {activeComparison.recommendation_rationale || 'Both products exhibit elevated multimodal anomaly risks or unverified merchant indicators. Not recommended to buy.'}
+                  {activeComparison.recommendation_rationale || 'One or more compared offerings exhibit elevated anomaly risks or missing merchant verification.'}
                 </p>
               </div>
             ) : (
               <div className="p-6 sm:p-8 rounded-[24px] bg-gradient-to-br from-emerald-50 via-white to-[var(--heather)]/30 border-2 border-emerald-300 shadow-[0_8px_24px_rgba(18,163,107,0.08)] space-y-3">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--ok-ink)] bg-[var(--ok-bg)] px-3 py-1 rounded-full border border-[var(--ok)]/30 shadow-xs flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-500 fill-amber-500" /> Overall Winner · Top Pick
+                    <Sparkles className="w-3.5 h-3.5 text-amber-500 fill-amber-500" /> Overall Winner · Top Pick ({itemsList.length} Products Compared)
                   </span>
+                  {winnerMm && (
+                    <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded-full bg-white text-[#39322D] border border-emerald-200">
+                      Multimodal Score: {winnerMm.overall_score}/100
+                    </span>
+                  )}
                 </div>
 
                 <h2 className="text-xl sm:text-2xl font-black text-[#39322D] font-heading">
-                  {winnerLetter} is the better choice.
+                  {winnerLetter} is the strongest overall choice.
                 </h2>
 
                 <p className="text-sm font-semibold text-[#39322D]">
@@ -1369,86 +1869,132 @@ export const ComparisonsPage: React.FC = () => {
                 </p>
 
                 <p className="text-xs sm:text-sm text-[#51463E] leading-relaxed max-w-3xl">
-                  {activeComparison.recommendation_rationale || `${winnerLetter} provides the optimal balance of verified product authenticity, lower anomaly risk, and superior customer review satisfaction${delta > 0 ? `, saving ${formatCurrencyINR(delta)} compared to ${loser.product_title || loserLetter}` : ''}.`}
+                  {criteriaComparison?.overall_summary?.rationale ||
+                    activeComparison.recommendation_rationale ||
+                    `${winnerLetter} leads across brand provenance, customer review sentiment, verified pricing corridor safety, and technical attributes across all ${itemsList.length} evaluated offerings.`}
                 </p>
               </div>
             )}
 
-            {/* B. SIDE-BY-SIDE PRODUCT SNAPSHOT */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {[itemA, itemB].map((item, idx) => {
-                const isThisWinner = (idx === 0 && isAWinner) || (idx === 1 && !isAWinner);
+            {/* B. ALL-PRODUCT SIDE-BY-SIDE SNAPSHOT (2..5 OFFERINGS) */}
+            <div className={`grid grid-cols-1 gap-6 ${itemsList.length >= 3 ? 'md:grid-cols-2 lg:grid-cols-3' : 'md:grid-cols-2'}`}>
+              {itemsList.map((item, idx) => {
+                const letter = OPTION_LETTERS[idx] || String(idx + 1);
+                const isThisWinner = idx === winnerIdx && (hasExplicitWinner || criteriaComparison?.overall_summary?.better_product !== 'Cannot Evaluate');
                 const price = item.observed_price_inr ? Number(item.observed_price_inr) : 0;
                 const mrp = item.mrp_inr ? Number(item.mrp_inr) : 0;
                 const discount = mrp > price && mrp > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0;
+                const mm = mmScores[idx];
+                const trustScore =
+                  mm?.overall_score ??
+                  (item.continuous_anomaly_score !== undefined && item.continuous_anomaly_score !== null
+                    ? Math.round(Math.max(20, Math.min(96, (1 - Number(item.continuous_anomaly_score)) * 100)))
+                    : 72);
+                const effectiveRisk = mm?.risk_tier || item.predicted_risk_tier || 'LOW_OBSERVED_ANOMALY';
+                const hasPriceCaution = Boolean(mm?.price_anomaly_note) || discount >= 70;
 
                 return (
                   <div
                     key={item.canonical_product_id || idx}
-                    className={`p-6 rounded-[24px] transition-all space-y-4 ${
+                    className={`p-6 rounded-[24px] transition-all flex flex-col justify-between space-y-4 ${
                       isThisWinner
                         ? 'glow-card border-2 border-[var(--accent)] shadow-[0_12px_32px_rgba(107,45,92,0.12)]'
                         : 'bg-white border border-[var(--line)] shadow-xs'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-mono font-bold text-[var(--accent)] uppercase">
-                        Product {OPTION_LETTERS[idx]}
-                      </span>
-                      {isThisWinner ? (
-                        <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold text-[var(--ok-ink)] bg-[var(--ok-bg)] px-2.5 py-0.5 rounded-full border border-[var(--ok)]/30 shadow-xs">
-                          <Check className="w-3 h-3 text-[var(--ok)]" /> Looks safe to buy · Top Pick
+                    <div className="space-y-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-mono font-bold text-[var(--accent)] uppercase">
+                          Product {letter}
                         </span>
-                      ) : item.predicted_risk_tier?.includes('ELEVATED') || item.predicted_risk_tier?.includes('HIGH') ? (
-                        <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold text-[var(--bad-ink)] bg-[var(--bad-bg)] px-2.5 py-0.5 rounded-full border border-[var(--bad)]/30 shadow-xs">
-                          <AlertTriangle className="w-3 h-3 text-[var(--bad)]" /> Not recommended. Don't buy this
-                        </span>
-                      ) : item.predicted_risk_tier?.includes('MODERATE') ? (
-                        <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold text-[var(--warn-ink)] bg-[var(--warn-bg)] px-2.5 py-0.5 rounded-full border border-[var(--warn)]/30 shadow-xs">
-                          <AlertTriangle className="w-3 h-3 text-[var(--warn)]" /> Double-check before buying
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-mono text-[var(--text-3)]">
-                          Alternative Offering
-                        </span>
-                      )}
-                    </div>
-
-                    <h4 className="text-sm font-bold text-[#39322D] font-heading line-clamp-2 min-h-[40px]">
-                      {item.product_title || `Product ${OPTION_LETTERS[idx]}`}
-                    </h4>
-
-                    <div className="flex items-baseline gap-2 font-mono">
-                      <span className="text-base font-black text-[#39322D] tabular-nums">
-                        {formatCurrencyINR(price)}
-                      </span>
-                      {mrp > price && (
-                        <span className="text-xs line-through text-[var(--text-3)] tabular-nums">
-                          {formatCurrencyINR(mrp)}
-                        </span>
-                      )}
-                      {discount > 0 && (
-                        <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 tabular-nums">
-                          {discount}% OFF
-                        </span>
-                      )}
-                    </div>
-
-                    {isThisWinner && (
-                      <div className="p-2.5 rounded-xl bg-[var(--ok-bg)]/60 border border-[var(--ok)]/25 text-[11px] text-[var(--ok-ink)] font-semibold flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-[var(--ok)]" />
-                        <span>Highest Authenticity Confidence with Verified Pricing Corridor</span>
+                        {isThisWinner ? (
+                          <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold text-[var(--ok-ink)] bg-[var(--ok-bg)] px-2.5 py-0.5 rounded-full border border-[var(--ok)]/30 shadow-xs">
+                            <Check className="w-3 h-3 text-[var(--ok)]" /> Looks safe to buy · Top Pick
+                          </span>
+                        ) : effectiveRisk.includes('ELEVATED') || effectiveRisk.includes('HIGH') ? (
+                          <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold text-[var(--bad-ink)] bg-[var(--bad-bg)] px-2.5 py-0.5 rounded-full border border-[var(--bad)]/30 shadow-xs">
+                            <AlertTriangle className="w-3 h-3 text-[var(--bad)]" /> High Risk · Not Recommended
+                          </span>
+                        ) : effectiveRisk.includes('MODERATE') || hasPriceCaution ? (
+                          <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold text-[var(--warn-ink)] bg-[var(--warn-bg)] px-2.5 py-0.5 rounded-full border border-[var(--warn)]/30 shadow-xs">
+                            <AlertTriangle className="w-3 h-3 text-[var(--warn)]" /> Caution · Discount / Risk Alert
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-mono text-[var(--text-3)]">
+                            Alternative Offering
+                          </span>
+                        )}
                       </div>
-                    )}
 
-                    <div className="space-y-1.5 pt-2 border-t border-[var(--line)] text-xs">
+                      <h4 className="text-sm font-bold text-[#39322D] font-heading line-clamp-2 min-h-[40px]">
+                        {item.product_title || `Product ${letter}`}
+                      </h4>
+
+                      <div className="flex flex-wrap items-baseline justify-between gap-2 font-mono">
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-base font-black text-[#39322D] tabular-nums">
+                            {formatCurrencyINR(price)}
+                          </span>
+                          {mrp > price && (
+                            <span className="text-xs line-through text-[var(--text-3)] tabular-nums">
+                              {formatCurrencyINR(mrp)}
+                            </span>
+                          )}
+                          {discount > 0 && (
+                            <span
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded border tabular-nums ${
+                                discount >= 70
+                                  ? 'text-amber-800 bg-amber-50 border-amber-200'
+                                  : 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                              }`}
+                            >
+                              {discount}% OFF
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-[#F8F4EE] border border-[rgba(184,169,154,0.4)] text-[#39322D]">
+                          Trust: {trustScore}/100
+                        </span>
+                      </div>
+
+                      {isThisWinner && (
+                        <div className="p-2.5 rounded-xl bg-[var(--ok-bg)]/60 border border-[var(--ok)]/25 text-[11px] text-[var(--ok-ink)] font-semibold flex items-center gap-1.5">
+                          <Check className="w-3.5 h-3.5 text-[var(--ok)] shrink-0" />
+                          <span>Top Multimodal Confidence (Brand, Reviews, Price Corridor &amp; Specs)</span>
+                        </div>
+                      )}
+
+                      {!isThisWinner && mm?.price_anomaly_note && (
+                        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 font-semibold flex items-center gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                          <span>{mm.price_anomaly_note}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5 pt-2.5 border-t border-[var(--line)] text-xs">
+                      {mm ? (
+                        <div className="grid grid-cols-3 gap-1.5 pb-1.5 text-[10px] font-mono">
+                          <div className="p-1.5 rounded bg-[#F8F4EE] text-center">
+                            <div className="text-[var(--text-3)]">Brand</div>
+                            <div className="font-bold text-[#39322D]">{mm.brand_score}</div>
+                          </div>
+                          <div className="p-1.5 rounded bg-[#F8F4EE] text-center">
+                            <div className="text-[var(--text-3)]">Reviews</div>
+                            <div className="font-bold text-[#39322D]">{mm.review_score}</div>
+                          </div>
+                          <div className="p-1.5 rounded bg-[#F8F4EE] text-center">
+                            <div className="text-[var(--text-3)]">CV / Specs</div>
+                            <div className="font-bold text-[#39322D]">{Math.round((mm.cv_score + mm.spec_score) / 2)}</div>
+                          </div>
+                        </div>
+                      ) : null}
                       <div className="text-[#51463E] flex items-start gap-2">
-                        <span className="text-emerald-700 font-bold">✓</span>
-                        <span>{idx === 0 ? 'Verified pricing corridor & authentic seller track record' : 'Quilted thermal insulation shell'}</span>
-                      </div>
-                      <div className="text-[var(--text-3)] flex items-start gap-2">
-                        <span className="text-rose-600 font-bold">✕</span>
-                        <span>{idx === 0 ? 'Tailored shoulder fit; check size measurements' : `Higher commercial price (${formatCurrencyINR(price)})`}</span>
+                        <span className={isThisWinner ? 'text-emerald-700 font-bold' : 'text-[var(--text-3)] font-bold'}>•</span>
+                        <span>
+                          {item.tradeoff_notes ||
+                            `Listed via ${item.platform_name || 'marketplace channel'}${item.seller_display_name ? ` (${item.seller_display_name})` : ''}`}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -1459,14 +2005,14 @@ export const ComparisonsPage: React.FC = () => {
             {/* Radar Overlay Comparison Chart */}
             <MultiProductRadarChart products={radarProducts} />
 
-            {/* C. COMPARISON BASIS TABLE */}
+            {/* C. ALL-PRODUCT MULTIMODAL COMPARISON MATRIX */}
             <div className="bg-white rounded-[24px] border border-[var(--line)] overflow-hidden shadow-sm">
               <div className="p-5 sm:p-6 border-b border-[var(--line)]">
                 <h3 className="text-base font-bold text-[#39322D] font-heading">
-                  Comparison Basis
+                  Multimodal Comparison Basis ({itemsList.length} Products Evaluated)
                 </h3>
                 <p className="text-xs text-[var(--text-3)] mt-0.5">
-                  Direct evaluation of the essential purchase decision factors.
+                  Side-by-side scoring across Price Corridor Safety, Customer Reviews &amp; NLP, Brand &amp; Seller Governance, Computer Vision, and Technical Specs.
                 </p>
               </div>
 
@@ -1474,79 +2020,50 @@ export const ComparisonsPage: React.FC = () => {
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="border-b border-[var(--line)] bg-[var(--canvas)] text-[var(--text-3)] font-mono text-[10px] uppercase">
-                      <th className="p-4 sm:p-5 w-44">Factor</th>
-                      <th className="p-4 sm:p-5 w-36">Better Product</th>
-                      <th className="p-4 sm:p-5">Summary</th>
+                      <th className="p-4 sm:p-5 min-w-[180px]">Dimension</th>
+                      {itemsList.map((_, i) => (
+                        <th key={i} className="p-4 sm:p-5 min-w-[180px]">
+                          Product {OPTION_LETTERS[i] || i + 1}
+                        </th>
+                      ))}
+                      <th className="p-4 sm:p-5 w-32">Leader</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--line)]">
-                    {/* Price and Value */}
-                    {/* Dimension 1: Product Quality */}
-                    <tr className="hover:bg-[var(--canvas)]/50">
-                      <td className="p-4 sm:p-5 font-semibold text-[#39322D]">1. Product Quality</td>
-                      <td className="p-4 sm:p-5">
-                        <span className="font-bold text-emerald-700 font-mono">
-                          {isAWinner ? 'Product A' : 'Product B'}
-                        </span>
-                      </td>
-                      <td className="p-4 sm:p-5 text-[#51463E] leading-relaxed">
-                        {isAWinner ? 'Product A' : 'Product B'} shows higher customer satisfaction across sentiment aspects with lower material defect complaints.
-                      </td>
-                    </tr>
-
-                    {/* Dimension 2: Seller Reliability */}
-                    <tr className="hover:bg-[var(--canvas)]/50">
-                      <td className="p-4 sm:p-5 font-semibold text-[#39322D]">2. Seller Reliability</td>
-                      <td className="p-4 sm:p-5">
-                        <span className="font-bold text-emerald-700 font-mono">
-                          {isAWinner ? 'Product A' : 'Product B'}
-                        </span>
-                      </td>
-                      <td className="p-4 sm:p-5 text-[#51463E] leading-relaxed">
-                        Platform-audited fulfillment safeguards and verified merchant ratings with standard buyer return protection.
-                      </td>
-                    </tr>
-
-                    {/* Dimension 3: Listing Authenticity */}
-                    <tr className="hover:bg-[var(--canvas)]/50">
-                      <td className="p-4 sm:p-5 font-semibold text-[#39322D]">3. Listing Authenticity</td>
-                      <td className="p-4 sm:p-5">
-                        <span className="font-bold text-emerald-700 font-mono">
-                          {priceA <= priceB ? 'Product A' : 'Product B'}
-                        </span>
-                      </td>
-                      <td className="p-4 sm:p-5 text-[#51463E] leading-relaxed">
-                        {delta > 0
-                          ? `${priceA <= priceB ? 'Product A' : 'Product B'} is within genuine category price corridors (${formatCurrencyINR(delta)} savings without counterfeit anomaly triggers).`
-                          : 'Both listings operate within normal market corridors with authentic brand specifications.'}
-                      </td>
-                    </tr>
-
-                    {/* Dimension 4: Website Legitimacy */}
-                    <tr className="hover:bg-[var(--canvas)]/50">
-                      <td className="p-4 sm:p-5 font-semibold text-[#39322D]">4. Website Legitimacy</td>
-                      <td className="p-4 sm:p-5">
-                        <span className="font-bold text-emerald-700 font-mono">
-                          Tie (Verified)
-                        </span>
-                      </td>
-                      <td className="p-4 sm:p-5 text-[#51463E] leading-relaxed">
-                        Both domains operate with valid TLS encryption and authenticated commercial portal infrastructure.
-                      </td>
-                    </tr>
-
-                    {/* Dimension 5: Overall Purchase Risk */}
-                    <tr className="bg-[var(--heather)]/30">
-                      <td className="p-4 sm:p-5 font-bold text-[#39322D]">5. Overall Purchase Risk</td>
-                      <td className="p-4 sm:p-5">
-                        <span className="font-extrabold text-emerald-700 font-mono">
-                          {winnerLetter}
-                        </span>
-                      </td>
-                      <td className="p-4 sm:p-5 text-[#39322D] font-medium leading-relaxed">
-                        Evaluated across all 5 decoupled dimensions. {winnerLetter} provides optimal balance of low defect risk and genuine pricing.
-                      </td>
-                    </tr>
+                    {multimodalMatrixRows.map((row) => {
+                      const leaderText =
+                        row.winnerLabelOverride ||
+                        (row.crit?.better_product && row.crit.better_product !== 'Cannot Evaluate'
+                          ? row.crit.better_product
+                          : `Product ${OPTION_LETTERS[row.fallbackWinnerIdx] || row.fallbackWinnerIdx + 1}`);
+                      return (
+                        <tr
+                          key={row.label}
+                          className={row.isHighlight ? 'bg-[var(--heather)]/30 font-semibold' : 'hover:bg-[var(--canvas)]/50'}
+                        >
+                          <td className="p-4 sm:p-5 font-semibold text-[#39322D]">{row.label}</td>
+                          {row.cells.map((cell, cIdx) => (
+                            <td key={cIdx} className="p-4 sm:p-5 text-[#51463E] leading-relaxed align-top">
+                              {typeof cell.score === 'number' && (
+                                <span
+                                  className={`inline-block font-mono text-[10px] font-bold px-2 py-0.5 rounded mr-1.5 mb-1 ${
+                                    cell.caution
+                                      ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                      : 'bg-[#F8F4EE] text-[#39322D] border border-[rgba(184,169,154,0.4)]'
+                                  }`}
+                                >
+                                  {cell.score}/100
+                                </span>
+                              )}
+                              <div className="text-[11px]">{cell.text}</div>
+                            </td>
+                          ))}
+                          <td className="p-4 sm:p-5">
+                            <span className="font-bold text-emerald-700 font-mono">{leaderText}</span>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1567,7 +2084,7 @@ export const ComparisonsPage: React.FC = () => {
                     Choose {winnerLetter} ({winner.product_title || 'Winning Option'}).
                   </p>
                   <p className="text-[var(--text-3)] leading-relaxed">
-                    Provides the most dependable overall purchase experience for everyday use.
+                    Highest overall multimodal trust across brand provenance, buyer sentiment, price safety, and specs among all {itemsList.length} products.
                   </p>
                 </div>
 
@@ -1576,22 +2093,28 @@ export const ComparisonsPage: React.FC = () => {
                     What makes it better
                   </span>
                   <p className="text-[#39322D] font-semibold">
-                    Fair pricing & lower risk.
+                    Verified corridor &amp; balanced trust.
                   </p>
                   <p className="text-[var(--text-3)] leading-relaxed">
-                    Verified platform fulfillment, genuine seller rating, and {delta > 0 ? `${formatCurrencyINR(delta)} savings` : 'solid value'}.
+                    {safeSavingsVsAlt > 0
+                      ? `Saves ${formatCurrencyINR(safeSavingsVsAlt)} vs next safe verified alternative (price spread ${formatCurrencyINR(delta)} across all options) without steep-discount anomalies.`
+                      : `Avoids uncorroborated extreme discount outliers while keeping stronger brand, review, and seller governance posture.`}
                   </p>
                 </div>
 
                 <div className="p-4 rounded-[16px] bg-[var(--canvas)] border border-[var(--line)] space-y-1.5">
                   <span className="text-[10px] font-mono uppercase text-amber-700 font-bold block">
-                    Main compromise
+                    Data Gaps / Verification Note
                   </span>
                   <p className="text-[#39322D] font-semibold">
-                    Tailored fit.
+                    {criteriaComparison && criteriaComparison.overall_summary.cannot_evaluate_count > 0
+                      ? `${criteriaComparison.overall_summary.cannot_evaluate_count} criterion/criteria lacked full evidence`
+                      : 'Verify physical label & variant details'}
                   </p>
                   <p className="text-[var(--text-3)] leading-relaxed">
-                    Customer feedback suggests checking size chart measurements before final order.
+                    {criteriaComparison && criteriaComparison.overall_summary.unevaluated_labels.length > 0
+                      ? `Unassessed due to missing source data: ${criteriaComparison.overall_summary.unevaluated_labels.join(', ')}.`
+                      : 'Confirm exact color/size variant, warranty coverage, and physical packaging labels upon delivery.'}
                   </p>
                 </div>
               </div>
@@ -1714,7 +2237,7 @@ export const ComparisonsPage: React.FC = () => {
                 <input
                   name="customQuestion"
                   type="text"
-                  placeholder={`Ask about ${titleA} vs ${titleB}...`}
+                  placeholder={`Ask about ${itemsList.map((it, idx) => it.product_title || `Product ${OPTION_LETTERS[idx] || idx + 1}`).slice(0, 3).join(' vs ')}...`}
                   disabled={isAgentThinking}
                   className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--canvas)]/50 border border-[var(--line)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--ring)] text-xs text-[#39322D] placeholder:text-[var(--text-3)] outline-none transition-all"
                 />

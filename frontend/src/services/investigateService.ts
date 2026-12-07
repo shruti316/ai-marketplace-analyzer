@@ -95,6 +95,8 @@ export interface ModalityContribution {
   title: string;
   modality_name: string;
   status: 'EVALUATED' | 'NOT_PROVIDED' | 'UNASSESSED';
+  processing_status?: 'COMPLETED' | 'PARTIAL' | 'UNASSESSED' | 'FAILED';
+  processing_status_label?: string;
   raw_score: number | null;
   delta: number;
   max_pts: number;
@@ -142,15 +144,21 @@ export interface ImageComparisonPair {
   target_index: number;
   target_image_url?: string | null;
   target_source?: string | null;
+  rating?: number | null;
+  review_snippet?: string | null;
+  verified_purchase?: boolean | null;
   best_listing_index: number | null;
   best_listing_image_url?: string | null;
   best_listing_blur_score?: number | null;
   clip_similarity: number | null;
+  structural_similarity?: number | null;
+  palette_color_diff?: number | null;
   foreground_color_diff: number | null;
+  foreground_chroma_diff?: number | null;
   foreground_reliable: boolean;
   color_status: 'ASSESSED' | 'UNASSESSED' | string;
   target_blur_score?: number | null;
-  verdict: 'CONSISTENT' | 'DIFFERENT' | 'CANNOT TELL' | string;
+  verdict: 'Consistent' | 'Minor Differences' | 'Visual Mismatch' | 'Insufficient Evidence' | 'CONSISTENT' | 'DIFFERENT' | 'CANNOT TELL' | string;
   reason: string;
 }
 
@@ -160,9 +168,28 @@ export interface ListingVsBuyerPhotosResult {
   summary: {
     total: number;
     consistent: number;
+    minor_differences?: number;
+    visual_mismatch?: number;
+    insufficient_evidence?: number;
     different: number;
     cannot_tell: number;
   };
+  listing_images?: Array<{ image_url: string; source?: string; sha256?: string }>;
+  buyer_images?: Array<{
+    image_url: string;
+    source?: string;
+    rating?: number | null;
+    review_snippet?: string | null;
+    verified_purchase?: boolean | null;
+    verdict?: string;
+    reason?: string;
+    sha256?: string;
+  }>;
+  listing_images_retrieved_count?: number;
+  buyer_images_retrieved_count?: number;
+  failed_listing_urls_count?: number;
+  failed_buyer_urls_count?: number;
+  skipped_duplicate_or_listing_count?: number;
   thresholds_status: string;
   zero_penalty_applied: boolean;
   note?: string;
@@ -200,6 +227,11 @@ export interface ProductIntelligenceReport {
     primary_image_url: string | null;
     canonical_url?: string;
     slug_identity_conflict?: string;
+    description?: string | null;
+    model_number?: string | null;
+    net_quantity?: string | null;
+    manufacturer?: string | null;
+    country_of_origin?: string | null;
     specifications: Record<string, string>;
     retrieval_timestamp: string;
     provenance: string;
@@ -209,6 +241,7 @@ export interface ProductIntelligenceReport {
   section_3_seller_trust: {
     seller_name: string | null;
     seller_tier: string;
+    verification_status?: 'VERIFIED' | 'PARTIALLY_VERIFIED' | 'UNVERIFIED' | 'INSUFFICIENT_EVIDENCE' | 'FAILED';
     seller_trust_score: number;
     risk_tier: string;
     fulfillment_channel: string | null;
@@ -226,6 +259,8 @@ export interface ProductIntelligenceReport {
       category_corridor_status: string;
       anomaly_explanation: string;
     };
+    governance_signals?: string[];
+    missing_information?: string[];
     supporting_evidence: string[];
     concerning_signals: string[];
     explanation: string;
@@ -323,8 +358,14 @@ export interface ProductIntelligenceReport {
       compliance_status: string;
       detected_text: string | null;
       detected_mrp: string | null;
+      brand_name?: string | null;
+      product_name?: string | null;
       net_quantity: string | null;
       batch_code: string | null;
+      mfg_date?: string | null;
+      expiry_date?: string | null;
+      sku_or_model?: string | null;
+      barcode_findings?: BarcodeFindings | null;
     };
     zero_shot_vision: {
       status: string;
@@ -340,6 +381,25 @@ export interface ProductIntelligenceReport {
       title_consistency_match: boolean | null;
     };
     modality_status_note: string;
+    images_processed_count?: number;
+    gallery_coherence_score?: number | null;
+    duplicate_images_count?: number;
+    near_duplicate_images_count?: number;
+    cv_analysis_score?: number | null;
+    listing_image_sources?: Array<{
+      image_url: string | null;
+      source: string;
+      width?: number | null;
+      height?: number | null;
+      blur_score?: number | null;
+      gate_status?: string | null;
+      dhash?: string | null;
+    }>;
+    input_provenance_summary?: {
+      url_images_count: number;
+      uploaded_images_count: number;
+      buyer_images_count: number;
+    };
     image_comparison?: {
       listing_image_url: string | null;
       reference_image_url: string | null;
@@ -544,8 +604,14 @@ export interface ImageOcrFindings {
   word_count: number | null;
   mean_confidence?: number | null;
   extracted_mrp: number | null;
+  extracted_brand?: string | null;
+  extracted_product_name?: string | null;
+  extracted_model_number?: string | null;
   extracted_net_quantity: string | null;
   extracted_batch_code: string | null;
+  extracted_mfg_date?: string | null;
+  extracted_expiry_date?: string | null;
+  extracted_manufacturer?: string | null;
   compliance_status?: string;
   brand_alignment_status: string;
   brand_confidence?: number | null;
@@ -828,6 +894,22 @@ export const investigateService = {
   async getInvestigationById(id: string): Promise<InvestigationRecord> {
     const response = await apiClient.get<{ success: boolean; data: InvestigationRecord }>(
       `/api/v1/investigations/${id}`
+    );
+    return response.data.data;
+  },
+
+  /**
+   * Compares up to 6 listing photos against up to 6 buyer review / uploaded photos cleanly.
+   */
+  async compareBuyerPhotos(payload: {
+    listing_url?: string;
+    listing_images?: string[];
+    buyer_review_images: string[];
+    buyer_variant_known?: boolean;
+  }): Promise<ListingVsBuyerPhotosResult> {
+    const response = await apiClient.post<ApiResponse<ListingVsBuyerPhotosResult>>(
+      '/api/v1/investigate/compare-buyer-photos',
+      payload
     );
     return response.data.data;
   },

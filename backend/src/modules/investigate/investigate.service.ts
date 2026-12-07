@@ -5,7 +5,7 @@ import { queryOne } from '../../config/database';
 import { trustClient } from '../trust/trust.client';
 import { hfGradioClient } from '../trust/hf_gradio.client';
 import { AppError } from '../../middleware/errorHandler';
-import { neuralVisionService } from './neural_vision_service';
+import { compareListingAndBuyerPhotos, neuralVisionService } from './neural_vision_service';
 import { evaluateListingPackagingConflicts, neuralOcrService } from './neural_ocr_service';
 import { inspectImageBufferHeader } from './ssrf_image_fetcher';
 import { urlRetrieverService, validatePriceAndDiscount } from './url_retriever';
@@ -21,7 +21,8 @@ import {
   InvestigateUrlInput,
   InvestigateImageInput,
   InvestigateAdhocInput,
-  AssistantChatInput
+  AssistantChatInput,
+  CompareBuyerPhotosInput,
 } from './investigate.schemas';
 import { RowDataPacket } from 'mysql2';
 
@@ -466,7 +467,7 @@ export class InvestigateService {
     else if (lower.includes('apple') || lower.includes('iphone')) brand = 'Apple';
     else if (lower.includes('samsung') || lower.includes('galaxy')) brand = 'Samsung';
     else if (lower.includes('oneplus')) brand = 'OnePlus';
-    else if (lower.includes('google') || lower.includes('pixel')) brand = 'Google';
+    else if (/\b(google\s+pixel|pixel\s+\d+|google\s+nest|chromecast)\b/i.test(lower)) brand = 'Google';
     else if (lower.includes('kotty')) brand = 'KOTTY';
     else if (title.split(' ').length > 0 && title.split(' ')[0].length > 2) brand = title.split(' ')[0];
 
@@ -681,6 +682,7 @@ export class InvestigateService {
             imageBase64: input.image_base64,
             expectedBrand: input.canonical_brand,
             expectedSku: input.canonical_product_id,
+            requireVerifiedReference: true,
             timeoutMs: 12000,
           }),
           neuralOcrService.inspectPackaging(
@@ -693,7 +695,7 @@ export class InvestigateService {
             ],
             {
               maxOcrCandidates: 1,
-              timeoutMs: 15000,
+              timeoutMs: 28000,
             }
           ),
         ])
@@ -798,8 +800,14 @@ export class InvestigateService {
         engine_status: ocrEngineStatus,
         detected_text: rawRunText,
         extracted_mrp: parsedMrp,
+        extracted_brand: ocrRes.fields?.brand_name?.normalized_value ?? null,
+        extracted_product_name: ocrRes.fields?.product_name?.normalized_value ?? ocrRes.sku_or_model ?? null,
+        extracted_model_number: ocrRes.sku_or_model ?? null,
         extracted_net_quantity: ocrRes.fields?.net_quantity?.normalized_value ?? null,
         extracted_batch_code: ocrRes.fields?.batch_number?.normalized_value ?? null,
+        extracted_mfg_date: ocrRes.fields?.mfg_or_pkd_date?.normalized_value ?? null,
+        extracted_expiry_date: ocrRes.fields?.expiry_or_best_before?.normalized_value ?? null,
+        extracted_manufacturer: ocrRes.fields?.manufacturer?.normalized_value ?? null,
         compliance_status: ocrRes.compliance_status,
         brand_alignment_status: brandAlignmentStatus,
         word_count: wordCount,
@@ -1087,6 +1095,54 @@ export class InvestigateService {
     }
 
     return synthesizeGroundedAssistantReply(input.query, evidence, input.conversation_history);
+  }
+
+  /**
+   * Compares up to 6 listing photos (from report gallery or URL) against up to 6 manually uploaded
+   * or URL-extracted buyer review photos via multi-crop CLIP + foreground CIELAB comparator.
+   */
+  async compareBuyerPhotos(input: CompareBuyerPhotosInput) {
+    const listingUrls: string[] = [];
+    const preloadedListing: Array<{ image_base64: string; image_url?: string | null }> = [];
+
+    for (const raw of input.listing_images || []) {
+      const trimmed = String(raw || '').trim();
+      if (!trimmed) continue;
+      if (/^https?:\/\//i.test(trimmed)) {
+        listingUrls.push(trimmed);
+      } else {
+        preloadedListing.push({
+          image_base64: trimmed,
+          image_url: trimmed.startsWith('data:') ? trimmed : `data:image/jpeg;base64,${trimmed}`,
+        });
+      }
+    }
+
+    if (listingUrls.length === 0 && preloadedListing.length === 0 && input.listing_url) {
+      try {
+        const extracted = await urlRetrieverService.retrieveAndExtract(input.listing_url);
+        if (extracted.main_image_url) listingUrls.push(extracted.main_image_url);
+        for (const gu of extracted.gallery_images || []) {
+          if (gu && !listingUrls.includes(gu) && listingUrls.length < 6) {
+            listingUrls.push(gu);
+          }
+        }
+      } catch {
+        // Ignore live re-fetch errors cleanly; comparator handles empty listing_images via UNASSESSED
+      }
+    }
+
+    const buyerInputs = (input.buyer_review_images || []).slice(0, 6).map((v) => ({
+      value: v,
+      target_source: /^https?:\/\//i.test(v) ? 'URL_REVIEW_PHOTO' : 'UPLOADED_PHOTO',
+    }));
+
+    return compareListingAndBuyerPhotos({
+      preloadedListing: preloadedListing.slice(0, 6),
+      listingUrls: listingUrls.slice(0, 6),
+      buyerInputs,
+      service: neuralVisionService,
+    });
   }
 }
 

@@ -21,6 +21,7 @@ async function runStage0Tests() {
 
   const resA = await investigateService.inspectImage({
     image_base64: imgAB64,
+    canonical_product_id: '77083PP01',
     canonical_brand: 'Sonata',
     product_title: 'Sonata Analog Watch',
   });

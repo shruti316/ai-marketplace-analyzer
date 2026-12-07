@@ -58,7 +58,7 @@ export const VERIFIED_CORPORATE_MERCHANT_REGISTRY: VerifiedCorporateEntity[] = [
   },
   {
     entity_name: 'Puma Sports India Private Limited',
-    aliases: ['puma sports india private limited', 'puma sports india pvt ltd', 'puma india'],
+    aliases: ['puma sports india private limited', 'puma sports india pvt ltd', 'puma sports india', 'puma india'],
     entity_type: 'DIRECT_BRAND_MANUFACTURER',
     brand_affiliations: ['puma'],
     mca_cin: 'U51909KA2005PTC036735',
@@ -113,6 +113,36 @@ export const VERIFIED_CORPORATE_MERCHANT_REGISTRY: VerifiedCorporateEntity[] = [
     governance_tier: 'AUDITED_CORPORATE_GOVERNANCE',
   },
   {
+    entity_name: 'Cocoblu Retail Limited',
+    aliases: ['cocoblu retail', 'cocoblu retail limited', 'cocoblu retail private limited', 'cocoblu'],
+    entity_type: 'VERIFIED_ENTERPRISE_MERCHANT',
+    brand_affiliations: [],
+    mca_cin: 'U52609DL2021PLC387641',
+    governance_tier: 'AUDITED_CORPORATE_GOVERNANCE',
+  },
+  {
+    entity_name: 'RK World Infocom Private Limited',
+    aliases: ['rk world infocom', 'rk world infocom private limited', 'rk world infocom pvt ltd', 'r k world infocom'],
+    entity_type: 'VERIFIED_ENTERPRISE_MERCHANT',
+    brand_affiliations: [],
+    mca_cin: 'U52190DL2006PTC146868',
+    governance_tier: 'AUDITED_CORPORATE_GOVERNANCE',
+  },
+  {
+    entity_name: 'Clicktech Retail Private Limited',
+    aliases: ['clicktech retail', 'clicktech retail private limited', 'clicktech retail pvt ltd'],
+    entity_type: 'VERIFIED_ENTERPRISE_MERCHANT',
+    brand_affiliations: [],
+    governance_tier: 'AUDITED_CORPORATE_GOVERNANCE',
+  },
+  {
+    entity_name: 'SuperComNet',
+    aliases: ['supercomnet', 'supercom net'],
+    entity_type: 'VERIFIED_ENTERPRISE_MERCHANT',
+    brand_affiliations: [],
+    governance_tier: 'AUDITED_CORPORATE_GOVERNANCE',
+  },
+  {
     entity_name: 'Infiniti Retail Limited (Croma)',
     aliases: ['infiniti retail limited', 'infiniti retail ltd', 'infiniti retail', 'croma'],
     entity_type: 'VERIFIED_ENTERPRISE_MERCHANT',
@@ -123,21 +153,46 @@ export const VERIFIED_CORPORATE_MERCHANT_REGISTRY: VerifiedCorporateEntity[] = [
 ];
 
 /**
+ * Normalizes trailing Indian corporate legal suffixes for reliable entity comparison.
+ */
+function normalizeCorporateName(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[.,]/g, ' ')
+    .replace(/\b(?:private\s+limited|pvt\s+ltd|limited|ltd|llp)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
  * Searches the verified corporate registry for a matching entity by name or alias.
  */
 export function findVerifiedCorporateEntity(sellerName?: string | null): VerifiedCorporateEntity | null {
   if (!sellerName || !sellerName.trim()) return null;
   const sLower = sellerName.toLowerCase().trim();
+  const sNorm = normalizeCorporateName(sellerName);
 
   // Explicit check against generic placeholders
-  if (sLower === 'marketplace seller' || sLower === 'third-party marketplace seller' || sLower === 'third-party merchant') {
+  if (
+    sLower === 'marketplace seller' ||
+    sLower === 'third-party marketplace seller' ||
+    sLower === 'third-party merchant' ||
+    sLower === 'third party merchant'
+  ) {
     return null;
   }
 
   for (const entity of VERIFIED_CORPORATE_MERCHANT_REGISTRY) {
-    if (sLower === entity.entity_name.toLowerCase()) return entity;
+    const eLower = entity.entity_name.toLowerCase();
+    const eNorm = normalizeCorporateName(entity.entity_name);
+    if (sLower === eLower || (sNorm.length >= 6 && sNorm === eNorm)) return entity;
     for (const alias of entity.aliases) {
-      if (sLower === alias || sLower.includes(alias)) {
+      const aNorm = normalizeCorporateName(alias);
+      if (
+        sLower === alias ||
+        sLower.includes(alias) ||
+        (sNorm.length >= 6 && aNorm.length >= 6 && (sNorm === aNorm || (aNorm.length >= 10 && sNorm.includes(aNorm))))
+      ) {
         return entity;
       }
     }
@@ -145,9 +200,17 @@ export function findVerifiedCorporateEntity(sellerName?: string | null): Verifie
   return null;
 }
 
+export type SellerVerificationStatus =
+  | 'VERIFIED'
+  | 'PARTIALLY_VERIFIED'
+  | 'UNVERIFIED'
+  | 'INSUFFICIENT_EVIDENCE'
+  | 'FAILED';
+
 export interface SellerTrustAssessment {
   seller_name: string | null;
   seller_tier: 'DIRECT_BRAND_FLAGSHIP' | 'AUTHORIZED_PLATFORM_FLAGSHIP' | 'VERIFIED_MARKETPLACE_MERCHANT' | 'INDEPENDENT_RETAIL_SELLER' | 'UNVERIFIED_THIRD_PARTY_SELLER';
+  verification_status: SellerVerificationStatus;
   seller_trust_score: number; // 0 - 100
   risk_tier: 'LOW' | 'MODERATE' | 'HIGH';
   fulfillment_channel: string | null;
@@ -157,6 +220,8 @@ export interface SellerTrustAssessment {
     total_ratings_estimate: string;
     is_rating_satisfactory: boolean;
   };
+  governance_signals: string[];
+  missing_information: string[];
   supporting_evidence: string[];
   concerning_signals: string[];
   explanation: string;
@@ -183,13 +248,15 @@ export class SellerTrustService {
     const brandLower = (product.brand || '').toLowerCase().trim();
 
     // 1. Direct DTC brand domain check (e.g. decathlon.in selling Decathlon, nike.com selling Nike)
+    // Never treat marketplace domain names themselves ("amazon", "flipkart", "myntra", "ajio") as DTC brands.
+    const MARKETPLACE_DOMAINS = new Set(['amazon', 'flipkart', 'myntra', 'ajio', 'meesho', 'nykaa', 'tatacliq', 'croma', 'generic']);
     let isDirectDtcDomain = false;
     if (listingUrl) {
       try {
         const parsed = new URL(listingUrl);
         const hostClean = parsed.hostname.toLowerCase().replace(/[^a-z0-9]/g, '');
         const brandClean = brandLower.replace(/[^a-z0-9]/g, '');
-        if (brandClean.length >= 3 && hostClean.includes(brandClean)) {
+        if (brandClean.length >= 3 && !MARKETPLACE_DOMAINS.has(brandClean) && hostClean.includes(brandClean)) {
           isDirectDtcDomain = true;
         }
       } catch {
@@ -313,10 +380,52 @@ export class SellerTrustService {
     }
 
     const finalScore = Math.max(10, Math.min(100, score));
+    const governanceSignals: string[] = [];
+    const missingInfo: string[] = [];
+
+    if (isDirectBrand) {
+      governanceSignals.push(
+        matchedEntity?.mca_cin
+          ? `Verified Direct Brand Entity (${matchedEntity.entity_name} · MCA CIN ${matchedEntity.mca_cin})`
+          : `Verified Direct DTC Brand Domain (${product.brand})`
+      );
+    } else if (isPlatformManaged) {
+      governanceSignals.push(
+        matchedEntity?.mca_cin
+          ? `Audited Enterprise Marketplace Retailer (${matchedEntity.entity_name} · MCA CIN ${matchedEntity.mca_cin})`
+          : `Audited Enterprise Marketplace Retailer (${matchedEntity?.entity_name || sName})`
+      );
+    } else if (hasExplicitSeller) {
+      missingInfo.push('Corporate registration (MCA CIN / GSTIN) is not independently linked for this merchant.');
+    } else {
+      missingInfo.push('Merchant identity was not exposed on the listing HTML.');
+    }
+
+    if (isPlatformFulfilled) {
+      governanceSignals.push(`Platform-managed logistics & dispute coverage (${product.fulfillment_type})`);
+    } else {
+      missingInfo.push('Platform-managed fulfillment (FBA / F-Assured) indicator not detected.');
+    }
+
+    if (rating !== null) {
+      governanceSignals.push(`Seller rating ${rating.toFixed(1)}/5.0 observed (${isSatisfactory ? 'satisfactory' : 'below threshold'})`);
+    } else {
+      missingInfo.push('Dedicated seller storefront rating not exposed on listing page.');
+    }
+
+    const verificationStatus: SellerVerificationStatus =
+      isDirectBrand || isPlatformManaged
+        ? 'VERIFIED'
+        : !hasExplicitSeller
+        ? 'INSUFFICIENT_EVIDENCE'
+        : isPlatformFulfilled || isSatisfactory
+        ? 'PARTIALLY_VERIFIED'
+        : 'UNVERIFIED';
 
     return {
       seller_name: hasExplicitSeller ? (sName as string) : null,
       seller_tier: tier,
+      verification_status: verificationStatus,
       seller_trust_score: finalScore,
       risk_tier: riskTier,
       fulfillment_channel: product.fulfillment_type || null,
@@ -326,15 +435,17 @@ export class SellerTrustService {
         total_ratings_estimate: isDirectBrand ? 'Official Brand Channel' : isPlatformManaged ? 'Verified Enterprise Merchant' : hasExplicitSeller ? 'Active Merchant Profile' : 'Unassessed / Not Extracted',
         is_rating_satisfactory: isSatisfactory,
       },
+      governance_signals: governanceSignals,
+      missing_information: missingInfo,
       supporting_evidence: supporting,
       concerning_signals: concerning,
       explanation: isDirectBrand
-        ? `Seller '${sName || product.brand}' is a verified official brand distribution channel. 100% authentic inventory dispatch with direct manufacturer warranty.`
+        ? `Seller '${sName || product.brand}' is a verified official brand distribution channel. Authentic inventory dispatch with manufacturer warranty.`
         : isPlatformManaged
-        ? `Seller '${sName}' operates with audited enterprise corporate governance. Platform-managed fulfillment guarantees low risk of counterfeit dispatch.`
+        ? `Seller '${sName}' operates as an audited enterprise marketplace merchant. Platform-managed fulfillment provides return protection and verified corporate governance.`
         : hasExplicitSeller
-        ? `Seller '${sName}' is an independent third-party merchant. Lacks independent corporate verification; neutral baseline applied (zero trust delta). Verify merchant credentials before purchasing.`
-        : 'Seller information could not be automatically extracted from this listing. Neutral baseline applied (zero trust delta); verify merchant credentials manually.',
+        ? `Seller '${sName}' is an independent marketplace merchant. Corporate CIN/GSTIN could not be verified externally, so missing verification fields are treated neutrally (zero score penalty).`
+        : 'Seller information could not be extracted from this listing. Missing seller evidence is treated neutrally (zero score penalty).',
     };
   }
 }

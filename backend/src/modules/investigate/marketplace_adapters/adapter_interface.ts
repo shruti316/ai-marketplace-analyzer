@@ -130,6 +130,14 @@ export interface ExtractedProductData {
   main_image_url?: string;
   gallery_images: string[];
   review_images?: string[];
+  review_images_note?: string;
+  review_image_records?: Array<{
+    image_url: string;
+    source: string;
+    rating?: number | null;
+    review_snippet?: string | null;
+    verified_purchase?: boolean | null;
+  }>;
   specs: Record<string, string>;
   variants?: Array<{ name: string; value: string; sku?: string }>;
   provenance_map?: Record<string, FieldProvenance<any>>;

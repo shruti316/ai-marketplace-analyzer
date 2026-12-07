@@ -32,8 +32,8 @@ export interface MultiProductRadarChartProps {
 }
 
 const PALETTE = [
-  { stroke: '#7A5448', fill: '#7A5448', name: 'Plum (Winner)' },
-  { stroke: '#7A5448', fill: '#7A5448', name: 'Heather Rose' },
+  { stroke: '#7A5448', fill: '#7A5448', name: 'Espresso' },
+  { stroke: '#3B5B8C', fill: '#3B5B8C', name: 'Slate Indigo' },
   { stroke: '#5B7D65', fill: '#5B7D65', name: 'Emerald' },
   { stroke: '#B88641', fill: '#B88641', name: 'Amber' },
   { stroke: '#B65D4F', fill: '#B65D4F', name: 'Coral' },

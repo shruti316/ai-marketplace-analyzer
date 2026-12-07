@@ -112,7 +112,16 @@ export const pipelineInvestigationSchema = z.object({
     z.string().max(15 * 1024 * 1024, 'Payload exceeds 15MB limit').optional()
   ),
   packaging_images: z.array(z.string().max(15 * 1024 * 1024)).max(6).optional(),
-  buyer_review_images: z.array(z.string().max(15 * 1024 * 1024)).max(6).optional(),
+  buyer_review_images: z.array(
+    z.union([
+      z.string().max(15 * 1024 * 1024),
+      z.object({
+        image_base64: z.string().max(15 * 1024 * 1024).optional(),
+        image_url: z.string().max(2048).optional(),
+        source: z.string().max(80).optional(),
+      }),
+    ])
+  ).max(6).optional(),
   review_images: z.array(z.string().max(2048)).max(6).optional(),
   product_title: z.preprocess(sanitizeString, z.string().max(500).optional()),
   brand: z.preprocess(sanitizeString, z.string().max(100).optional()),
@@ -139,3 +148,15 @@ export const pipelineInvestigationSchema = z.object({
 });
 
 export type PipelineInvestigationInput = z.infer<typeof pipelineInvestigationSchema>;
+
+export const compareBuyerPhotosSchema = z.object({
+  listing_url: z.preprocess(
+    sanitizeUrl,
+    z.string().url('Must be a valid listing URL').max(2000).optional()
+  ),
+  listing_images: z.array(z.string().max(15 * 1024 * 1024)).max(6).optional().default([]),
+  buyer_review_images: z.array(z.string().max(15 * 1024 * 1024)).min(1, 'At least 1 buyer photo is required').max(6),
+  buyer_variant_known: z.boolean().optional().default(false),
+});
+
+export type CompareBuyerPhotosInput = z.infer<typeof compareBuyerPhotosSchema>;

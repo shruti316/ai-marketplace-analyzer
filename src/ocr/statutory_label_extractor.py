@@ -215,9 +215,32 @@ class StatutoryLabelExtractor:
     ISI_CML_RE = re.compile(r"\b(CM/L-\d{7,10})\b", re.IGNORECASE)
     AYUSH_RE = re.compile(r"\b([A-Za-z]{2,10}/Ayu(?:r)?-[A-Z0-9/\-]{3,16})\b|(?:ayush\s*(?:lic\.?\s*no\.?)?|mfg\.?\s*lic\.?\s*no\.?)\s*[:.\-#\s]*([A-Z][A-Z0-9/\-]{4,24})", re.IGNORECASE)
 
-    # SKU / Model (helpful auxiliary reference)
+    # SKU / Model, Brand Name & Product Name (auxiliary packaging cues)
     SKU_MODEL_RE = re.compile(
-        r"\b(?:model(?:\s*no\.?)?|sku|item\s*code|art(?:icle)?\s*no\.?)\s*[:.\-]?\s*([A-Z0-9][A-Z0-9/\-]{2,20})",
+        r"\b(?:model(?:\s*no\.?)?|sku|item\s*code|art(?:icle)?\s*no\.?|style\s*(?:code|no\.?)?)\s*[:.\-]?\s*([A-Z0-9][A-Z0-9/\-]{2,20})",
+        re.IGNORECASE,
+    )
+    BRAND_EXPLICIT_RE = re.compile(
+        r"\b(?:brand(?:\s*name)?|trademark|tm)\s*[:.\-]\s*([A-Za-z0-9][A-Za-z0-9 &'\-\.]{1,40})(?=\n|$|[|,;])",
+        re.IGNORECASE,
+    )
+    KNOWN_PACKAGING_BRANDS = [
+        "Britannia", "Parle", "Amul", "Nestle", "Maggi", "Cadbury", "Dabur", "Patanjali",
+        "Himalaya", "Nivea", "Garnier", "Cetaphil", "Minimalist", "Plum", "Mamaearth",
+        "Brooke Bond", "Red Label", "Lipton", "Taj Mahal", "Nescafe", "Bru", "Bournvita", "Horlicks", "Kissan",
+        "Haldiram", "Sunfeast", "Aashirvaad", "Tata", "Saffola", "Fortune", "Surf Excel",
+        "Ariel", "Tide", "Dettol", "Savlon", "Colgate", "Pepsodent", "Sensodyne",
+        "Nike", "Adidas", "Puma", "Reebok", "Bata", "Red Tape", "Campus", "Sparx", "Bruton", "Woodland", "Wildcraft", "Asian",
+        "Titan", "Sonata", "Fastrack", "Casio", "Timex", "boAt", "Sony", "JBL",
+        "Samsung", "Apple", "OnePlus", "Realme", "Noise", "Fire-Boltt", "Zebronics",
+        "Kiehls", "L'Oreal", "Maybelline", "Lakme", "Nykaa", "Ponds", "Vaseline",
+    ]
+    PRODUCT_NAME_EXPLICIT_RE = re.compile(
+        r"\b(?:product(?:\s*name)?|item\s*name|commodity|generic\s*name|name\s*of\s*commodity)\s*[:.\-]\s*([A-Za-z0-9][^\n]{3,80})",
+        re.IGNORECASE,
+    )
+    COUNTRY_OF_ORIGIN_RE = re.compile(
+        r"(?:\bcountry\s*of\s*origin\s*[:.\-]?\s*([A-Za-z][A-Za-z\s]{2,28})|\bmade\s+in\s+(India|Vietnam|China|Indonesia|Bangladesh|Germany|USA|U\.S\.A\.?|Japan|Taiwan|Thailand|Malaysia|Italy|Spain|Turkey)\b)",
         re.IGNORECASE,
     )
 
@@ -624,13 +647,22 @@ class StatutoryLabelExtractor:
             qty_norm = re.sub(r"\s+", " ", m.group(1).strip())
             qty_valid = True
 
-        # 4. Manufacturer (prioritize explicit manufacturer before marketer fallback)
+        # 4. Manufacturer (prioritize explicit manufacturer before marketer/corporate-entity fallback)
         mfg_raw, mfg_norm, mfg_valid = None, None, False
         m = cls.MFG_ONLY_RE.search(clean) or cls.MFG_ENTITY_RE.search(clean)
         if m:
             mfg_raw = m.group(0).strip()
             mfg_norm = re.sub(r"\s+", " ", m.group(1)).strip(" .,:;-")
             mfg_valid = len(mfg_norm) >= 4
+        else:
+            corp_m = re.search(
+                r"\b([A-Z][A-Za-z0-9 &'\-\.]{2,50}\s+(?:Private\s+Limited|Pvt\.?\s+Ltd\.?|Limited|LLP))\b",
+                clean,
+            )
+            if corp_m:
+                mfg_raw = corp_m.group(0).strip()
+                mfg_norm = re.sub(r"\s+", " ", corp_m.group(1)).strip(" .,:;-")
+                mfg_valid = len(mfg_norm) >= 6
 
         # 5. Packer
         pk_raw, pk_norm, pk_valid = None, None, False
@@ -763,11 +795,47 @@ class StatutoryLabelExtractor:
         else:
             lic_raw, lic_norm, lic_valid = None, None, False
 
-        # Auxiliary SKU
+        # Auxiliary SKU / Model, Brand Name & Product Name
         sku_m = cls.SKU_MODEL_RE.search(clean)
         sku_or_model = sku_m.group(1).strip() if sku_m else None
 
+        brand_raw, brand_norm, brand_valid = None, None, False
+        bm_exp = cls.BRAND_EXPLICIT_RE.search(search_corpus)
+        if bm_exp:
+            brand_raw = bm_exp.group(0).strip()
+            brand_norm = bm_exp.group(1).strip()
+            brand_valid = len(brand_norm) >= 2
+        else:
+            for kb in cls.KNOWN_PACKAGING_BRANDS:
+                if re.search(rf"\b{re.escape(kb)}\b", clean, re.IGNORECASE):
+                    brand_raw = kb
+                    brand_norm = kb
+                    brand_valid = True
+                    break
+
+        prod_raw, prod_norm, prod_valid = None, None, False
+        pm_exp = cls.PRODUCT_NAME_EXPLICIT_RE.search(search_corpus)
+        if pm_exp:
+            prod_raw = pm_exp.group(0).strip()
+            prod_norm = pm_exp.group(1).strip().rstrip(".,;:")
+            prod_valid = len(prod_norm) >= 3
+        elif sku_or_model:
+            prod_raw = sku_m.group(0).strip() if sku_m else sku_or_model
+            prod_norm = sku_or_model
+            prod_valid = True
+
+        coo_raw, coo_norm, coo_valid = None, None, False
+        cm_exp = cls.COUNTRY_OF_ORIGIN_RE.search(search_corpus)
+        if cm_exp:
+            coo_raw = cm_exp.group(0).strip()
+            coo_val = next((g for g in cm_exp.groups() if g), "").strip().rstrip(".,;:|")
+            if coo_val:
+                coo_norm = coo_val.title()
+                coo_valid = len(coo_norm) >= 3
+
         fields = {
+            "brand_name": build_field("brand_name", brand_raw, brand_norm, brand_valid),
+            "product_name": build_field("product_name", prod_raw, prod_norm, prod_valid),
             "mrp": build_field(
                 "mrp",
                 mrp_raw,
@@ -783,6 +851,7 @@ class StatutoryLabelExtractor:
             "manufacturer": build_field("manufacturer", mfg_raw, mfg_norm, mfg_valid),
             "packer": build_field("packer", pk_raw, pk_norm, pk_valid),
             "importer": build_field("importer", imp_raw, imp_norm, imp_valid),
+            "country_of_origin": build_field("country_of_origin", coo_raw, coo_norm, coo_valid),
             "mfg_or_pkd_date": build_field(
                 "mfg_or_pkd_date",
                 dt_raw,
@@ -817,7 +886,7 @@ class StatutoryLabelExtractor:
         )
         applicable_missing = [
             k for k, f in fields.items()
-            if k not in ("inclusive_of_taxes", "expiry_or_best_before") and f.applicable_for_category and f.normalized_value is None
+            if k not in ("inclusive_of_taxes", "expiry_or_best_before", "brand_name", "product_name", "country_of_origin") and f.applicable_for_category and f.normalized_value is None
         ]
 
         if not clean or len(clean) <= 3:

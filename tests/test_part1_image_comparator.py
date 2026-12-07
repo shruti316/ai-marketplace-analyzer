@@ -70,11 +70,15 @@ def test_consistent_and_different_variant_without_saying_fake():
     )
     assert res["status"] == "ASSESSED"
     assert res["zero_penalty_applied"] is True
-    assert res["summary"] == {"total": 2, "consistent": 1, "different": 1, "cannot_tell": 0}
+    assert res["summary"]["total"] == 2
+    assert res["summary"]["consistent"] == 1
+    assert res["summary"]["visual_mismatch"] == 1
+    assert res["summary"]["different"] == 1
+    assert res["summary"]["insufficient_evidence"] == 0
 
     p0, p1 = res["pairs"][0], res["pairs"][1]
-    assert p0["verdict"] == "CONSISTENT"
-    assert p1["verdict"] == "DIFFERENT"
+    assert p0["verdict"] == "Consistent"
+    assert p1["verdict"] == "Visual Mismatch"
     assert "may be a different variant" in p1["reason"].lower()
     assert "fake" not in p1["reason"].lower()
     assert "counterfeit" not in p1["reason"].lower()
@@ -108,9 +112,9 @@ def test_unreliable_foreground_packaging_and_missing_photos_behave_safely():
         ],
         clip_engine=engine,
     )
-    assert res["summary"]["cannot_tell"] == 3
+    assert res["summary"]["insufficient_evidence"] == 3
     for pair in res["pairs"]:
-        assert pair["verdict"] == "CANNOT TELL"
+        assert pair["verdict"] == "Insufficient Evidence"
         if pair["target_index"] == 0:
             assert pair["color_status"] == "UNASSESSED"
             assert pair["foreground_color_diff"] is None
@@ -136,3 +140,57 @@ def test_calibration_folder_script_runs(tmp_path: Path):
     )
     assert "pair_demo" in proc.stdout
     assert "sim=" in proc.stdout and "color_diff=" in proc.stdout and "verdict=" in proc.stdout
+
+
+def test_gallery_duplicates_verified_reference_and_ocr_brand_model():
+    import base64
+    from src.cv.clip_onnx_inference import ClipVisionInferenceEngine
+    from src.ocr.statutory_label_extractor import StatutoryLabelExtractor
+
+    engine = ClipVisionInferenceEngine()
+    img_a = _to_png_bytes(_draw_shoe_product((28, 42, 130)))
+    img_b = _to_png_bytes(_draw_shoe_product((28, 42, 130)))
+    img_c = _to_png_bytes(_draw_shoe_product((180, 40, 40)))
+
+    def _to_b64(raw: bytes) -> str:
+        return "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
+
+    # 1. Standalone gallery evaluation checks duplicates (img_a == img_b) & verified-only reference rule
+    gallery_res = engine.evaluate_listing_gallery(
+        [
+            {"image_base64": _to_b64(img_a), "source": "LISTING_URL"},
+            {"image_base64": _to_b64(img_b), "source": "LISTING_URL"},
+            {"image_base64": _to_b64(img_c), "source": "UPLOADED_PHOTO"},
+        ],
+        expected_brand="UnknownTestBrand",
+    )
+    assert gallery_res["images_processed"] == 3
+    assert gallery_res["duplicate_images_count"] >= 1
+    assert 0 <= gallery_res["cv_analysis_score"] <= 100
+    assert gallery_res["primary_result"]["visual_alignment"]["verdict"] == "REFERENCE_UNAVAILABLE"
+
+    # 2. OCR extracts brand_name and product_name cleanly when present
+    ocr_out = StatutoryLabelExtractor.extract(
+        raw_text="Brooke Bond Tea\nHindustan Unilever Limited\nBrand: PUMA\nProduct: Smash V2 Unisex Sneaker (365215-01)\nMRP: Rs. 4,499 (Incl. of all taxes)\nNet Qty: 1 Pair",
+        lines=[
+            {"text": "Brooke Bond Tea", "confidence": 0.91},
+            {"text": "Hindustan Unilever Limited", "confidence": 0.90},
+            {"text": "Brand: PUMA", "confidence": 0.92},
+            {"text": "Product: Smash V2 Unisex Sneaker (365215-01)", "confidence": 0.90},
+            {"text": "MRP: Rs. 4,499 (Incl. of all taxes)", "confidence": 0.95},
+            {"text": "Net Qty: 1 Pair", "confidence": 0.91},
+        ],
+    )
+    assert ocr_out["fields"]["brand_name"]["validation_status"] != "NOT_VISIBLE_ON_IMAGE"
+    assert ocr_out["fields"]["manufacturer"]["normalized_value"] == "Hindustan Unilever Limited"
+    assert ocr_out["fields"]["product_name"]["normalized_value"] is not None
+    assert ocr_out["fields"]["mrp"]["normalized_value"] is not None
+
+    # 3. 6 listing vs 6 buyer photos comparison preserves 6+6 bounds and palette_color_diff metric
+    six_listing = [{"bytes": _to_png_bytes(_draw_shoe_product((28, 42, 130 + i)))} for i in range(6)]
+    six_buyers = [{"bytes": _to_png_bytes(_draw_shoe_product((30, 44, 132 + i)))} for i in range(6)]
+    cmp_6 = compare_image_sets(listing_images=six_listing, target_images=six_buyers, clip_engine=_StubClipEngine())
+    assert cmp_6["status"] == "ASSESSED"
+    assert cmp_6["summary"]["total"] == 6
+    assert len(cmp_6["pairs"]) == 6
+    assert cmp_6["pairs"][0].get("palette_color_diff") is not None

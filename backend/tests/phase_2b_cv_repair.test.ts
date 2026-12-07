@@ -30,38 +30,20 @@ describe('Phase 2B — Computer Vision Identity, Reference URL & Real CLIP Verif
     assert.strictEqual(s6.image_uploaded, true);
     assert.strictEqual(s6.zero_shot_vision.predicted_category, 'Footwear');
 
-    if (s6.image_comparison?.visual_match_verdict === 'VISUAL_SIMILARITY_ONLY') {
-      assert.strictEqual(
-        s6.zero_shot_vision.predicted_brand,
-        null,
-        'Nearest-neighbor brand (Guava) must NEVER populate predicted_brand under VISUAL_SIMILARITY_ONLY'
-      );
-      assert.strictEqual(
-        s6.zero_shot_vision.identity_verification_status,
-        'UNVERIFIED_VISUAL_SIMILARITY_ONLY'
-      );
-      assert.ok(
-        s6.zero_shot_vision.matched_reference_brand,
-        'matched_reference_brand should preserve nearest catalog neighbor separately'
-      );
-    }
-
-    const refUrl = s6.image_comparison?.reference_image_url;
-    if (refUrl !== null && refUrl !== undefined) {
-      assert.ok(
-        refUrl.startsWith('http://') || refUrl.startsWith('https://') || refUrl.startsWith('/api/'),
-        `reference_image_url must be a real image URL or asset endpoint, got: ${refUrl}`
-      );
-      assert.ok(
-        !refUrl.includes('OFFICIAL_CATALOG_ASSET') &&
-        !refUrl.includes('OFFICIAL_MANUFACTURER_ASSET') &&
-        !refUrl.includes('AUTHORIZED_MARKETPLACE_ARCHIVE'),
-        `reference_image_url must never contain source_authority label: ${refUrl}`
-      );
-    }
-    assert.ok(s6.image_comparison?.reference_authority, 'reference_authority must be preserved separately');
-    assert.ok(s6.image_comparison?.reference_image_hash?.length === 64, 'reference_image_hash must be SHA-256');
-    assert.ok(s6.image_comparison?.reference_product_identity, 'reference_product_identity must be populated');
+    assert.strictEqual(
+      s6.zero_shot_vision.predicted_brand,
+      null,
+      'Unverified catalog nearest-neighbor (Guava) must NEVER leak into predicted_brand'
+    );
+    assert.strictEqual(
+      s6.zero_shot_vision.identity_verification_status,
+      'REFERENCE_UNAVAILABLE'
+    );
+    assert.ok(
+      !s6.image_comparison,
+      'image_comparison must remain absent when no verified matching reference SKU exists'
+    );
+    assert.ok((s6.images_processed_count ?? 0) >= 1, 'Multi-image gallery CV inspection must process images');
   });
 
   it('2. Reference Image Resolver: never substitutes source_authority, product HTML links, or UNAVAILABLE entries for an image URL', () => {

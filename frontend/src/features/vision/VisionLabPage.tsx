@@ -211,29 +211,77 @@ export const VisionLabPage: React.FC = () => {
         </div>
 
         {result && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-[#E8DED3] text-xs">
-            <div className="p-3 rounded-xl bg-[#F8F4EE] border border-[#E8DED3]">
-              <div className="font-mono text-[11px] text-[#6F635B]">Dimensions</div>
-              <div className="font-bold text-[#39322D] mt-0.5">{dimsText}</div>
-            </div>
-            <div className="p-3 rounded-xl bg-[#F8F4EE] border border-[#E8DED3]">
-              <div className="font-mono text-[11px] text-[#6F635B]">Laplacian Blur</div>
-              <div className="font-bold text-[#39322D] mt-0.5">
-                {typeof result.quality_findings.blur_score === 'number'
-                  ? result.quality_findings.blur_score.toFixed(1)
-                  : 'UNASSESSED'}
+          <div className="space-y-3 pt-2 border-t border-[#E8DED3] text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="p-3 rounded-xl bg-[#F8F4EE] border border-[#E8DED3]">
+                <div className="font-mono text-[11px] text-[#6F635B]">Dimensions</div>
+                <div className="font-bold text-[#39322D] mt-0.5">{dimsText}</div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#F8F4EE] border border-[#E8DED3]">
+                <div className="font-mono text-[11px] text-[#6F635B]">Laplacian Blur</div>
+                <div className="font-bold text-[#39322D] mt-0.5">
+                  {typeof result.quality_findings.blur_score === 'number'
+                    ? result.quality_findings.blur_score.toFixed(1)
+                    : 'UNASSESSED'}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#F8F4EE] border border-[#E8DED3]">
+                <div className="font-mono text-[11px] text-[#6F635B]">OCR Words</div>
+                <div className="font-bold text-[#39322D] mt-0.5">
+                  {result.ocr_findings.word_count !== null ? result.ocr_findings.word_count : 'UNASSESSED'}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#F8F4EE] border border-[#E8DED3]">
+                <div className="font-mono text-[11px] text-[#6F635B]">OCR Compliance</div>
+                <div className="font-bold text-[#39322D] mt-0.5 truncate">
+                  {result.ocr_findings.compliance_status || 'UNASSESSED'}
+                </div>
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#F8F4EE] border border-[#E8DED3]">
-              <div className="font-mono text-[11px] text-[#6F635B]">OCR Words</div>
-              <div className="font-bold text-[#39322D] mt-0.5">
-                {result.ocr_findings.word_count !== null ? result.ocr_findings.word_count : 'UNASSESSED'}
+
+            <div className="p-3.5 rounded-xl bg-[#F8F4EE]/70 border border-[#E8DED3]">
+              <div className="font-mono text-[10px] uppercase text-[#6F635B] font-semibold mb-2">
+                Extracted Packaging Label Fields (Source: Uploaded Photograph)
               </div>
-            </div>
-            <div className="p-3 rounded-xl bg-[#F8F4EE] border border-[#E8DED3]">
-              <div className="font-mono text-[11px] text-[#6F635B]">OCR Compliance</div>
-              <div className="font-bold text-[#39322D] mt-0.5 truncate">
-                {result.ocr_findings.compliance_status || 'UNASSESSED'}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 gap-2.5 text-[11px]">
+                {[
+                  { key: 'brand_name', label: 'Brand Name', val: result.ocr_findings.extracted_brand || result.ocr_findings.statutory_fields?.brand_name?.normalized_value },
+                  { key: 'product_name', label: 'Product Name', val: result.ocr_findings.extracted_product_name || result.ocr_findings.statutory_fields?.product_name?.normalized_value },
+                  { key: 'sku_or_model', label: 'Model Number', val: result.ocr_findings.extracted_model_number },
+                  { key: 'mrp', label: 'MRP', val: result.ocr_findings.extracted_mrp ? `₹${result.ocr_findings.extracted_mrp}` : result.ocr_findings.statutory_fields?.mrp?.normalized_value },
+                  { key: 'net_quantity', label: 'Net Quantity', val: result.ocr_findings.extracted_net_quantity || result.ocr_findings.statutory_fields?.net_quantity?.normalized_value },
+                  { key: 'batch_number', label: 'Batch Number', val: result.ocr_findings.extracted_batch_code || result.ocr_findings.statutory_fields?.batch_number?.normalized_value },
+                  { key: 'mfg_or_pkd_date', label: 'Mfg / Packing Date', val: result.ocr_findings.extracted_mfg_date || result.ocr_findings.statutory_fields?.mfg_or_pkd_date?.normalized_value },
+                  { key: 'expiry_or_best_before', label: 'Expiry / Best Before', val: result.ocr_findings.extracted_expiry_date || result.ocr_findings.statutory_fields?.expiry_or_best_before?.normalized_value },
+                  { key: 'manufacturer', label: 'Manufacturer', val: result.ocr_findings.extracted_manufacturer || result.ocr_findings.statutory_fields?.manufacturer?.normalized_value },
+                ].map((f) => {
+                  const sf = result.ocr_findings.statutory_fields?.[f.key];
+                  const rawSt = sf?.validation_status;
+                  const conf = typeof sf?.confidence === 'number' ? sf.confidence : null;
+                  const isNA = rawSt === 'NOT_APPLICABLE_FOR_CATEGORY' || sf?.applicable_for_category === false;
+                  const isLow = !isNA && (rawSt === 'UNREADABLE_LOW_CONFIDENCE' || (Boolean(f.val) && conf !== null && conf > 0 && conf < 0.6));
+                  const stateLabel = isNA ? 'Not Applicable' : isLow ? 'Low Confidence' : f.val ? 'Detected' : 'Not Detected';
+                  const pillCls = isNA
+                    ? 'bg-[#F8F4EE] text-[#6F635B] border-[#E8DED3]'
+                    : isLow
+                    ? 'bg-[#F5E9D3] text-[#7F531D] border-[#E5CFA8]'
+                    : f.val
+                    ? 'bg-[#DCE3D8] text-[#35543E] border-[#C1D0BC]'
+                    : 'bg-white text-[#8C7B6E] border-[#E8DED3]';
+                  return (
+                    <div key={f.label} className="p-2.5 rounded-lg bg-white border border-[#E8DED3] flex flex-col justify-between gap-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-mono text-[#6F635B]">{f.label}</span>
+                        <span className={`text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded border ${pillCls}`}>
+                          {stateLabel}
+                        </span>
+                      </div>
+                      <span className={`font-semibold ${f.val ? 'text-[#39322D]' : 'italic font-normal text-[#8C7B6E]'}`}>
+                        {f.val || 'Not detected'}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>

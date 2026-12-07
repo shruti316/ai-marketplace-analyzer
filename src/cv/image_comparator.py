@@ -1,12 +1,12 @@
 """
-Pairwise Product Image Comparator (CLIP ViT-B/32 Cosine Similarity + Foreground Colour Difference).
+Pairwise Product Image Comparator (Multi-Crop CLIP ViT-B/32 + Foreground Colour & Structural Features).
 
 Guarantees:
 - Never invents metrics or claims counterfeiting/fraud.
 - Missing images or missing CLIP runtime return UNASSESSED with zero penalty.
-- Unrelated, packaging-only, close-up, unreliable-quality, or unreliable-foreground photos return CANNOT TELL.
+- Tolerates different backgrounds, camera angles, lighting, and normal quality variation.
 - Foreground colour is never judged when foreground extraction fails.
-- Colour differences without known buyer variant explicitly note "may be a different variant".
+- Uses evidence-based verdicts: Consistent, Minor Differences, Visual Mismatch, Insufficient Evidence.
 """
 
 import argparse
@@ -31,14 +31,18 @@ from src.ocr.packaging_classifier import PackagingImageClassifier
 
 
 PROVISIONAL_COMPARATOR_THRESHOLDS: Dict[str, Any] = {
-    "blur_min_fixed_800": 45.0,
-    "min_side_px": 160,
-    "clip_same_view_min": 0.72,
-    "fg_min_ratio": 0.06,
-    "fg_max_ratio": 0.80,
-    "fg_bg_sep_min": 8.0,
-    "fg_color_delta_e_threshold": 22.0,
+    "blur_min_fixed_800": 20.0,
+    "min_side_px": 96,
+    "clip_consistent_min": 0.74,
+    "clip_minor_diff_min": 0.56,
+    "fg_min_ratio": 0.05,
+    "fg_max_ratio": 0.85,
+    "fg_bg_sep_min": 7.0,
+    "fg_color_minor_threshold": 16.0,
+    "fg_color_mismatch_threshold": 28.0,
+    "fg_chroma_mismatch_threshold": 20.0,
     "packaging_score_skip_threshold": 0.65,
+    "max_images_per_side": 6,
 }
 
 
@@ -146,8 +150,50 @@ def extract_foreground_stats(pil_img: Image.Image, thresholds: Optional[Dict[str
         "reliable": True,
         "fg_ratio": round(fg_ratio, 4),
         "median_lab": [round(float(v), 2) for v in fg_med],
+        "palette_lab": _extract_fg_palette_lab(fg_pixels),
         "reason": "OK",
     }
+
+
+def _extract_fg_palette_lab(fg_pixels: np.ndarray, k: int = 3) -> List[List[float]]:
+    """Extracts up to 3 dominant foreground CIELAB colour clusters via scikit-learn KMeans."""
+    if fg_pixels.shape[0] < 30:
+        return []
+    try:
+        from sklearn.cluster import KMeans
+        step = max(1, fg_pixels.shape[0] // 400)
+        sample = fg_pixels[::step][:400]
+        n_clust = min(k, sample.shape[0])
+        km = KMeans(n_clusters=n_clust, n_init=3, max_iter=40, random_state=42)
+        labels = km.fit_predict(sample)
+        counts = np.bincount(labels, minlength=n_clust)
+        order = np.argsort(-counts)
+        return [[round(float(c), 2) for c in km.cluster_centers_[idx]] for idx in order]
+    except Exception:
+        return []
+
+
+def compute_foreground_palette_diff(fg_a: Dict[str, Any], fg_b: Dict[str, Any]) -> Optional[float]:
+    """Symmetric dominant-colour palette CIELAB distance (exposure-moderated) using K=3 clusters."""
+    pa = fg_a.get("palette_lab") or []
+    pb = fg_b.get("palette_lab") or []
+    if not pa or not pb:
+        return None
+    dists_a = [
+        min(
+            float(np.sqrt(((a[0] - b[0]) * 0.45) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2))
+            for b in pb
+        )
+        for a in pa
+    ]
+    dists_b = [
+        min(
+            float(np.sqrt(((b[0] - a[0]) * 0.45) ** 2 + (b[1] - a[1]) ** 2 + (b[2] - a[2]) ** 2))
+            for a in pa
+        )
+        for b in pb
+    ]
+    return round(float((np.mean(dists_a) + np.mean(dists_b)) * 0.5), 2)
 
 
 def compute_foreground_color_diff(fg_a: Dict[str, Any], fg_b: Dict[str, Any]) -> Optional[float]:
@@ -158,10 +204,52 @@ def compute_foreground_color_diff(fg_a: Dict[str, Any], fg_b: Dict[str, Any]) ->
     lab_b = fg_b.get("median_lab")
     if not lab_a or not lab_b:
         return None
-    dl = (float(lab_a[0]) - float(lab_b[0])) * 0.6
+    dl = (float(lab_a[0]) - float(lab_b[0])) * 0.45
     da = float(lab_a[1]) - float(lab_b[1])
     db = float(lab_a[2]) - float(lab_b[2])
     return round(float(np.sqrt(dl * dl + da * da + db * db)), 2)
+
+
+def compute_foreground_chroma_diff(fg_a: Dict[str, Any], fg_b: Dict[str, Any]) -> Optional[float]:
+    """Luminance-invariant chromatic distance (a*, b* only) to distinguish lighting shifts from true colour changes."""
+    if not fg_a.get("reliable") or not fg_b.get("reliable"):
+        return None
+    lab_a = fg_a.get("median_lab")
+    lab_b = fg_b.get("median_lab")
+    if not lab_a or not lab_b:
+        return None
+    da = float(lab_a[1]) - float(lab_b[1])
+    db = float(lab_a[2]) - float(lab_b[2])
+    return round(float(np.sqrt(da * da + db * db)), 2)
+
+
+def _center_crop_pil(pil_im: Image.Image, ratio: float = 0.72) -> Image.Image:
+    w, h = pil_im.size
+    if w < 64 or h < 64:
+        return pil_im
+    cw = max(32, int(round(w * ratio)))
+    ch = max(32, int(round(h * ratio)))
+    left = (w - cw) // 2
+    top = (h - ch) // 2
+    return pil_im.crop((left, top, left + cw, top + ch))
+
+
+def _compute_edge_signature(pil_im: Image.Image) -> np.ndarray:
+    """Spatial 2x2 quadrant 16-bin Sobel edge orientation signature (64-d lighting/background-invariant shape & logo layout)."""
+    gray = np.array(pil_im.convert("L").resize((96, 96), Image.Resampling.BILINEAR), dtype=np.float32)
+    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+    mag = np.sqrt(gx * gx + gy * gy)
+    ang = (np.arctan2(gy, gx) + np.pi) * (180.0 / np.pi)
+    bins = np.clip((ang / 360.0 * 16).astype(np.int32), 0, 15)
+    parts: List[np.ndarray] = []
+    for y0, y1 in ((0, 48), (48, 96)):
+        for x0, x1 in ((0, 48), (48, 96)):
+            q_hist = np.bincount(bins[y0:y1, x0:x1].ravel(), weights=mag[y0:y1, x0:x1].ravel(), minlength=16).astype(np.float32)
+            parts.append(q_hist)
+    hist = np.concatenate(parts)
+    norm = float(np.linalg.norm(hist))
+    return hist / norm if norm > 1e-6 else hist
 
 
 def _measure_side_sharpness(items: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -191,29 +279,41 @@ def compare_image_sets(
     thresholds: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Compares each target (buyer review or marketplace) photo against a list of listing/reference photos
-    using CLIP ViT-B/32 cosine similarity + foreground CIELAB colour difference.
-    Never stores buyer names and never alters trust scores.
+    Compares each target (buyer review or marketplace) photo against up to 6 listing photos
+    using multi-crop CLIP ViT-B/32 cosine similarity, edge structure, and exposure-aware CIELAB colour.
+    Never stores buyer names, never invents images, and never alters trust scores.
     """
     cfg = dict(PROVISIONAL_COMPARATOR_THRESHOLDS)
     if thresholds:
         cfg.update(thresholds)
+    max_per_side = int(cfg.get("max_images_per_side", 6))
+
+    listing_slice = (listing_images or [])[:max_per_side]
+    target_slice = (target_images or [])[:max_per_side]
 
     unassessed_base = {
         "status": "UNASSESSED",
         "pairs": [],
-        "summary": {"total": 0, "consistent": 0, "different": 0, "cannot_tell": 0},
+        "summary": {
+            "total": 0,
+            "consistent": 0,
+            "minor_differences": 0,
+            "visual_mismatch": 0,
+            "insufficient_evidence": 0,
+            "different": 0,
+            "cannot_tell": 0,
+        },
         "listing_summary": {"photo_count": 0, "max_sharpness": None, "mean_sharpness": None},
         "target_summary": {"photo_count": 0, "max_sharpness": None, "mean_sharpness": None},
         "thresholds_status": "PROVISIONAL_PENDING_USER_CALIBRATION",
         "zero_penalty_applied": True,
     }
 
-    if not listing_images or not target_images:
+    if not listing_slice or not target_slice:
         return {
             **unassessed_base,
-            "listing_summary": _measure_side_sharpness(listing_images or []),
-            "target_summary": _measure_side_sharpness(target_images or []),
+            "listing_summary": _measure_side_sharpness(listing_slice),
+            "target_summary": _measure_side_sharpness(target_slice),
             "note": "Listing or comparison photos absent (UNASSESSED, zero penalty).",
         }
 
@@ -227,7 +327,7 @@ def compare_image_sets(
     pkg_clf = PackagingImageClassifier(text_detector=None, rapid_ocr_instance=None)
 
     prepared_listings: List[Dict[str, Any]] = []
-    for idx, item in enumerate(listing_images):
+    for idx, item in enumerate(listing_slice):
         raw_bytes = _decode_bytes_input(item)
         if not raw_bytes:
             continue
@@ -235,17 +335,21 @@ def compare_image_sets(
         if pil_im is None:
             continue
         try:
-            emb, _ = engine.extract_embedding(pil_im)
+            emb_full, _ = engine.extract_embedding(pil_im)
+            emb_center, _ = engine.extract_embedding(_center_crop_pil(pil_im, 0.72))
         except Exception:
             continue
         qgate = compute_quality_gate(pil_im)
         fg = extract_foreground_stats(pil_im, cfg)
+        edge_sig = _compute_edge_signature(pil_im)
         clf = pkg_clf.classify_bytes(raw_bytes, image_source="LISTING_PHOTO")
         prepared_listings.append({
             "index": idx,
             "image_url": item.get("image_url"),
             "pil": pil_im,
-            "emb": emb,
+            "emb": emb_full,
+            "emb_center": emb_center,
+            "edge_sig": edge_sig,
             "quality_gate": qgate,
             "fg": fg,
             "is_packaging": clf.classification_status == "PACKAGING_IMAGE_FOUND" and clf.packaging_score >= float(cfg["packaging_score_skip_threshold"]),
@@ -256,13 +360,14 @@ def compare_image_sets(
 
     pairs: List[Dict[str, Any]] = []
     consistent_cnt = 0
-    different_cnt = 0
-    cannot_tell_cnt = 0
+    minor_diff_cnt = 0
+    visual_mismatch_cnt = 0
+    insufficient_cnt = 0
 
-    for t_idx, t_item in enumerate(target_images):
+    for t_idx, t_item in enumerate(target_slice):
         raw_bytes = _decode_bytes_input(t_item)
         if not raw_bytes:
-            cannot_tell_cnt += 1
+            insufficient_cnt += 1
             pairs.append({
                 "target_index": t_idx,
                 "target_image_url": t_item.get("image_url"),
@@ -274,14 +379,14 @@ def compare_image_sets(
                 "foreground_reliable": False,
                 "color_status": "UNASSESSED",
                 "target_blur_score": None,
-                "verdict": "CANNOT TELL",
+                "verdict": "Insufficient Evidence",
                 "reason": "Photo could not be decoded cleanly.",
             })
             continue
 
         pil_im = _open_upright_rgb(raw_bytes)
         if pil_im is None:
-            cannot_tell_cnt += 1
+            insufficient_cnt += 1
             pairs.append({
                 "target_index": t_idx,
                 "target_image_url": t_item.get("image_url"),
@@ -293,7 +398,7 @@ def compare_image_sets(
                 "foreground_reliable": False,
                 "color_status": "UNASSESSED",
                 "target_blur_score": None,
-                "verdict": "CANNOT TELL",
+                "verdict": "Insufficient Evidence",
                 "reason": "Unsupported or corrupted image payload.",
             })
             continue
@@ -303,24 +408,43 @@ def compare_image_sets(
         min_side = qgate.get("resolution_min_side_px") or 0
 
         try:
-            t_emb, _ = engine.extract_embedding(pil_im)
+            t_emb_full, _ = engine.extract_embedding(pil_im)
+            t_emb_center, _ = engine.extract_embedding(_center_crop_pil(pil_im, 0.72))
         except Exception:
-            t_emb = None
+            t_emb_full = None
+            t_emb_center = None
 
+        t_edge = _compute_edge_signature(pil_im)
         best_listing = None
         best_sim: Optional[float] = None
-        if t_emb is not None:
+        best_edge_sim: Optional[float] = None
+
+        if t_emb_full is not None:
             for l_entry in prepared_listings:
-                sim = float(np.dot(t_emb, l_entry["emb"]))
+                candidates_sim = [
+                    float(np.dot(t_emb_full, l_entry["emb"])),
+                    float(np.dot(t_emb_full, l_entry["emb_center"])),
+                ]
+                if t_emb_center is not None:
+                    candidates_sim.extend([
+                        float(np.dot(t_emb_center, l_entry["emb"])),
+                        float(np.dot(t_emb_center, l_entry["emb_center"])),
+                    ])
+                sim = max(candidates_sim)
+                e_sim = float(np.dot(t_edge, l_entry["edge_sig"]))
+                # Combined ranking favors semantic CLIP match with edge silhouette support
                 if best_sim is None or sim > best_sim:
                     best_sim = sim
                     best_listing = l_entry
+                    best_edge_sim = e_sim
 
         sim_rounded = round(best_sim, 4) if best_sim is not None else None
         target_fg = extract_foreground_stats(pil_im, cfg)
         listing_fg = best_listing["fg"] if best_listing else {"reliable": False}
         fg_ok = bool(target_fg.get("reliable") and listing_fg.get("reliable"))
         color_diff = compute_foreground_color_diff(listing_fg, target_fg) if fg_ok else None
+        chroma_diff = compute_foreground_chroma_diff(listing_fg, target_fg) if fg_ok else None
+        palette_diff = compute_foreground_palette_diff(listing_fg, target_fg) if fg_ok else None
 
         clf = pkg_clf.classify_bytes(raw_bytes, image_source="TARGET_PHOTO")
         target_is_packaging = (
@@ -328,36 +452,63 @@ def compare_image_sets(
             and clf.packaging_score >= float(cfg["packaging_score_skip_threshold"])
         )
 
-        # Conservative decision rules honoring every Part 1 constraint
-        if min_side < int(cfg["min_side_px"]) or (blur_800 is not None and float(blur_800) < float(cfg["blur_min_fixed_800"])):
-            verdict = "CANNOT TELL"
-            reason = "Photo is too blurry or low-resolution for reliable visual comparison."
-        elif target_is_packaging and best_listing is not None and not best_listing["is_packaging"]:
-            verdict = "CANNOT TELL"
-            reason = "Packaging-only photo; product inside cannot be visually compared."
-        elif best_sim is None or best_sim < float(cfg["clip_same_view_min"]):
-            verdict = "CANNOT TELL"
-            pct_str = f"{round(best_sim * 100)}%" if best_sim is not None else "N/A"
-            reason = f"Product view differs or appears unrelated/close-up (CLIP {pct_str}; below same-view cutoff)."
-        elif not fg_ok or color_diff is None:
-            verdict = "CANNOT TELL"
-            reason = "Foreground could not be isolated cleanly; colour difference unassessed."
-        elif color_diff >= float(cfg["fg_color_delta_e_threshold"]):
-            verdict = "DIFFERENT"
-            if buyer_variant_known:
-                reason = f"Visible foreground colour difference (ΔE {color_diff:.1f}) on matching product view."
-            else:
-                reason = f"Visible foreground colour difference (ΔE {color_diff:.1f}) on matching product view; may be a different variant."
-        else:
-            verdict = "CONSISTENT"
-            reason = f"Consistent product view and foreground colour (CLIP {round(best_sim * 100)}%, ΔE {color_diff:.1f})."
+        sim_pct_int = round(best_sim * 100) if best_sim is not None else None
+        is_uniform_closeup = target_fg.get("reason") == "UNIFORM_FRAME_NO_FOREGROUND"
 
-        if verdict == "CONSISTENT":
-            consistent_cnt += 1
-        elif verdict == "DIFFERENT":
-            different_cnt += 1
+        if min_side < int(cfg["min_side_px"]) or (blur_800 is not None and float(blur_800) < float(cfg["blur_min_fixed_800"])):
+            verdict = "Insufficient Evidence"
+            reason = "Image resolution or clarity is insufficient for a reliable comparison."
+        elif target_is_packaging and best_listing is not None and not best_listing["is_packaging"]:
+            verdict = "Insufficient Evidence"
+            reason = "Packaging-only photo; product inside cannot be visually compared."
+        elif is_uniform_closeup and (best_sim is None or best_sim < 0.72):
+            verdict = "Insufficient Evidence"
+            reason = "Close-up framing lacks identifiable product structure for comparison."
+        elif best_sim is None:
+            verdict = "Insufficient Evidence"
+            reason = "Visual embedding features could not be extracted reliably."
+        elif best_sim < float(cfg["clip_minor_diff_min"]):
+            verdict = "Visual Mismatch"
+            reason = f"The buyer photo appears to show a different product design or visual appearance (CLIP {sim_pct_int}%)."
+        elif best_sim < float(cfg["clip_consistent_min"]):
+            # Moderate CLIP similarity (different angle / real-world background / close-up angle): check chromatic mismatch
+            if fg_ok and chroma_diff is not None and color_diff is not None and color_diff >= float(cfg["fg_color_mismatch_threshold"]) and chroma_diff >= float(cfg["fg_chroma_mismatch_threshold"]):
+                verdict = "Visual Mismatch"
+                reason = (
+                    f"Visible design and colour differences detected (CLIP {sim_pct_int}%, ΔE {color_diff:.1f})."
+                    if buyer_variant_known
+                    else f"Visible design and colour differences detected (CLIP {sim_pct_int}%, ΔE {color_diff:.1f}); may be a different variant."
+                )
+            else:
+                verdict = "Minor Differences"
+                reason = f"Camera angle or background differs, while product shape and branding cues align (CLIP {sim_pct_int}%)."
         else:
-            cannot_tell_cnt += 1
+            # Strong structural/design alignment (CLIP >= clip_consistent_min)
+            if not fg_ok or color_diff is None:
+                verdict = "Minor Differences"
+                reason = f"Product shape and design align (CLIP {sim_pct_int}%); background or framing prevented exact colour measurement."
+            elif color_diff >= float(cfg["fg_color_mismatch_threshold"]) and (chroma_diff is not None and chroma_diff >= float(cfg["fg_chroma_mismatch_threshold"])):
+                verdict = "Visual Mismatch"
+                reason = (
+                    f"Visible foreground colour difference (ΔE {color_diff:.1f}) on matching product view."
+                    if buyer_variant_known
+                    else f"Visible foreground colour difference (ΔE {color_diff:.1f}) on matching product view; may be a different variant."
+                )
+            elif color_diff >= float(cfg["fg_color_minor_threshold"]) or (chroma_diff is not None and chroma_diff >= 12.0):
+                verdict = "Minor Differences"
+                reason = f"Colour differences may be caused by lighting conditions or white balance (CLIP {sim_pct_int}%, ΔE {color_diff:.1f})."
+            else:
+                verdict = "Consistent"
+                reason = f"Product shape, design, and appearance show clear visual agreement (CLIP {sim_pct_int}%, ΔE {color_diff:.1f})."
+
+        if verdict == "Consistent":
+            consistent_cnt += 1
+        elif verdict == "Minor Differences":
+            minor_diff_cnt += 1
+        elif verdict == "Visual Mismatch":
+            visual_mismatch_cnt += 1
+        else:
+            insufficient_cnt += 1
 
         pairs.append({
             "target_index": t_idx,
@@ -367,7 +518,10 @@ def compare_image_sets(
             "best_listing_image_url": best_listing["image_url"] if best_listing else None,
             "best_listing_blur_score": best_listing["quality_gate"].get("blur_score_fixed_800") if best_listing else None,
             "clip_similarity": sim_rounded,
+            "structural_similarity": round(best_edge_sim, 4) if best_edge_sim is not None else None,
+            "palette_color_diff": palette_diff,
             "foreground_color_diff": color_diff,
+            "foreground_chroma_diff": chroma_diff,
             "foreground_reliable": fg_ok,
             "color_status": "ASSESSED" if color_diff is not None else "UNASSESSED",
             "target_blur_score": blur_800,
@@ -392,8 +546,11 @@ def compare_image_sets(
         "summary": {
             "total": len(pairs),
             "consistent": consistent_cnt,
-            "different": different_cnt,
-            "cannot_tell": cannot_tell_cnt,
+            "minor_differences": minor_diff_cnt,
+            "visual_mismatch": visual_mismatch_cnt,
+            "insufficient_evidence": insufficient_cnt,
+            "different": visual_mismatch_cnt,
+            "cannot_tell": insufficient_cnt,
         },
         "listing_summary": {
             "photo_count": len(prepared_listings),

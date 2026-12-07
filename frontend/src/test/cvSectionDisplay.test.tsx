@@ -212,23 +212,45 @@ function renderReport(report: ProductIntelligenceReport) {
   );
 }
 
-describe('Phase 2B Computer Vision UI Separation & Reference Image Handling', () => {
-  it('separates nearest catalog neighbor Guava from predicted_brand and displays provenance metadata', () => {
+describe('Phase 2B Computer Vision UI Separation & Verified-Only Reference Handling', () => {
+  it('suppresses unverified catalog visual-similarity leaks and requires exact verified reference matches', () => {
     const report = buildBaseReport();
     renderReport(report);
 
-    // Summary card never displays "Guava" as predicted brand
-    expect(screen.getAllByText(/Unverified \(Visual Similarity Only\)/i).length).toBeGreaterThan(0);
+    // Final Recommendation must never show "Unverified (Visual Similarity Only)"
+    expect(screen.queryByText(/Unverified \(Visual Similarity Only\)/i)).not.toBeInTheDocument();
     expect(screen.queryByText('Guava (Footwear)')).not.toBeInTheDocument();
 
     // Open Technical View (Section 6 CV Inspection & Reference Comparison)
     fireEvent.click(screen.getByText(/Technical View/i));
 
-    expect(screen.getByText('VISUAL_SIMILARITY_ONLY')).toBeInTheDocument();
-    expect(screen.getByText('CLIP Similarity: 82%')).toBeInTheDocument();
+    // Unrelated VISUAL_SIMILARITY_ONLY must show Reference Unavailable rather than misleading catalog match
+    expect(screen.getAllByText(/Reference Unavailable/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText('VISUAL_SIMILARITY_ONLY')).not.toBeInTheDocument();
+    expect(screen.queryByAltText('Reference Catalog Asset')).not.toBeInTheDocument();
+  });
+
+  it('displays Verified Reference Asset Traceability when EXACT_PRODUCT_MATCH is verified', () => {
+    const base = buildBaseReport();
+    const report = buildBaseReport({
+      zero_shot_vision: {
+        ...base.section_6_visual_packaging.zero_shot_vision,
+        identity_verification_status: 'VERIFIED_EXACT_MATCH',
+      },
+      image_comparison: {
+        ...base.section_6_visual_packaging.image_comparison!,
+        identity_verification_status: 'VERIFIED_EXACT_MATCH',
+        visual_match_verdict: 'EXACT_PRODUCT_MATCH',
+        visual_similarity_score: 88,
+      },
+    });
+    renderReport(report);
+    fireEvent.click(screen.getByText(/Technical View/i));
+
+    expect(screen.getByText('EXACT_PRODUCT_MATCH')).toBeInTheDocument();
+    expect(screen.getByText('CLIP Similarity: 88%')).toBeInTheDocument();
     expect(screen.getByText('/api/v1/investigate/reference-asset/48FE3WZZ3CZ6')).toBeInTheDocument();
     expect(screen.getByText('AUTHORIZED_MARKETPLACE_ARCHIVE')).toBeInTheDocument();
-    expect(screen.getByText('89bab819350c19344b1ffa2978782dd5e95f5f89ba5d451e9f1ffa18d72e8426')).toBeInTheDocument();
 
     // Simulate broken reference image load error -> explicit unavailable fallback renders cleanly
     const refImg = screen.getByAltText('Reference Catalog Asset');
@@ -236,11 +258,17 @@ describe('Phase 2B Computer Vision UI Separation & Reference Image Handling', ()
     expect(screen.getByText(/Manufacturer Reference Image Unavailable/i)).toBeInTheDocument();
   });
 
-  it('shows explicit unavailable panel when reference_image_url is null without rendering a broken img', () => {
+  it('shows Reference Unavailable panel when reference_image_url is null without rendering a broken img', () => {
     const base = buildBaseReport();
     const report = buildBaseReport({
+      zero_shot_vision: {
+        ...base.section_6_visual_packaging.zero_shot_vision,
+        identity_verification_status: 'VERIFIED_EXACT_MATCH',
+      },
       image_comparison: {
         ...base.section_6_visual_packaging.image_comparison!,
+        identity_verification_status: 'VERIFIED_EXACT_MATCH',
+        visual_match_verdict: 'EXACT_PRODUCT_MATCH',
         reference_image_url: null,
         reference_image_available: false,
       },
@@ -262,7 +290,7 @@ describe('Phase 2B Computer Vision UI Separation & Reference Image Handling', ()
 
     fireEvent.click(screen.getByText(/Technical View/i));
     expect(screen.getByText(/Official Brand Flagship \(\+12 Trust Delta\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/Price Corridor Chart unavailable/i)).toBeInTheDocument();
+    expect(screen.getByText(/Observed listing selling price could not be verified/i)).toBeInTheDocument();
     expect(screen.getByText(/42\.5 \(Soft Focus\)/i)).toBeInTheDocument();
   });
 });

@@ -57,7 +57,7 @@ async function run() {
   assert(typeof assessed.marketplace_product.sharpness_score === 'number' && assessed.marketplace_product.sharpness_score > 0);
   assert(typeof assessed.clip_similarity_pct === 'number');
   assert(typeof assessed.foreground_color_diff === 'number' && assessed.foreground_color_diff >= 22);
-  assert.strictEqual(assessed.verdict, 'DIFFERENT');
+  assert.strictEqual(assessed.verdict, 'Visual Mismatch');
   assert(assessed.reason.toLowerCase().includes('may be a different variant'));
   assert(!assessed.reason.toLowerCase().includes('fake'));
   assert.strictEqual(assessed.price_difference_inr, -400);

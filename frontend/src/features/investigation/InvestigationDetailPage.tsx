@@ -27,6 +27,7 @@ import {
   Loader2,
   ChevronDown,
   ChevronUp,
+  UploadCloud,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -40,6 +41,8 @@ import {
   BarChart,
   Bar,
   Cell,
+  ReferenceArea,
+  ReferenceLine,
 } from 'recharts';
 import { Button } from '../../components/ui/Button';
 import { VerdictBadge } from '../../components/ui/VerdictBadge';
@@ -53,6 +56,8 @@ import {
   investigateService,
   ProductIntelligenceReport,
   InvestigationRecord,
+  ImageInspectionResult,
+  ListingVsBuyerPhotosResult,
 } from '../../services/investigateService';
 import { catalogService } from '../../services/catalogService';
 import { trustService } from '../../services/trustService';
@@ -87,6 +92,14 @@ export const InvestigationDetailPage: React.FC = () => {
   const [reviewImportError, setReviewImportError] = useState<string | null>(null);
   const [refImgLoadError, setRefImgLoadError] = useState<boolean>(false);
   const [listingImgLoadError, setListingImgLoadError] = useState<boolean>(false);
+  const [manualBuyerComparison, setManualBuyerComparison] = useState<ListingVsBuyerPhotosResult | null>(null);
+  const [manualUploadedInspection, setManualUploadedInspection] = useState<{
+    fileName: string;
+    previewUrl: string;
+    result: ImageInspectionResult;
+  } | null>(null);
+  const [isInspectingManualPhoto, setIsInspectingManualPhoto] = useState<boolean>(false);
+  const [manualPhotoError, setManualPhotoError] = useState<string | null>(null);
 
   const investigationId = (id === 'result' && searchParams.get('id'))
     ? searchParams.get('id')!
@@ -103,6 +116,9 @@ export const InvestigationDetailPage: React.FC = () => {
     setShowReviewImport(false);
     setRefImgLoadError(false);
     setListingImgLoadError(false);
+    setManualBuyerComparison(null);
+    setManualUploadedInspection(null);
+    setManualPhotoError(null);
     setActiveTechSection('tech-overview');
   }, [investigationId]);
 
@@ -650,36 +666,104 @@ export const InvestigationDetailPage: React.FC = () => {
     }
   };
 
-  // Real peer pricing data ONLY — never invent synthetic price ratios or dummy peer dots
-  const realPeerOffers = [
-    ...((s7?.exact_offers || [])
-      .filter((o: any) => o && o.retrieval_provenance !== 'LIVE_INPUT_INSPECTION' && typeof o.price_inr === 'number' && o.price_inr > 0)
-      .map((o: any) => ({
+  const handleManualTechPhotoUpload = async (file: File) => {
+    if (!file || !file.type.startsWith('image/')) {
+      setManualPhotoError('Please choose a valid PNG, JPG, or WebP photograph.');
+      return;
+    }
+    setManualPhotoError(null);
+    setIsInspectingManualPhoto(true);
+    try {
+      const base64Data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read selected photo.'));
+        reader.readAsDataURL(file);
+      });
+      const res = await investigateService.inspectImage(
+        base64Data,
+        s1.brand || undefined,
+        cleanTitle,
+        {
+          listingMrp: s1.claimed_mrp_inr ?? undefined,
+          observedPrice: s1.observed_price_inr ?? undefined,
+        }
+      );
+      setManualUploadedInspection({ fileName: file.name, previewUrl: base64Data, result: res });
+    } catch (err: any) {
+      setManualPhotoError(err?.message || 'Failed to inspect uploaded photograph.');
+    } finally {
+      setIsInspectingManualPhoto(false);
+    }
+  };
+
+  // Real peer pricing & category comparables ONLY — strictly separating Verified Exact Peers from Category Comparables
+  const currentTrustScore = report.summary?.overall_trust_score ?? 50;
+  const exactPeerPoints = (s7?.exact_offers || [])
+    .filter((o: any) => o && o.retrieval_provenance !== 'LIVE_INPUT_INSPECTION' && typeof o.price_inr === 'number' && o.price_inr > 0)
+    .map((o: any) => {
+      const med = s7?.price_corridor_analysis?.corridor_median || s1.observed_price_inr || o.price_inr;
+      const devRatio = med > 0 ? Math.abs(o.price_inr - med) / med : 0;
+      const discBoost = typeof o.discount_percent === 'number' && o.discount_percent > 70 ? 22 : (typeof o.discount_percent === 'number' && o.discount_percent > 50 ? 10 : 0);
+      const isBelowCutoff = Boolean(s7?.price_corridor_analysis?.fake_threshold && o.price_inr < s7.price_corridor_analysis.fake_threshold);
+      const riskPct = Math.min(92, Math.max(8, Math.round(12 + devRatio * 45 + discBoost + (isBelowCutoff ? 35 : 0))));
+      return {
         price: o.price_inr,
-        anomalyScore: s7?.price_corridor_analysis?.fake_threshold && o.price_inr < s7.price_corridor_analysis.fake_threshold ? 0.72 : 0.16,
+        riskPct,
+        cluster: riskPct >= 60 ? 'Elevated Risk' : riskPct >= 30 ? 'Moderate Risk' : 'Low Risk',
+        sourceType: 'Verified Exact Peer',
         name: `${o.marketplace || 'Marketplace'} · ${o.seller_name || 'Verified Offer'}`,
-      }))),
-    ...((s8?.alternatives || [])
-      .filter((alt: any) => alt && typeof alt.observed_price_inr === 'number' && alt.observed_price_inr > 0)
-      .map((alt: any) => ({
+      };
+    });
+
+  const comparableAltPoints = (s8?.alternatives || [])
+    .filter((alt: any) => alt && typeof alt.observed_price_inr === 'number' && alt.observed_price_inr > 0)
+    .map((alt: any) => {
+      const baseRisk = typeof alt.trust_score_estimate === 'number'
+        ? Math.round(100 - alt.trust_score_estimate)
+        : 24;
+      const riskPct = Math.min(92, Math.max(8, baseRisk));
+      return {
         price: alt.observed_price_inr,
-        anomalyScore: typeof alt.trust_score_estimate === 'number'
-          ? Number(Math.max(0.05, Math.min(0.95, (100 - alt.trust_score_estimate) / 100)).toFixed(2))
-          : 0.2,
-        name: `${alt.brand || 'Category'} · ${alt.title || 'Alternative'}`,
-      }))),
-  ];
-  const scatterPeers = realPeerOffers;
+        riskPct,
+        cluster: riskPct >= 60 ? 'Elevated Risk' : riskPct >= 30 ? 'Moderate Risk' : 'Low Risk',
+        sourceType: 'Category Comparable',
+        name: `${alt.brand || 'Brand'} · ${alt.title || 'Category Comparable'}`,
+      };
+    });
+
+  const scatterPeers = exactPeerPoints;
+  const scatterComparables = exactPeerPoints.length > 0 ? [] : comparableAltPoints;
+  const currentRiskPct = Math.min(
+    95,
+    Math.max(
+      8,
+      Math.round(
+        (100 - currentTrustScore) +
+        (s3.pricing_integrity?.is_steep_discount_anomaly ? 18 : 0) +
+        ((s3.pricing_integrity as any)?.is_price_inconsistent ? 28 : 0)
+      )
+    )
+  );
   const scatterCurrent =
     typeof s1.observed_price_inr === 'number' && s1.observed_price_inr > 0
       ? [
           {
             price: s1.observed_price_inr,
-            anomalyScore: s4.risk_tier === 'HIGH' || s4.risk_tier === 'CRITICAL' ? 0.78 : s4.risk_tier === 'MODERATE' ? 0.42 : 0.14,
-            name: 'This Investigated Product',
+            riskPct: currentRiskPct,
+            cluster: currentRiskPct >= 60 ? 'Elevated Risk' : currentRiskPct >= 30 ? 'Moderate Risk' : 'Low Risk',
+            sourceType: 'This Investigated Listing',
+            name: `${s1.marketplace} · This Listing`,
           },
         ]
       : [];
+
+  const allClusterPoints = [...scatterPeers, ...scatterComparables, ...scatterCurrent];
+  const minClusterPrice = allClusterPoints.length > 0 ? Math.min(...allClusterPoints.map((p) => p.price)) : 0;
+  const maxClusterPrice = allClusterPoints.length > 0 ? Math.max(...allClusterPoints.map((p) => p.price)) : 1000;
+  const clusterDomainMin = Math.max(0, Math.floor(minClusterPrice * 0.85 / 50) * 50);
+  const clusterDomainMax = Math.ceil(maxClusterPrice * 1.15 / 50) * 50;
+
   const hasCorridorPeerData =
     s7?.price_corridor_analysis?.status !== 'SINGLE_OFFER_ONLY' &&
     (s7?.price_corridor_analysis?.corridor_min || 0) > 0 &&
@@ -1141,9 +1225,6 @@ export const InvestigationDetailPage: React.FC = () => {
           {(() => {
             const overallScore = report.summary?.overall_trust_score ?? 0;
             const recCode = ((report as any).five_dimension_trust?.recommendation || '').toUpperCase();
-            const visionStatus = s6?.zero_shot_vision?.identity_verification_status;
-            const cvVerdict = s6?.image_comparison?.visual_match_verdict;
-            const isSimOnly = visionStatus === 'UNVERIFIED_VISUAL_SIMILARITY_ONLY' || cvVerdict === 'VISUAL_SIMILARITY_ONLY';
             const finalTier = recCode.includes('DO_NOT_RECOMMEND') || overallScore < 40
               ? { label: 'High risk', pill: 'bg-[#F4DFDB] text-[#8E3D31] border-[#E0BFB8]', fallbackNote: 'Critical defects or corroborated anomalies were found in this listing.' }
               : recCode.includes('INSUFFICIENT')
@@ -1159,10 +1240,7 @@ export const InvestigationDetailPage: React.FC = () => {
                 : []),
             ].slice(0, 3);
 
-            const evidenceCautions: string[] = [
-              ...(s9.reasons_for_caution || []).slice(0, 2),
-              ...(isSimOnly ? ['Unverified (Visual Similarity Only) — catalog image similarity does not verify brand authenticity.'] : []),
-            ].slice(0, 3);
+            const evidenceCautions: string[] = (s9.reasons_for_caution || []).slice(0, 3);
 
             const nextSteps: string[] = (
               s9.doorstep_verification_checklist && s9.doorstep_verification_checklist.length > 0
@@ -1186,11 +1264,6 @@ export const InvestigationDetailPage: React.FC = () => {
                       <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${finalTier.pill}`}>
                         {finalTier.label}
                       </span>
-                      {isSimOnly && (
-                        <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#F5E9D3] text-[#7F531D] border border-[#E5CFA8] font-medium">
-                          Unverified (Visual Similarity Only)
-                        </span>
-                      )}
                     </div>
                     <h3 className="text-base sm:text-lg font-bold text-[#39322D] font-heading">
                       {s9.verdict_title || `${finalTier.label} · ${overallScore}/100 Trust Score`}
@@ -1508,7 +1581,7 @@ export const InvestigationDetailPage: React.FC = () => {
           <div id="tech-overview" className="space-y-3 scroll-mt-24">
             <h3 className="text-lg font-bold text-[#39322D] font-heading flex items-center gap-2">
               <Package className="w-5 h-5 text-[var(--accent)]" />
-              <span>Section 2: Product Listing Investigation</span>
+              <span>Section 2: Product Listing Investigation (Extracted from URL)</span>
             </h3>
             <div className="rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs overflow-hidden">
               <table className="w-full text-left text-xs border-collapse">
@@ -1518,17 +1591,63 @@ export const InvestigationDetailPage: React.FC = () => {
                     <td className="p-3 text-[#39322D] font-medium">{cleanTitle}</td>
                   </tr>
                   <tr className="border-b border-[var(--line)]">
-                    <td className="p-3 font-semibold text-[var(--text-3)] bg-[var(--canvas)]">Brand / Manufacturer</td>
-                    <td className="p-3 text-[#39322D]">{s1.brand}</td>
+                    <td className="p-3 font-semibold text-[var(--text-3)] bg-[var(--canvas)]">Brand &amp; Category</td>
+                    <td className="p-3 text-[#39322D]">
+                      <span className="font-semibold">{s1.brand || 'Unlisted'}</span>
+                      <span className="mx-2 text-[var(--text-3)]">·</span>
+                      <span>{s1.category || 'General Consumer Goods'}</span>
+                    </td>
                   </tr>
                   <tr className="border-b border-[var(--line)]">
-                    <td className="p-3 font-semibold text-[var(--text-3)] bg-[var(--canvas)]">Marketplace &amp; Identifier</td>
+                    <td className="p-3 font-semibold text-[var(--text-3)] bg-[var(--canvas)]">Price, MRP &amp; Discount</td>
+                    <td className="p-3 text-[#39322D] font-mono tabular-nums">
+                      <span>Selling: <strong>{s1.observed_price_inr !== null && s1.observed_price_inr !== undefined ? `₹${s1.observed_price_inr.toLocaleString('en-IN')}` : 'Unavailable'}</strong></span>
+                      <span className="mx-2 text-[var(--text-3)]">·</span>
+                      <span>MRP: <strong>{s1.claimed_mrp_inr !== null && s1.claimed_mrp_inr !== undefined ? `₹${s1.claimed_mrp_inr.toLocaleString('en-IN')}` : 'Unlisted'}</strong></span>
+                      {s1.discount_percentage !== null && s1.discount_percentage !== undefined && (
+                        <>
+                          <span className="mx-2 text-[var(--text-3)]">·</span>
+                          <span>Discount: <strong>{s1.discount_percentage}% OFF</strong></span>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                  <tr className="border-b border-[var(--line)]">
+                    <td className="p-3 font-semibold text-[var(--text-3)] bg-[var(--canvas)]">Marketplace, SKU &amp; Model</td>
                     <td className="p-3 text-[#39322D]">
                       <span>{s1.marketplace}</span>
                       <span className="mx-2 text-[var(--text-3)]">·</span>
-                      <span className="font-mono text-[var(--accent)]">{s1.sku_identifier || (s1 as any).sku_or_id || 'UNINDEXED_SKU'}</span>
+                      <span className="font-mono text-[var(--accent)]">SKU: {s1.sku_identifier || (s1 as any).sku_or_id || 'UNINDEXED_SKU'}</span>
+                      {(s1 as any).model_number && (
+                        <>
+                          <span className="mx-2 text-[var(--text-3)]">·</span>
+                          <span className="font-mono text-[#39322D]">Model: <strong>{(s1 as any).model_number}</strong></span>
+                        </>
+                      )}
                     </td>
                   </tr>
+                  {((s1 as any).manufacturer || (s1 as any).net_quantity || (s1 as any).country_of_origin) && (
+                    <tr className="border-b border-[var(--line)]">
+                      <td className="p-3 font-semibold text-[var(--text-3)] bg-[var(--canvas)]">Declared Attributes</td>
+                      <td className="p-3 text-[#39322D] flex flex-wrap gap-x-4 gap-y-1">
+                        {(s1 as any).manufacturer && (
+                          <span><span className="text-[var(--text-3)]">Manufacturer:</span> <strong>{(s1 as any).manufacturer}</strong></span>
+                        )}
+                        {(s1 as any).net_quantity && (
+                          <span><span className="text-[var(--text-3)]">Net Qty / Count:</span> <strong>{(s1 as any).net_quantity}</strong></span>
+                        )}
+                        {(s1 as any).country_of_origin && (
+                          <span><span className="text-[var(--text-3)]">Country of Origin:</span> <strong>{(s1 as any).country_of_origin}</strong></span>
+                        )}
+                      </td>
+                    </tr>
+                  )}
+                  {(s1 as any).description && (
+                    <tr className="border-b border-[var(--line)]">
+                      <td className="p-3 font-semibold text-[var(--text-3)] bg-[var(--canvas)] align-top">Description &amp; Highlights</td>
+                      <td className="p-3 text-[#51463E] leading-relaxed">{(s1 as any).description}</td>
+                    </tr>
+                  )}
                   <tr className="border-b border-[var(--line)]">
                     <td className="p-3 font-semibold text-[var(--text-3)] bg-[var(--canvas)]">Extraction Provenance</td>
                     <td className="p-3">
@@ -1557,14 +1676,14 @@ export const InvestigationDetailPage: React.FC = () => {
                   </tr>
                   {s1.specifications && Object.keys(s1.specifications).length > 0 && (
                     <tr className="border-t border-[var(--line)]">
-                      <td className="p-3 font-semibold text-[var(--text-3)] bg-[var(--canvas)] align-top">Extracted Specifications</td>
+                      <td className="p-3 font-semibold text-[var(--text-3)] bg-[var(--canvas)] align-top">Technical Specifications ({Object.keys(s1.specifications).length})</td>
                       <td className="p-3">
-                        <div className="flex flex-wrap gap-1.5">
-                          {Object.entries(s1.specifications).slice(0, 10).map(([k, v]) => (
-                            <span key={k} className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-[var(--canvas)] border border-[var(--line)] text-[#39322D]">
-                              <span className="text-[var(--text-3)] font-medium">{k}:</span>
-                              <span className="font-mono font-semibold truncate max-w-[220px]" title={String(v)}>{String(v)}</span>
-                            </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {Object.entries(s1.specifications).slice(0, 24).map(([k, v]) => (
+                            <div key={k} className="flex items-center justify-between gap-2 text-[11px] px-2.5 py-1 rounded bg-[var(--canvas)] border border-[var(--line)] text-[#39322D]">
+                              <span className="text-[var(--text-3)] font-medium shrink-0">{k}</span>
+                              <span className="font-mono font-semibold truncate text-right" title={String(v)}>{String(v)}</span>
+                            </div>
                           ))}
                         </div>
                       </td>
@@ -1575,11 +1694,11 @@ export const InvestigationDetailPage: React.FC = () => {
             </div>
           </div>
 
-          {/* SECTION 3 – DOMAIN, LEGAL & SELLER AUTHENTICITY */}
+          {/* SECTION 3 – DOMAIN, LEGAL & SELLER GOVERNANCE */}
           <div id="tech-seller" className="space-y-3 scroll-mt-24">
             <h3 className="text-lg font-bold text-[#39322D] font-heading flex items-center gap-2">
               <Globe className="w-5 h-5 text-[var(--accent)]" />
-              <span>Section 3: Domain, Legal &amp; Seller Authenticity</span>
+              <span>Section 3: Domain, Legal &amp; Seller Governance</span>
             </h3>
             <div className="p-5 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--line)]">
@@ -1599,14 +1718,47 @@ export const InvestigationDetailPage: React.FC = () => {
                     {s2.registered_entity || s2.organization_identity || 'Official Registered Entity'}
                   </div>
                 </div>
-                <span className="text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1 rounded-full shrink-0">
-                  Domain Trust: {s2.trust_score}/100
-                </span>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {(() => {
+                    const govStatus =
+                      (s3 as any).verification_status ||
+                      (s3.seller_tier === 'DIRECT_BRAND_FLAGSHIP' || s3.seller_tier === 'AUTHORIZED_PLATFORM_FLAGSHIP'
+                        ? 'VERIFIED'
+                        : s3.seller_name && s3.fulfillment_channel
+                        ? 'PARTIALLY_VERIFIED'
+                        : s3.seller_name
+                        ? 'UNVERIFIED'
+                        : 'INSUFFICIENT_EVIDENCE');
+                    const statusLabelMap: Record<string, string> = {
+                      VERIFIED: 'Seller: Verified',
+                      PARTIALLY_VERIFIED: 'Seller: Partially Verified',
+                      UNVERIFIED: 'Seller: Unverified',
+                      INSUFFICIENT_EVIDENCE: 'Seller: Insufficient Evidence',
+                      FAILED: 'Seller: Failed',
+                    };
+                    const statusCls =
+                      govStatus === 'VERIFIED'
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        : govStatus === 'PARTIALLY_VERIFIED'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : govStatus === 'FAILED'
+                        ? 'bg-rose-50 text-rose-800 border-rose-200'
+                        : 'bg-[#F8F4EE] text-[#51463E] border-[#E8DED3]';
+                    return (
+                      <span data-testid="seller-verification-badge" className={`text-xs font-bold border px-3 py-1 rounded-full ${statusCls}`}>
+                        {statusLabelMap[govStatus] || govStatus}
+                      </span>
+                    );
+                  })()}
+                  <span className="text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1 rounded-full">
+                    Domain Trust: {s2.trust_score}/100
+                  </span>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-[#51463E]">
                 <div className="space-y-1.5 pr-0 md:pr-4 md:border-r md:border-[var(--line)]">
-                  <div className="font-bold text-[#39322D] flex items-center justify-between gap-2">
+                  <div className="font-bold text-[#39322D] flex items-center justify-between gap-2 flex-wrap">
                     <span className="flex items-center gap-1.5">
                       <Store className="w-4 h-4 text-[var(--accent)]" />
                       <span>Seller &amp; Fulfilment Identity</span>
@@ -1622,19 +1774,43 @@ export const InvestigationDetailPage: React.FC = () => {
                     </span>
                   </div>
                   <div><span className="text-[var(--text-3)]">Seller:</span> <strong className="text-[#39322D]">{s3.seller_name || 'Unlisted Seller'}</strong></div>
-                  <div><span className="text-[var(--text-3)]">Channel &amp; Score:</span> {s3.fulfillment_channel || 'Standard Fulfillment'} · <strong className="text-emerald-700">{s3.seller_trust_score}/100</strong> ({s3.risk_tier} RISK)</div>
+                  <div><span className="text-[var(--text-3)]">Channel &amp; Governance Score:</span> {s3.fulfillment_channel || 'Standard Fulfillment'} · <strong className="text-[#39322D]">{s3.seller_trust_score}/100</strong> ({s3.risk_tier} RISK)</div>
+                  {s3.rating_summary?.average_rating !== null && s3.rating_summary?.average_rating !== undefined && (
+                    <div><span className="text-[var(--text-3)]">Merchant Rating:</span> <strong className="text-[#39322D]">★{s3.rating_summary.average_rating.toFixed(1)}/5.0</strong> ({s3.rating_summary.total_ratings_estimate})</div>
+                  )}
+                  <p className="text-[11px] text-[#51463E] pt-1 leading-relaxed">{s3.explanation}</p>
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <div className="font-bold text-[#39322D] flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4 text-emerald-700" />
-                    <span>Platform Separation &amp; Statutory Protection</span>
+                    <span>Governance Signals &amp; Missing Checks</span>
                   </div>
-                  <div>
-                    {s3.seller_tier === 'DIRECT_BRAND_FLAGSHIP' || s3.seller_tier === 'AUTHORIZED_PLATFORM_FLAGSHIP' || s3.seller_tier === 'AUTHORIZED_BRAND_FLAGSHIP'
-                      ? 'Verified brand flagship or enterprise distribution channel.'
-                      : 'Platform logistics and HTTPS verify delivery infrastructure, not third-party merchant authenticity.'}
-                  </div>
+                  {(s3.governance_signals?.length || s3.supporting_evidence?.length) ? (
+                    <ul className="space-y-1 text-[11px] text-[#35543E]">
+                      {(s3.governance_signals && s3.governance_signals.length > 0 ? s3.governance_signals : s3.supporting_evidence).slice(0, 4).map((sig, i) => (
+                        <li key={i} className="flex items-start gap-1.5">
+                          <span className="text-emerald-700 font-bold">✓</span>
+                          <span>{sig}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {s3.concerning_signals && s3.concerning_signals.length > 0 && (
+                    <ul className="space-y-1 text-[11px] text-[#7F531D]">
+                      {s3.concerning_signals.slice(0, 2).map((cSig, i) => (
+                        <li key={i} className="flex items-start gap-1.5">
+                          <span className="font-bold">!</span>
+                          <span>{cSig}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {s3.missing_information && s3.missing_information.length > 0 && (
+                    <div className="text-[11px] text-[var(--text-3)] bg-[var(--canvas)] rounded-lg px-2.5 py-1.5 border border-dashed border-[var(--line)]">
+                      <strong>Unassessed / Missing (Zero Penalty):</strong> {s3.missing_information.join(' · ')}
+                    </div>
+                  )}
                   <div className="text-[11px] text-[var(--text-3)]">
                     {s2.explanation}
                   </div>
@@ -1678,67 +1854,120 @@ export const InvestigationDetailPage: React.FC = () => {
               <div className="p-3 rounded-xl bg-[#FFFCF8] border border-[var(--line)]">
                 <div className="text-[10px] font-mono text-[var(--text-3)] uppercase">Evidence Status</div>
                 <div className="text-sm font-bold text-[#39322D] mt-1 tabular-nums">
-                  {scatterPeers.length > 0 ? `${scatterPeers.length} Verified Peers` : 'Single Listing Only'}
+                  {scatterPeers.length > 0
+                    ? `${scatterPeers.length} Verified Peers`
+                    : scatterComparables.length > 0
+                    ? `${scatterComparables.length} Category Comparables`
+                    : 'Single Listing Only'}
                 </div>
               </div>
             </div>
 
-            {/* Cohesive Balanced Two-Column Layout: Left = Compact Price Chart, Right = Risk Cluster & Computation */}
+            {/* Cohesive Balanced Two-Column Layout: Left = Price Anomaly Detection, Right = Verified Risk Cluster & Computation */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
               <div className="lg:col-span-6 flex flex-col">
-                {s1.observed_price_inr && s1.observed_price_inr > 0 ? (
-                  <PriceCorridorChart
-                    observedPrice={s1.observed_price_inr}
-                    claimedMrp={s1.claimed_mrp_inr || 0}
-                    corridorMin={report.section_7_price_comparison?.price_corridor_analysis?.corridor_min || 0}
-                    corridorMedian={report.section_7_price_comparison?.price_corridor_analysis?.corridor_median || s1.observed_price_inr}
-                    corridorMax={report.section_7_price_comparison?.price_corridor_analysis?.corridor_max || 0}
-                    fakeThreshold={report.section_7_price_comparison?.price_corridor_analysis?.fake_threshold || 0}
-                    categoryName={s1.category || 'Category Corridor'}
-                    hasPeerData={hasCorridorPeerData}
-                    peerExplanation={report.section_7_price_comparison?.data_provenance_note}
-                    isAnomalous={report.section_7_price_comparison?.price_corridor_analysis?.is_anomalous}
-                    className="h-full"
-                  />
-                ) : (
-                  <div className="p-5 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] text-xs text-[var(--text-3)] h-full flex items-center">
-                    Price Corridor Chart unavailable because the marketplace listing price could not be verified.
-                  </div>
-                )}
+                <PriceCorridorChart
+                  observedPrice={s1.observed_price_inr || 0}
+                  claimedMrp={s1.claimed_mrp_inr || 0}
+                  corridorMin={report.section_7_price_comparison?.price_corridor_analysis?.corridor_min || 0}
+                  corridorMedian={report.section_7_price_comparison?.price_corridor_analysis?.corridor_median || s1.observed_price_inr || 0}
+                  corridorMax={report.section_7_price_comparison?.price_corridor_analysis?.corridor_max || 0}
+                  fakeThreshold={report.section_7_price_comparison?.price_corridor_analysis?.fake_threshold || 0}
+                  categoryName={s1.category || 'Category Corridor'}
+                  hasPeerData={hasCorridorPeerData}
+                  peerCount={scatterPeers.length}
+                  peerExplanation={report.section_7_price_comparison?.data_provenance_note}
+                  isAnomalous={report.section_7_price_comparison?.price_corridor_analysis?.is_anomalous}
+                  anomalyStatus={(s3.pricing_integrity as any)?.price_intelligence_outcome || s3.pricing_integrity?.category_corridor_status}
+                  className="h-full"
+                />
               </div>
 
               <div className="lg:col-span-6 p-5 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs flex flex-col justify-between space-y-4">
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between pb-2 border-b border-[var(--line)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--line)]">
                     <span className="text-xs font-bold text-[#39322D] uppercase tracking-wider flex items-center gap-1.5">
                       <TrendingUp className="w-4 h-4 text-emerald-700" />
-                      <span>Verified Risk Cluster &amp; Price Computation</span>
+                      <span>Verified Risk Cluster &amp; Price Map</span>
                     </span>
-                    <span className="text-[10px] font-mono text-[var(--text-3)]">
-                      {scatterPeers.length > 0 ? `${scatterPeers.length} Peer Offers` : 'Single-Offer Mode'}
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[var(--canvas)] border border-[var(--line)] text-[#51463E]">
+                      {scatterPeers.length > 0
+                        ? `${scatterPeers.length} Verified Peers`
+                        : scatterComparables.length > 0
+                        ? `${scatterComparables.length} Category Comparables`
+                        : 'Single Listing Mode'}
                     </span>
                   </div>
 
-                  {scatterPeers.length > 0 && scatterCurrent.length > 0 ? (
-                    <div className="h-44 w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <ScatterChart margin={{ top: 8, right: 16, left: -12, bottom: 4 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="rgba(184,169,154,0.3)" />
-                          <XAxis type="number" dataKey="price" name="Price" unit="₹" tick={{ fill: '#82776E', fontSize: 10 }} domain={['auto', 'auto']} />
-                          <YAxis type="number" dataKey="anomalyScore" name="Risk" tick={{ fill: '#82776E', fontSize: 10 }} domain={[0, 1.0]} />
-                          <Tooltip
-                            cursor={{ strokeDasharray: '3 3' }}
-                            contentStyle={{ backgroundColor: '#FFFCF8', borderColor: 'rgba(184,169,154,0.35)', borderRadius: '10px', fontSize: '11px', color: '#39322D' }}
-                          />
-                          <Legend wrapperStyle={{ fontSize: '10px', color: '#51463E', paddingTop: '4px' }} />
-                          <Scatter name="Verified Peers" data={scatterPeers} fill="#82776E" />
-                          <Scatter name="This Listing" data={scatterCurrent} fill="#5B7D65" shape="circle" />
-                        </ScatterChart>
-                      </ResponsiveContainer>
+                  {allClusterPoints.length > 0 && (scatterPeers.length > 0 || scatterComparables.length > 0 || scatterCurrent.length > 0) ? (
+                    <div className="space-y-2">
+                      <div className="h-48 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <ScatterChart margin={{ top: 10, right: 18, left: -4, bottom: 4 }}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="rgba(184,169,154,0.3)" />
+                            <ReferenceArea y1={0} y2={30} fill="#5B7D65" fillOpacity={0.07} />
+                            <ReferenceArea y1={30} y2={60} fill="#D97706" fillOpacity={0.06} />
+                            <ReferenceArea y1={60} y2={100} fill="#B44032" fillOpacity={0.07} />
+                            <ReferenceLine y={30} stroke="rgba(91,125,101,0.35)" strokeDasharray="3 3" />
+                            <ReferenceLine y={60} stroke="rgba(180,64,50,0.35)" strokeDasharray="3 3" />
+                            <XAxis
+                              type="number"
+                              dataKey="price"
+                              name="Price"
+                              domain={[clusterDomainMin, clusterDomainMax]}
+                              tickFormatter={(v) => `₹${Math.round(Number(v)).toLocaleString('en-IN')}`}
+                              tick={{ fill: '#82776E', fontSize: 10, fontFamily: 'monospace' }}
+                              axisLine={{ stroke: 'rgba(184,169,154,0.4)' }}
+                            />
+                            <YAxis
+                              type="number"
+                              dataKey="riskPct"
+                              name="Risk"
+                              domain={[0, 100]}
+                              ticks={[0, 30, 60, 100]}
+                              tickFormatter={(v) => `${v}%`}
+                              tick={{ fill: '#82776E', fontSize: 10, fontFamily: 'monospace' }}
+                              axisLine={{ stroke: 'rgba(184,169,154,0.4)' }}
+                            />
+                            <Tooltip
+                              cursor={{ strokeDasharray: '3 3' }}
+                              content={({ active, payload }: any) => {
+                                if (!active || !payload || !payload.length) return null;
+                                const pt = payload[0]?.payload;
+                                if (!pt) return null;
+                                return (
+                                  <div className="p-2.5 rounded-xl bg-[#FFFCF8] border border-[#E8DED3] shadow-md text-[11px] text-[#39322D] space-y-1 max-w-[230px]">
+                                    <div className="font-bold leading-snug">{pt.name}</div>
+                                    <div className="font-mono text-[10px] text-[#7A5448]">{pt.sourceType}</div>
+                                    <div className="flex items-center justify-between gap-3 pt-1 border-t border-[#E8DED3] font-mono">
+                                      <span>Price: <strong>₹{Number(pt.price).toLocaleString('en-IN')}</strong></span>
+                                      <span>Risk: <strong>{pt.riskPct}%</strong> ({pt.cluster})</span>
+                                    </div>
+                                  </div>
+                                );
+                              }}
+                            />
+                            <Legend wrapperStyle={{ fontSize: '10px', color: '#51463E', paddingTop: '4px' }} />
+                            {scatterPeers.length > 0 && (
+                              <Scatter name="Verified Exact Peers" data={scatterPeers} fill="#7A5448" />
+                            )}
+                            {scatterComparables.length > 0 && (
+                              <Scatter name="Category Comparables" data={scatterComparables} fill="#9D8C7E" />
+                            )}
+                            {scatterCurrent.length > 0 && (
+                              <Scatter name="This Listing" data={scatterCurrent} fill="#35543E" />
+                            )}
+                          </ScatterChart>
+                        </ResponsiveContainer>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-[var(--text-3)]">
+                        <span>Clusters: <strong className="text-[#35543E]">0–30% Low</strong> · <strong className="text-[#7F531D]">30–60% Moderate</strong> · <strong className="text-[#8E3D31]">60%+ Elevated</strong></span>
+                        <span>Current Risk Index: <strong className="text-[#39322D]">{currentRiskPct}%</strong></span>
+                      </div>
                     </div>
                   ) : (
-                    <div className="p-3 rounded-xl bg-[var(--canvas)] border border-dashed border-[var(--line)] text-xs text-[var(--text-3)]">
-                      Only the inspected listing is verified in local data; no synthetic peer prices or fabricated cluster points were generated.
+                    <div className="p-4 rounded-xl bg-[var(--canvas)] border border-dashed border-[var(--line)] text-xs text-[var(--text-3)]">
+                      Price data is unavailable on this listing; no synthetic risk cluster points were generated.
                     </div>
                   )}
                 </div>
@@ -2031,31 +2260,109 @@ export const InvestigationDetailPage: React.FC = () => {
               const ic = s6?.image_comparison;
               const listingImgUrl = ic?.listing_image_url || s1.primary_image_url || (s6 as any)?.image_reuse?.image_url || '';
               const hasListingImg = Boolean(listingImgUrl && !listingImgLoadError);
+              const verdict = ic?.visual_match_verdict || s6?.neural_vision_provenance?.verdict || 'REFERENCE_UNAVAILABLE';
+              const idStatus = ic?.identity_verification_status || s6?.zero_shot_vision?.identity_verification_status || 'REFERENCE_UNAVAILABLE';
+              // Only treat as verified reference comparison when an actual verified reference SKU matched
+              const isVerifiedRefMatch = Boolean(
+                ic &&
+                verdict !== 'VISUAL_SIMILARITY_ONLY' &&
+                verdict !== 'REFERENCE_UNAVAILABLE' &&
+                verdict !== 'UNASSESSED' &&
+                idStatus !== 'UNVERIFIED_VISUAL_SIMILARITY_ONLY'
+              );
+              const isExact = isVerifiedRefMatch && (verdict === 'EXACT_PRODUCT_MATCH' || verdict === 'AUTHENTIC_MATCH');
               const cvTelemetryBars = [
+                ...(typeof (s6 as any)?.cv_analysis_score === 'number'
+                  ? [{ metric: 'CV Visual Quality Score', score: Math.round((s6 as any).cv_analysis_score), fill: '#35543E' }]
+                  : []),
                 ...(s6?.laplacian_blur_score !== null && s6?.laplacian_blur_score !== undefined
                   ? [{ metric: 'Image Sharpness', score: Math.min(100, Math.round(s6.laplacian_blur_score / 3)), fill: '#5B7D65' }]
                   : []),
-                ...(s6?.zero_shot_vision?.category_confidence !== null && s6?.zero_shot_vision?.category_confidence !== undefined
-                  ? [{ metric: 'CLIP Category Match', score: Math.round(s6.zero_shot_vision.category_confidence * 100), fill: '#7A5448' }]
+                ...(typeof (s6 as any)?.gallery_coherence_score === 'number'
+                  ? [{ metric: 'Gallery Consistency', score: Math.round((s6 as any).gallery_coherence_score), fill: '#7A5448' }]
                   : []),
-                ...(ic?.visual_similarity_score !== null && ic?.visual_similarity_score !== undefined
-                  ? [{ metric: 'CLIP Feature Similarity', score: Math.round(ic.visual_similarity_score), fill: '#8C7B6E' }]
+                ...(s6?.zero_shot_vision?.category_confidence !== null && s6?.zero_shot_vision?.category_confidence !== undefined
+                  ? [{ metric: 'CLIP Category Match', score: Math.round(s6.zero_shot_vision.category_confidence * 100), fill: '#8C7B6E' }]
+                  : []),
+                ...(isVerifiedRefMatch && ic?.visual_similarity_score !== null && ic?.visual_similarity_score !== undefined
+                  ? [{ metric: 'Verified Ref Similarity', score: Math.round(ic.visual_similarity_score), fill: '#51463E' }]
                   : []),
               ];
-
-              const verdict = ic?.visual_match_verdict || s6?.neural_vision_provenance?.verdict || 'UNVERIFIED';
-              const idStatus = ic?.identity_verification_status || s6?.zero_shot_vision?.identity_verification_status || 'REFERENCE_UNAVAILABLE';
-              const isExact = verdict === 'EXACT_PRODUCT_MATCH' || verdict === 'AUTHENTIC_MATCH';
-              const isSimOnly = verdict === 'VISUAL_SIMILARITY_ONLY' || verdict === 'POSSIBLE_VARIANT_MATCH';
               const isRefValidUrl = Boolean(
-                ic?.reference_image_url &&
+                isVerifiedRefMatch &&
+                  ic?.reference_image_url &&
                   ic.reference_image_url !== ic.listing_image_url &&
                   (/^https?:\/\//i.test(ic.reference_image_url) || ic.reference_image_url.startsWith('/api/')) &&
                   !refImgLoadError
               );
+              const processedImagesCount = (s6 as any)?.images_processed_count ?? (s6?.image_uploaded ? 1 : 0);
+              const dupCount = ((s6 as any)?.duplicate_images_count ?? 0) + ((s6 as any)?.near_duplicate_images_count ?? 0);
+              const provSummary = (s6 as any)?.input_provenance_summary;
+              const imageSourcesList: Array<any> = (s6 as any)?.listing_image_sources || [];
 
               return (
                 <div className="p-5 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs space-y-5">
+                  {/* Compact Provenance & Multi-Image KPI Strip */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
+                    <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)]">
+                      <span className="text-[10px] font-mono uppercase text-[var(--text-3)] block">Listing Retrieved</span>
+                      <strong className="text-sm text-[#39322D] mt-0.5 block">
+                        {provSummary?.listing_images_retrieved_count ?? processedImagesCount} Image{(provSummary?.listing_images_retrieved_count ?? processedImagesCount) === 1 ? '' : 's'}
+                      </strong>
+                      <span className="text-[10px] text-[var(--text-3)]">
+                        {provSummary
+                          ? `${provSummary.url_images_count} URL · ${provSummary.uploaded_images_count} uploaded`
+                          : (s1.listing_url && s1.listing_url !== 'Manual Entry' ? 'Product URL' : 'Uploaded Photo')}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)]">
+                      <span className="text-[10px] font-mono uppercase text-[var(--text-3)] block">Buyer Photos Retrieved</span>
+                      <strong className="text-sm text-[#39322D] mt-0.5 block">
+                        {(manualBuyerComparison?.buyer_images?.length ?? provSummary?.buyer_images_retrieved_count ?? provSummary?.buyer_images_count ?? 0)} / 6
+                      </strong>
+                      <span className="text-[10px] text-[var(--text-3)]">
+                        {(provSummary?.failed_buyer_images_count ?? 0) > 0
+                          ? `${provSummary.failed_buyer_images_count} failed fetch`
+                          : 'Independent reviews'}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)]">
+                      <span className="text-[10px] font-mono uppercase text-[var(--text-3)] block">CV Processed &amp; Errors</span>
+                      <strong className="text-sm text-[#39322D] mt-0.5 block">
+                        {processedImagesCount} Processed
+                      </strong>
+                      <span className="text-[10px] text-[var(--text-3)]">
+                        {(provSummary?.failed_listing_images_count ?? 0) > 0
+                          ? `${provSummary.failed_listing_images_count} inaccessible URL(s)`
+                          : s6?.evaluation_state || 'COMPLETED'}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)]">
+                      <span className="text-[10px] font-mono uppercase text-[var(--text-3)] block">Perceptual Hashing</span>
+                      <strong className="text-sm font-mono text-[#39322D] mt-0.5 block truncate">
+                        {dupCount > 0 ? `${dupCount} Duplicate(s)` : 'Unique Assets'}
+                      </strong>
+                      <span className="text-[10px] font-mono text-[var(--text-3)] truncate block">
+                        dHash: {(s6 as any)?.image_reuse?.phash || 'unassessed'}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[var(--canvas)] border border-[var(--line)]">
+                      <span className="text-[10px] font-mono uppercase text-[var(--text-3)] block">Verified Catalog Ref</span>
+                      <strong className="text-sm text-[#39322D] mt-0.5 block">
+                        {isVerifiedRefMatch && ic?.visual_similarity_score !== null && ic?.visual_similarity_score !== undefined
+                          ? `${ic.visual_similarity_score}% (${verdict.replace(/_/g, ' ')})`
+                          : 'Reference Unavailable'}
+                      </strong>
+                      <span className="text-[10px] text-[var(--text-3)]">
+                        {isVerifiedRefMatch
+                          ? 'Exact SKU verified'
+                          : typeof (s6 as any)?.gallery_coherence_score === 'number'
+                          ? `Gallery ${((s6 as any).gallery_coherence_score)}% aligned`
+                          : 'Standalone CV active'}
+                      </span>
+                    </div>
+                  </div>
+
                   {/* Image-Led Editorial Layout */}
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
                     {/* Compact Investigated Listing Image */}
@@ -2090,11 +2397,11 @@ export const InvestigationDetailPage: React.FC = () => {
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[var(--text-3)]">
                         <span>{s6?.dimensions || 'Dimensions unlisted'}</span>
                         <span>
-                          Laplacian Blur:{' '}
+                          Blur:{' '}
                           <strong className="text-[#39322D]">
                             {s6?.laplacian_blur_score !== null && s6?.laplacian_blur_score !== undefined
                               ? `${s6.laplacian_blur_score} (${s6?.is_sharp === false ? 'Soft Focus' : 'Sharp'})`
-                              : 'N/A'}
+                              : 'Unassessed'}
                           </strong>
                         </span>
                       </div>
@@ -2106,27 +2413,29 @@ export const InvestigationDetailPage: React.FC = () => {
                         <div className="p-3.5 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
                           <span className="text-[10px] font-mono uppercase text-[var(--text-3)] font-semibold">Visual Category &amp; Quality</span>
                           <div className="text-sm font-bold text-[#39322D]">
-                            {ic?.predicted_category || s6?.zero_shot_vision?.predicted_category || s1.category || 'General Merchandise'}
+                            {s6?.zero_shot_vision?.predicted_category || s1.category || 'General Merchandise'}
                           </div>
                           <div className="text-[11px] text-[var(--text-3)]">
                             {s6?.zero_shot_vision?.category_confidence !== null && s6?.zero_shot_vision?.category_confidence !== undefined
-                              ? `CLIP ViT-B/32 confidence: ${Math.round(s6.zero_shot_vision.category_confidence * 100)}%`
+                              ? `CLIP ViT-B/32 alignment: ${Math.round(s6.zero_shot_vision.category_confidence * 100)}%`
                               : 'Category checked against canonical taxonomy'}
                             {s6?.quality_status ? ` · ${s6.quality_status}` : ''}
                           </div>
                         </div>
 
                         <div className="p-3.5 rounded-xl bg-[var(--canvas)] border border-[var(--line)] space-y-1">
-                          <span className="text-[10px] font-mono uppercase text-[var(--text-3)] font-semibold">Brand &amp; Title Alignment</span>
+                          <span className="text-[10px] font-mono uppercase text-[var(--text-3)] font-semibold">Catalog Reference &amp; Title Alignment</span>
                           <div className="text-sm font-bold text-[#39322D] break-words">
-                            {ic?.predicted_brand || s6?.zero_shot_vision?.predicted_brand || 'Unverified Brand Cue'}
+                            {isVerifiedRefMatch && (ic?.predicted_brand || s6?.zero_shot_vision?.predicted_brand)
+                              ? `${ic?.predicted_brand || s6?.zero_shot_vision?.predicted_brand} (Verified SKU)`
+                              : 'Reference Unavailable'}
                           </div>
                           <div className="text-[11px] text-[var(--text-3)]">
-                            {s6?.zero_shot_vision?.title_consistency_match !== false
+                            {s6?.zero_shot_vision?.title_consistency_match === false
+                              ? 'Title-image discrepancy flagged'
+                              : s6?.zero_shot_vision?.title_consistency_match === true
                               ? 'Title & image category consistent'
-                              : 'Title-image discrepancy flagged'}{' '}
-                            · pHash:{' '}
-                            <span className="font-mono">{(s6 as any)?.image_reuse?.phash || 'unique'}</span>
+                              : 'Standalone image inspection (no misleading catalog match)'}
                           </div>
                         </div>
                       </div>
@@ -2136,14 +2445,14 @@ export const InvestigationDetailPage: React.FC = () => {
                         <div className="p-4 rounded-xl bg-[var(--canvas)]/70 border border-[var(--line)] space-y-2">
                           <div className="flex items-center justify-between text-xs">
                             <span className="font-bold text-[#39322D]">Measured Computer Vision Telemetry</span>
-                            <span className="text-[10px] font-mono text-[var(--text-3)]">ViT-B/32 · Laplacian</span>
+                            <span className="text-[10px] font-mono text-[var(--text-3)]">CLIP ViT-B/32 · OpenCV · dHash</span>
                           </div>
                           <div className="h-32 w-full">
                             <ResponsiveContainer width="100%" height="100%">
                               <BarChart data={cvTelemetryBars} layout="vertical" margin={{ top: 4, right: 24, left: 10, bottom: 4 }}>
                                 <CartesianGrid strokeDasharray="3 3" stroke="#E8DCD0" horizontal={false} />
                                 <XAxis type="number" domain={[0, 100]} unit="%" tick={{ fill: '#82776E', fontSize: 10 }} axisLine={false} tickLine={false} />
-                                <YAxis type="category" dataKey="metric" width={145} tick={{ fill: '#39322D', fontSize: 11, fontWeight: 600 }} axisLine={false} tickLine={false} />
+                                <YAxis type="category" dataKey="metric" width={155} tick={{ fill: '#39322D', fontSize: 11, fontWeight: 600 }} axisLine={false} tickLine={false} />
                                 <Tooltip
                                   formatter={(val: any) => [`${val}%`, 'Measured Score']}
                                   contentStyle={{ backgroundColor: '#FFFCF8', borderColor: '#E8DED3', borderRadius: '10px', fontSize: '11px', color: '#39322D' }}
@@ -2160,15 +2469,134 @@ export const InvestigationDetailPage: React.FC = () => {
                       )}
 
                       <div className="p-3.5 rounded-xl bg-[#F7F0E9]/80 border border-[#E8DCD0] text-xs text-[#51463E] leading-relaxed">
-                        <strong className="text-[#39322D]">Visual Inspection Limitations: </strong>
+                        <strong className="text-[#39322D]">CV Observations &amp; Boundaries: </strong>
                         {s6?.modality_status_note ||
-                          'Computer vision assesses listing photo clarity, perceptual reuse, and category alignment only. Visual feature proximity cannot verify physical manufacturing authenticity, and missing references carry zero trust-score penalty.'}
+                          'Computer vision evaluates listing image sharpness, perceptual duplicate detection, and gallery coherence. Missing catalog references are marked Reference Unavailable with zero trust penalty.'}
                       </div>
                     </div>
                   </div>
 
-                  {/* Secondary Supplementary Catalog Reference Traceability (Compact, collapsed unless exact SKU match) */}
-                  {ic && (
+                  {/* Expandable Inspected Image Assets & Provenance (URL vs Upload) */}
+                  {imageSourcesList.length > 0 && (
+                    <details className="rounded-xl bg-[var(--canvas)]/60 border border-[var(--line)] p-3.5 space-y-2.5">
+                      <summary className="cursor-pointer select-none flex items-center justify-between text-xs font-bold text-[#39322D]">
+                        <span>Analyzed Image Assets &amp; Per-Frame Telemetry ({imageSourcesList.length} inspected)</span>
+                        <span className="font-mono text-[10px] font-normal text-[var(--text-3)]">URL vs Upload Provenance</span>
+                      </summary>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2 border-t border-[var(--line)] text-[11px]">
+                        {imageSourcesList.map((imgItem, idx) => (
+                          <div key={idx} className="p-2.5 rounded-xl bg-[#FFFCF8] border border-[var(--line)] flex items-center gap-2.5">
+                            {imgItem.image_url ? (
+                              <img src={imgItem.image_url} alt={`Asset ${idx + 1}`} className="h-12 w-12 rounded-lg object-contain bg-white border border-[var(--line)] shrink-0" />
+                            ) : (
+                              <div className="h-12 w-12 rounded-lg bg-[var(--canvas)] border border-[var(--line)] flex items-center justify-center text-[9px] font-mono text-[var(--text-3)] shrink-0">IMG</div>
+                            )}
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="font-mono text-[10px] font-bold text-[#7A5448] truncate">
+                                {imgItem.source === 'USER_SUPPLIED_IMAGE' ? 'Uploaded Photograph' : 'Retrieved from URL'}
+                              </div>
+                              <div className="text-[#39322D] font-mono text-[10px]">
+                                {imgItem.width && imgItem.height ? `${imgItem.width}×${imgItem.height}px` : 'Dimensions N/A'}
+                                {typeof imgItem.blur_score === 'number' ? ` · Blur ${imgItem.blur_score}` : ''}
+                              </div>
+                              {imgItem.dhash && (
+                                <div className="text-[9px] font-mono text-[var(--text-3)] truncate">
+                                  dHash: {imgItem.dhash}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+
+                  {/* Inline Direct Photo Upload for CV + Packaging OCR Inspection */}
+                  <div className="p-4 rounded-xl bg-[var(--canvas)]/70 border border-[var(--line)] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-[#39322D] flex items-center gap-1.5">
+                          <UploadCloud className="w-4 h-4 text-[#7A5448]" />
+                          <span>Inspect Product or Packaging Photograph (Direct Upload)</span>
+                        </div>
+                        <p className="text-[11px] text-[var(--text-3)]">
+                          Upload a packaging or back-of-pack label photograph directly for RapidOCR, Quality Gate &amp; Barcode extraction.
+                        </p>
+                      </div>
+                      <label
+                        htmlFor="tech-manual-photo-upload"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#39322D] hover:bg-[#51463E] text-white text-xs font-semibold cursor-pointer transition-colors shrink-0"
+                      >
+                        {isInspectingManualPhoto ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Inspecting...</span>
+                          </>
+                        ) : (
+                          <>
+                            <UploadCloud className="w-3.5 h-3.5" />
+                            <span>Upload Photo for CV &amp; OCR</span>
+                          </>
+                        )}
+                        <input
+                          id="tech-manual-photo-upload"
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          disabled={isInspectingManualPhoto}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleManualTechPhotoUpload(f);
+                            e.currentTarget.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    {manualPhotoError && (
+                      <div className="text-xs text-rose-700 font-medium">{manualPhotoError}</div>
+                    )}
+
+                    {manualUploadedInspection && (
+                      <div className="p-3.5 rounded-xl bg-[#FFFCF8] border border-[#E8DED3] space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E8DED3] text-xs">
+                          <div className="flex items-center gap-2">
+                            <img src={manualUploadedInspection.previewUrl} alt="Uploaded package" className="h-10 w-10 rounded object-contain bg-white border border-[#E8DED3]" />
+                            <div>
+                              <span className="font-bold text-[#39322D] block">{manualUploadedInspection.fileName}</span>
+                              <span className="text-[10px] font-mono text-[#7A5448]">Source: Uploaded Photograph (Direct CV &amp; RapidOCR)</span>
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--canvas)] border border-[var(--line)] text-[#39322D]">
+                            {manualUploadedInspection.result.quality_findings.quality_gate?.gate_status || manualUploadedInspection.result.processing_status}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                          {[
+                            { label: 'Brand Name', val: manualUploadedInspection.result.ocr_findings.extracted_brand || manualUploadedInspection.result.ocr_findings.statutory_fields?.brand_name?.normalized_value },
+                            { label: 'Product / Model', val: manualUploadedInspection.result.ocr_findings.extracted_product_name || manualUploadedInspection.result.ocr_findings.extracted_model_number },
+                            { label: 'MRP', val: manualUploadedInspection.result.ocr_findings.extracted_mrp ? `₹${manualUploadedInspection.result.ocr_findings.extracted_mrp}` : null },
+                            { label: 'Net Quantity', val: manualUploadedInspection.result.ocr_findings.extracted_net_quantity },
+                            { label: 'Batch Number', val: manualUploadedInspection.result.ocr_findings.extracted_batch_code },
+                            { label: 'Mfg Date', val: manualUploadedInspection.result.ocr_findings.extracted_mfg_date },
+                            { label: 'Expiry Date', val: manualUploadedInspection.result.ocr_findings.extracted_expiry_date },
+                            { label: 'Barcodes Found', val: manualUploadedInspection.result.barcode_findings ? String(manualUploadedInspection.result.barcode_findings.counts.total) : '0' },
+                          ].map((f) => (
+                            <div key={f.label} className="p-2 rounded-lg bg-[var(--canvas)] border border-[var(--line)]">
+                              <span className="text-[10px] font-mono text-[var(--text-3)] block">{f.label}</span>
+                              <span className={`font-semibold ${f.val ? 'text-[#39322D]' : 'italic font-normal text-[var(--text-3)]'}`}>
+                                {f.val || 'Not detected'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Verified Catalog Reference Traceability ONLY when exact verified reference SKU matched */}
+                  {isVerifiedRefMatch && ic && (
                     <details
                       open={isExact}
                       className="rounded-xl bg-[var(--canvas)]/60 border border-[var(--line)] p-3.5 space-y-3"
@@ -2176,14 +2604,12 @@ export const InvestigationDetailPage: React.FC = () => {
                       <summary className="cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#39322D]">
                         <span className="flex items-center gap-2">
                           <Store className="w-4 h-4 text-[var(--accent)]" />
-                          <span>Catalog Reference Traceability (Supplementary Context)</span>
+                          <span>Verified Catalog Reference Alignment</span>
                         </span>
                         <div className="flex flex-wrap items-center gap-2 font-mono">
                           <span className={`text-[10px] px-2 py-0.5 rounded-full border font-bold ${
                             isExact
                               ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
-                              : isSimOnly
-                              ? 'text-amber-800 bg-amber-50 border-amber-200'
                               : 'text-[#51463E] bg-[#FFFCF8] border-[var(--line)]'
                           }`}>
                             {verdict}
@@ -2191,7 +2617,7 @@ export const InvestigationDetailPage: React.FC = () => {
                           <span className="text-[11px] font-bold text-[#39322D]">
                             {ic.visual_similarity_score !== undefined && ic.visual_similarity_score !== null
                               ? `CLIP Similarity: ${ic.visual_similarity_score}%`
-                              : 'Similarity Unavailable'}
+                              : 'Reference Unavailable'}
                           </span>
                         </div>
                       </summary>
@@ -2231,12 +2657,6 @@ export const InvestigationDetailPage: React.FC = () => {
                             </span>
                           </div>
                           <div>
-                            <span className="text-[var(--text-3)] block">Reference Product Identity</span>
-                            <span className="font-semibold text-[#39322D] break-words">
-                              {ic.reference_product_identity || 'Unavailable'}
-                            </span>
-                          </div>
-                          <div>
                             <span className="text-[var(--text-3)] block">Verified Reference Image URL</span>
                             <span className="font-mono text-[#39322D] break-all">
                               {ic.reference_image_url || 'Unavailable'}
@@ -2258,7 +2678,19 @@ export const InvestigationDetailPage: React.FC = () => {
           </div>
 
           {/* SECTION 6 SUB-BLOCK: LISTING VS BUYER PHOTOS */}
-          <ListingVsBuyerPhotosCard comparison={(s6 as any)?.listing_vs_buyer_photos} />
+          <ListingVsBuyerPhotosCard
+            comparison={manualBuyerComparison || (s6 as any)?.listing_vs_buyer_photos}
+            listingImages={Array.from(
+              new Set(
+                [
+                  s1.primary_image_url,
+                  ...((s6 as any)?.listing_image_sources || []).map((x: any) => x?.image_url),
+                ].filter((u): u is string => Boolean(u && typeof u === 'string'))
+              )
+            ).slice(0, 6)}
+            listingUrl={s1.listing_url !== 'Manual Entry' && s1.listing_url !== '#' ? s1.listing_url : null}
+            onComparisonUpdated={(updated) => setManualBuyerComparison(updated)}
+          />
 
           {/* SECTION 6 SUB-BLOCK: PACKAGING IMAGE DETECTION & OCR EVIDENCE */}
           <div id="tech-ocr" className="space-y-3 scroll-mt-24">
@@ -2268,30 +2700,126 @@ export const InvestigationDetailPage: React.FC = () => {
             </h4>
 
             {(() => {
-              const ocr: any = s6?.packaging_ocr || {};
+              const baseOcr: any = s6?.packaging_ocr || {};
+              const manualOcr: any = manualUploadedInspection?.result?.ocr_findings || null;
+              const useManualOcr = Boolean(
+                manualOcr &&
+                  (Boolean(manualOcr.raw_text?.trim()) ||
+                    (Array.isArray(manualOcr.ocr_lines) && manualOcr.ocr_lines.length > 0) ||
+                    Object.values(manualOcr.statutory_fields || {}).some((f: any) => Boolean(f?.normalized_value)))
+              );
+              const ocr: any = useManualOcr
+                ? {
+                    ...baseOcr,
+                    detected_text: manualOcr.raw_text || null,
+                    statutory_fields: manualOcr.statutory_fields || {},
+                    brand_name: manualOcr.extracted_brand || null,
+                    product_name: manualOcr.extracted_product_name || null,
+                    sku_or_model: manualOcr.extracted_model_number || null,
+                    detected_mrp: manualOcr.extracted_mrp ? `₹${manualOcr.extracted_mrp}` : null,
+                    net_quantity: manualOcr.extracted_net_quantity || null,
+                    batch_code: manualOcr.extracted_batch_code || null,
+                    mfg_date: manualOcr.extracted_mfg_date || null,
+                    expiry_date: manualOcr.extracted_expiry_date || null,
+                    importer_or_manufacturer: manualOcr.statutory_fields?.manufacturer?.normalized_value || null,
+                    packer: manualOcr.statutory_fields?.packer?.normalized_value || null,
+                    importer: manualOcr.statutory_fields?.importer?.normalized_value || null,
+                    country_of_origin: manualOcr.statutory_fields?.country_of_origin?.normalized_value || null,
+                    licence_registrations: manualOcr.statutory_fields?.licence_registrations?.normalized_value || null,
+                    ocr_lines: manualOcr.ocr_lines || [],
+                    ocr_image_dimensions: manualOcr.image_dimensions || null,
+                    packaging_identification_status: manualOcr.packaging_identification_status || 'PACKAGING_IMAGE_FOUND',
+                    compliance_status: manualOcr.compliance_status || 'TEXT_EXTRACTED_SUCCESSFULLY',
+                    primary_packaging_image: {
+                      image_source: 'USER_SUPPLIED_PACKAGING',
+                      image_url: manualUploadedInspection?.previewUrl || null,
+                    },
+                    ocr_engine_provenance: manualOcr.ocr_engine_provenance || baseOcr.ocr_engine_provenance,
+                  }
+                : baseOcr;
+
               const pkgStatus = ocr.packaging_identification_status || 'NO_PACKAGING_IMAGE';
               const engineProv = ocr.ocr_engine_provenance;
               const fieldsMap = ocr.statutory_fields || {};
               const sep = ocr.evidence_separation;
-              const hasExtractedFields =
-                ocr.compliance_status === 'TEXT_EXTRACTED_SUCCESSFULLY' ||
-                ocr.compliance_status === 'INSUFFICIENT_PACKAGING_TEXT' ||
-                Boolean(ocr.detected_text);
-              const extractedFieldCount = Object.values(fieldsMap || {}).filter(
-                (f: any) => f && f.normalized_value !== null && f.normalized_value !== undefined
-              ).length;
-              const isFullPackagingOcr = ocr.compliance_status === 'TEXT_EXTRACTED_SUCCESSFULLY' || extractedFieldCount > 0;
+              const listingSpecs: Record<string, string> = {
+                ...(s1.specifications || {}),
+                ...(sep?.marketplace_specifications || {}),
+              };
+              const findSpecVal = (...patterns: RegExp[]): string | null => {
+                for (const [k, v] of Object.entries(listingSpecs)) {
+                  if (!v || !String(v).trim()) continue;
+                  if (patterns.some((rx) => rx.test(k.trim()))) return String(v).trim();
+                }
+                return null;
+              };
+
+              const ocrMeanConfPct =
+                Array.isArray(ocr.ocr_lines) && ocr.ocr_lines.length > 0
+                  ? Math.round(
+                      (ocr.ocr_lines.reduce((sum: number, l: any) => sum + (Number(l?.confidence) || 0), 0) /
+                        ocr.ocr_lines.length) *
+                        100
+                    )
+                  : null;
 
               const displayFieldList: Array<{ key: string; label: string; listingClaim?: string | null; fallbackVal: string | null }> = [
+                { key: 'brand_name', label: 'Brand Name', listingClaim: s1.brand && s1.brand !== 'Generic' ? s1.brand : null, fallbackVal: ocr.brand_name || null },
+                { key: 'product_name', label: 'Product Name', listingClaim: s1.title || null, fallbackVal: ocr.product_name || null },
+                {
+                  key: 'sku_or_model',
+                  label: 'Model / SKU Number',
+                  listingClaim:
+                    (s1 as any).model_number ||
+                    findSpecVal(/^(?:item\s*model\s*number|model\s*number|model\s*name|part\s*number|style\s*code|sku)$/i) ||
+                    (s1.sku_identifier !== 'UNINDEXED_SKU' ? s1.sku_identifier : null),
+                  fallbackVal: ocr.sku_or_model || null,
+                },
                 { key: 'mrp', label: 'MRP & Currency', listingClaim: s1.claimed_mrp_inr ? `₹${s1.claimed_mrp_inr}` : null, fallbackVal: ocr.detected_mrp || null },
-                { key: 'net_quantity', label: 'Net Quantity', fallbackVal: ocr.net_quantity || null },
+                {
+                  key: 'net_quantity',
+                  label: 'Net Quantity',
+                  listingClaim:
+                    (s1 as any).net_quantity ||
+                    findSpecVal(/^(?:net\s*quantity|net\s*qty|item\s*weight|unit\s*count|net\s*weight|net\s*contents)$/i),
+                  fallbackVal: ocr.net_quantity || null,
+                },
                 { key: 'batch_number', label: 'Batch / Lot Code', fallbackVal: ocr.batch_code || null },
-                { key: 'mfg_or_pkd_date', label: 'Mfg / Packing Date', fallbackVal: ocr.mfg_date || null },
-                { key: 'manufacturer', label: 'Manufacturer', listingClaim: s1.brand || null, fallbackVal: ocr.importer_or_manufacturer || null },
-                { key: 'packer', label: 'Packer', fallbackVal: ocr.packer || null },
-                { key: 'importer', label: 'Importer', fallbackVal: ocr.importer || null },
+                { key: 'mfg_or_pkd_date', label: 'Mfg / Packing Date', listingClaim: findSpecVal(/date\s*first\s*available|mfg/i), fallbackVal: ocr.mfg_date || null },
+                { key: 'expiry_or_best_before', label: 'Expiry / Best Before', fallbackVal: ocr.expiry_date || null },
+                {
+                  key: 'manufacturer',
+                  label: 'Manufacturer',
+                  listingClaim:
+                    (s1 as any).manufacturer ||
+                    findSpecVal(/^manufacturer$/i, /manufacturer/i) ||
+                    (s1.brand && s1.brand !== 'Generic' ? s1.brand : null),
+                  fallbackVal: ocr.importer_or_manufacturer || null,
+                },
+                { key: 'packer', label: 'Packer', listingClaim: findSpecVal(/packer/i), fallbackVal: ocr.packer || null },
+                { key: 'importer', label: 'Importer', listingClaim: findSpecVal(/importer/i), fallbackVal: ocr.importer || null },
+                {
+                  key: 'country_of_origin',
+                  label: 'Country of Origin',
+                  listingClaim: (s1 as any).country_of_origin || findSpecVal(/country\s*of\s*origin|origin/i),
+                  fallbackVal: ocr.country_of_origin || null,
+                },
                 { key: 'licence_registrations', label: 'Licences / Registrations', fallbackVal: ocr.licence_registrations || null },
               ];
+
+              const resolvedOcrRows = displayFieldList
+                .map((row) => {
+                  const fObj = fieldsMap[row.key];
+                  const val = fObj?.normalized_value ?? row.fallbackVal;
+                  return { ...row, fObj, val };
+                })
+                .filter((row) => Boolean(row.val));
+
+              const hasStatutoryBoxFields = resolvedOcrRows.some(
+                (row) => !['brand_name', 'product_name'].includes(row.key)
+              );
+              const showDualSourceComparisonTable = useManualOcr || hasStatutoryBoxFields;
+              const isFullPackagingOcr = showDualSourceComparisonTable && resolvedOcrRows.length > 0;
 
               return (
                 <div className="p-6 rounded-2xl bg-[#FFFCF8] border border-[var(--line)] shadow-xs space-y-5">
@@ -2301,8 +2829,16 @@ export const InvestigationDetailPage: React.FC = () => {
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
                       <span className="px-2 py-0.5 rounded bg-[var(--canvas)] border border-[var(--line)] text-[#39322D] font-semibold">
+                        Image Source: {ocr.primary_packaging_image?.image_source === 'USER_SUPPLIED_PACKAGING' || ocr.primary_packaging_image?.image_source === 'USER_SUPPLIED_IMAGE' ? 'Uploaded Photo' : 'Listing URL Gallery'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[var(--canvas)] border border-[var(--line)] text-[#39322D] font-semibold">
                         {pkgStatus} · {ocr.compliance_status || 'NO_PACKAGING_TEXT_DETECTED'}
                       </span>
+                      {ocrMeanConfPct !== null && (
+                        <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">
+                          OCR Conf {ocrMeanConfPct}% ({ocr.ocr_lines.length} regions)
+                        </span>
+                      )}
                       {engineProv?.ocr_engine && (
                         <span className="px-2 py-0.5 rounded bg-[#FFFCF8] border border-[var(--line)] text-[var(--accent)]">
                           {engineProv.ocr_engine}
@@ -2311,19 +2847,40 @@ export const InvestigationDetailPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {!hasExtractedFields ? (
-                    <div className="p-4 rounded-xl bg-[var(--canvas)] border border-dashed border-[var(--line)] text-xs text-[#51463E] space-y-1">
-                      <div className="font-semibold text-[#39322D]">
-                        {pkgStatus === 'IMAGE_DOWNLOAD_FAILED'
-                          ? 'Candidate packaging image could not be fetched for OCR inspection.'
-                          : ocr.compliance_status === 'OCR_FAILED' || ocr.compliance_status === 'OCR_SERVICE_UNAVAILABLE'
-                          ? `OCR engine unavailable (${engineProv?.fallback_reason || 'Service offline'}).`
-                          : 'Standard product photo detected without visible statutory packaging labels.'}
+                  {!showDualSourceComparisonTable ? (
+                    <>
+                      <div className="p-4 rounded-xl bg-[var(--canvas)] border border-dashed border-[var(--line)] text-xs text-[#51463E] space-y-1.5">
+                        <div className="font-semibold text-[#39322D]">
+                          {pkgStatus === 'IMAGE_DOWNLOAD_FAILED'
+                            ? 'Candidate packaging image could not be fetched for OCR inspection.'
+                            : ocr.compliance_status === 'OCR_FAILED' || ocr.compliance_status === 'OCR_SERVICE_UNAVAILABLE'
+                            ? `OCR engine unavailable (${engineProv?.fallback_reason || 'Service offline'}).`
+                            : (ocr.ocr_lines?.length ?? 0) > 0
+                            ? `Listing gallery photos only show studio product markings (${resolvedOcrRows.map((r) => `${r.label}: ${r.val}`).join(', ') || `${ocr.ocr_lines.length} text region(s)`}) — no printed cardboard box MRP, batch, or date label detected.`
+                            : 'No packaging label photo in product URL gallery (0 OCR text regions detected).'}
+                        </div>
+                        <p className="text-[11px] text-[var(--text-3)]">
+                          All product details retrieved from the marketplace URL are displayed in Section 2 above. Empty &ldquo;Not detected&rdquo; / &ldquo;Unlisted&rdquo; box rows are hidden because marketplace product photos rarely include the physical MRP box sticker. Upload a physical packaging box or label photograph via &ldquo;Upload Photo for CV &amp; OCR&rdquo; above (or in Vision Lab) to extract printed MRP, batch code, dates &amp; manufacturer.
+                        </p>
                       </div>
-                      <p className="text-[11px] text-[var(--text-3)]">
-                        Zero-penalty invariant active: absence of packaging label text never implies counterfeit risk.
-                      </p>
-                    </div>
+
+                      {(ocr.ocr_lines?.length ?? 0) > 0 && (ocr.primary_packaging_image?.image_url || s1.primary_image_url) && (
+                        <details className="rounded-xl bg-[var(--canvas)]/40 border border-[var(--line)] p-3 space-y-3">
+                          <summary className="text-xs font-bold text-[#39322D] cursor-pointer select-none flex items-center justify-between">
+                            <span>Interactive OCR Bounding Box Overlay ({ocr.ocr_lines.length} box{ocr.ocr_lines.length === 1 ? '' : 'es'} on gallery photo)</span>
+                            <span className="font-mono text-[10px] font-normal text-[var(--text-3)]">
+                              Click to inspect detected logo/text regions
+                            </span>
+                          </summary>
+                          <OcrOverlayViewer
+                            imageSrc={ocr.primary_packaging_image?.image_url || s1.primary_image_url!}
+                            lines={ocr.ocr_lines}
+                            imageDimensions={ocr.ocr_image_dimensions}
+                            statutoryFields={fieldsMap}
+                          />
+                        </details>
+                      )}
+                    </>
                   ) : (
                     <>
                       <details
@@ -2333,46 +2890,82 @@ export const InvestigationDetailPage: React.FC = () => {
                         <summary className="px-3.5 py-2.5 text-xs font-semibold text-[#39322D] cursor-pointer select-none flex items-center justify-between">
                           <span>
                             {isFullPackagingOcr
-                              ? `Statutory Packaging Fields (${extractedFieldCount} extracted)`
-                              : 'Product print detected without statutory label fields (click to inspect 8-field table)'}
+                              ? `Dual-Source Evidence: Packaging OCR (${resolvedOcrRows.length} extracted) vs. Listing / URL Declarations`
+                              : `Packaging Text Inspected (${ocr.ocr_lines?.length ?? 0} OCR region${(ocr.ocr_lines?.length ?? 0) === 1 ? '' : 's'}, 0 statutory box fields extracted)`}
                           </span>
                           <span className="font-mono text-[10px] text-[var(--text-3)]">
                             {isFullPackagingOcr ? 'Expanded' : 'Collapsed'}
                           </span>
                         </summary>
-                        <div className="overflow-x-auto border-t border-[var(--line)]">
-                          <table className="w-full text-left text-xs border-collapse">
-                            <thead className="bg-[var(--canvas)] text-[var(--text-3)] font-mono border-b border-[var(--line)]">
-                              <tr>
-                                <th className="py-2 px-3.5 font-semibold">Statutory Field</th>
-                                <th className="py-2 px-3.5 font-semibold">Listing Declaration</th>
-                                <th className="py-2 px-3.5 font-semibold">OCR Packaging Extract</th>
-                                <th className="py-2 px-3.5 font-semibold">Status</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-[var(--line)]">
-                              {displayFieldList.map(({ key, label, listingClaim, fallbackVal }) => {
-                                const fObj = fieldsMap[key];
-                                const val = fObj?.normalized_value ?? fallbackVal;
-                                const vStatus = fObj?.validation_status || (val ? 'EXTRACTED_UNVERIFIED_FORMAT' : 'NOT_VISIBLE_ON_IMAGE');
-                                return (
-                                  <tr key={key}>
-                                    <td className="py-1.5 px-3.5 font-medium text-[#39322D]">{label}</td>
-                                    <td className="py-1.5 px-3.5 text-[#51463E] font-mono text-[11px]">{listingClaim || 'Unlisted'}</td>
-                                    <td className="py-1.5 px-3.5 text-[#39322D] font-semibold">
-                                      {val || <span className="italic font-normal text-[var(--text-3)]">Not visible</span>}
-                                    </td>
-                                    <td className="py-1.5 px-3.5 font-mono text-[10px] text-[var(--text-3)]">{vStatus}</td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
+                        {resolvedOcrRows.length > 0 ? (
+                          <div className="overflow-x-auto border-t border-[var(--line)]">
+                            <table className="w-full text-left text-xs border-collapse">
+                              <thead className="bg-[var(--canvas)] text-[var(--text-3)] font-mono border-b border-[var(--line)]">
+                                <tr>
+                                  <th className="py-2 px-3.5 font-semibold">Packaging Field</th>
+                                  <th className="py-2 px-3.5 font-semibold">Source 1: Listing / URL</th>
+                                  <th className="py-2 px-3.5 font-semibold">Source 2: Packaging OCR</th>
+                                  <th className="py-2 px-3.5 font-semibold">Source &amp; Status</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-[var(--line)]">
+                                {resolvedOcrRows.map(({ key, label, listingClaim, fObj, val }) => {
+                                  const rawStatus = fObj?.validation_status || 'EXTRACTED_UNVERIFIED_FORMAT';
+                                  const confNum = typeof fObj?.confidence === 'number' ? fObj.confidence : null;
+                                  const isNotApplicable = rawStatus === 'NOT_APPLICABLE_FOR_CATEGORY' || fObj?.applicable_for_category === false;
+                                  const isLowConf =
+                                    !isNotApplicable &&
+                                    (rawStatus === 'UNREADABLE_LOW_CONFIDENCE' ||
+                                      rawStatus === 'AMBIGUOUS_MULTIPLE_CANDIDATES' ||
+                                      (Boolean(val) && confNum !== null && confNum > 0 && confNum < 0.6));
+                                  const normList = listingClaim ? listingClaim.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+                                  const normOcr = val ? String(val).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+                                  const bothPresent = Boolean(listingClaim && val);
+                                  const bothAgree = bothPresent && (normList.includes(normOcr) || normOcr.includes(normList));
+
+                                  const statusDisplay = bothPresent
+                                    ? bothAgree
+                                      ? `Both · Agree${confNum ? ` (${Math.round(confNum * 100)}%)` : ''}`
+                                      : `Discrepancy · Sources Differ${confNum ? ` (${Math.round(confNum * 100)}%)` : ''}`
+                                    : isLowConf
+                                    ? `Packaging OCR · Low Conf${confNum ? ` (${Math.round(confNum * 100)}%)` : ''}`
+                                    : `Packaging OCR${confNum ? ` (${Math.round(confNum * 100)}%)` : ''}`;
+                                  const statusClass = bothPresent && !bothAgree
+                                    ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                    : bothPresent && bothAgree
+                                    ? 'bg-[#DCE3D8] text-[#35543E] border-[#C1D0BC]'
+                                    : isLowConf
+                                    ? 'bg-[#F5E9D3] text-[#7F531D] border-[#E5CFA8]'
+                                    : 'bg-[#DCE3D8] text-[#35543E] border-[#C1D0BC]';
+                                  return (
+                                    <tr key={key}>
+                                      <td className="py-1.5 px-3.5 font-medium text-[#39322D]">{label}</td>
+                                      <td className="py-1.5 px-3.5 text-[#51463E] font-mono text-[11px] max-w-[240px] truncate" title={listingClaim || undefined}>
+                                        {listingClaim || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-3.5 text-[#39322D] font-semibold">
+                                        {val}
+                                      </td>
+                                      <td className="py-1.5 px-3.5">
+                                        <span className={`inline-block font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full border ${statusClass}`}>
+                                          {statusDisplay}
+                                        </span>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : (
+                          <div className="px-3.5 py-3 text-xs text-[var(--text-3)] border-t border-[var(--line)]">
+                            No statutory label fields matched in uploaded image; inspect raw OCR output and bounding boxes below.
+                          </div>
+                        )}
                       </details>
 
                       {ocr.detected_text && (
-                        <details className="rounded-xl bg-[var(--canvas)]/60 border border-[var(--line)] p-3">
+                        <details open={useManualOcr} className="rounded-xl bg-[var(--canvas)]/60 border border-[var(--line)] p-3">
                           <summary className="text-xs font-bold text-[#39322D] cursor-pointer select-none">
                             Inspect Original Raw OCR Output (Unmodified)
                           </summary>
@@ -2384,13 +2977,13 @@ export const InvestigationDetailPage: React.FC = () => {
 
                       {(ocr.ocr_lines?.length ?? 0) > 0 && (ocr.primary_packaging_image?.image_url || s1.primary_image_url) && (
                         <details
-                          open={isFullPackagingOcr}
+                          open={isFullPackagingOcr || useManualOcr}
                           className="rounded-xl bg-[var(--canvas)]/40 border border-[var(--line)] p-3 space-y-3"
                         >
                           <summary className="text-xs font-bold text-[#39322D] cursor-pointer select-none flex items-center justify-between">
                             <span>Interactive OCR Bounding Box Overlay ({ocr.ocr_lines.length} box{ocr.ocr_lines.length === 1 ? '' : 'es'})</span>
                             <span className="font-mono text-[10px] font-normal text-[var(--text-3)]">
-                              {isFullPackagingOcr ? 'Expanded' : 'Click to inspect overlay'}
+                              Click box or text row to inspect
                             </span>
                           </summary>
                           <OcrOverlayViewer

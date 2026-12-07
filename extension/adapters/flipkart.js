@@ -76,7 +76,7 @@
       }
       const thumbEls = document.querySelectorAll('ul._3GnUWp img, ul._10Ermr img, div._2_AcLJ img');
       for (const t of thumbEls) {
-        if (images.length >= 5) break;
+        if (images.length >= 6) break;
         let src = t.src || '';
         if (src && !src.includes('data:image')) {
           const hires = src.replace(/\/image\/[0-9]+\/[0-9]+\//, '/image/832/832/');
@@ -147,26 +147,46 @@
         }
       }
 
-      // Anonymized buyer review photos (max 6; never associate reviewer/buyer names with photos)
+      // Anonymized buyer review photos (max 6; never associate reviewer/buyer names with photos; listing exclusion enforced centrally by backend)
       const reviewImageSet = new Set();
-      const fkReviewImgs = document.querySelectorAll(
-        'div._27M-vq img, div._16PBlm img, div.RcXBOT img, div._2nMSwS img, div._1PBCrt img'
-      );
-      for (const rImg of fkReviewImgs) {
-        if (reviewImageSet.size >= 6) break;
-        const rawSrc = rImg.getAttribute('src') || rImg.getAttribute('data-src') || rImg.src || '';
-        const lowerSrc = rawSrc.toLowerCase();
+      const reviewImageKeys = new Set();
+      const addFkReviewUrl = (rawSrc) => {
+        if (!rawSrc || reviewImageSet.size >= 6) return;
+        const clean = String(rawSrc).trim();
+        const lowerSrc = clean.toLowerCase();
         if (
-          !rawSrc ||
-          !/^https?:\/\//i.test(rawSrc) ||
+          !/^https?:\/\//i.test(clean) ||
           lowerSrc.includes('sprite') ||
           lowerSrc.includes('icon') ||
           lowerSrc.includes('.svg')
         ) {
-          continue;
+          return;
         }
-        const hiresFk = rawSrc.replace(/\/image\/\d+\/\d+\//, '/image/832/832/');
+        const hiresFk = clean.replace(/\/image\/\d+\/\d+\//, '/image/832/832/');
+        const key = hiresFk.replace(/\/image\/\d+\/\d+\//, '/').split('?')[0].toLowerCase();
+        if (reviewImageKeys.has(key)) return;
+        reviewImageKeys.add(key);
         reviewImageSet.add(hiresFk);
+      };
+
+      const fkReviewImgs = document.querySelectorAll(
+        'div._27M-vq img, div._16PBlm img, div.RcXBOT img, div._2nMSwS img, div._1PBCrt img, div.Be4x5X img, div._6K-7Co img'
+      );
+      for (const rImg of fkReviewImgs) {
+        if (reviewImageSet.size >= 6) break;
+        const rawSrc = rImg.getAttribute('data-src') || rImg.getAttribute('src') || rImg.src || '';
+        addFkReviewUrl(rawSrc);
+      }
+      if (reviewImageSet.size < 6) {
+        const bgEls = document.querySelectorAll(
+          'div._2nMSwS [style*="background-image"], div._1PBCrt [style*="background-image"], div.Be4x5X [style*="background-image"], div._6K-7Co [style*="background-image"]'
+        );
+        for (const el of bgEls) {
+          if (reviewImageSet.size >= 6) break;
+          const styleStr = el.getAttribute('style') || '';
+          const m = styleStr.match(/url\(["']?(https?:\/\/[^)"']+)["']?\)/i);
+          if (m && m[1]) addFkReviewUrl(m[1]);
+        }
       }
 
       // Identifier (FSN / pid)

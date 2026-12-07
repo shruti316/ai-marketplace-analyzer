@@ -110,17 +110,17 @@
               const dimB = parsed[b][0] * parsed[b][1];
               return dimB - dimA;
             });
-            images.push(...sorted.slice(0, 5));
+            images.push(...sorted.slice(0, 6));
           } catch (_) {}
         }
         if (images.length === 0 && landingImg.src) {
           images.push(landingImg.src);
         }
       }
-      // Fallback secondary thumbnails
+      // Fallback secondary thumbnails (up to 6 distinct gallery images)
       const thumbEls = document.querySelectorAll('#altImages ul li.imageThumbnail img, #altImages ul li img');
       for (const thumb of thumbEls) {
-        if (images.length >= 5) break;
+        if (images.length >= 6) break;
         let src = thumb.src || '';
         if (src && !src.includes('pixel') && !src.includes('sprite')) {
           // Replace Amazon thumbnail dimensions to get high-res
@@ -132,7 +132,7 @@
       }
       if (images.length === 0 && jsonLd && jsonLd.image) {
         const jImgs = Array.isArray(jsonLd.image) ? jsonLd.image : [jsonLd.image];
-        images.push(...jImgs.slice(0, 5));
+        images.push(...jImgs.slice(0, 6));
       }
 
       // Seller
@@ -223,28 +223,66 @@
         }
       }
 
-      // Anonymized buyer review photos (max 6; never associate reviewer/buyer names with photos)
+      // Anonymized buyer review photos (max 6; never associate reviewer/buyer names with photos; listing exclusion enforced centrally by backend)
       const reviewImageSet = new Set();
-      const reviewImgEls = document.querySelectorAll(
-        'img[data-hook="review-image-tile"], .review-image-tile-section img, [data-hook="cm-cr-dp-review-images"] img, [data-hook="review"] img'
-      );
-      for (const rImg of reviewImgEls) {
-        if (reviewImageSet.size >= 6) break;
-        const rawSrc = rImg.getAttribute('src') || rImg.getAttribute('data-src') || rImg.src || '';
-        const lowerSrc = rawSrc.toLowerCase();
+      const reviewImageKeys = new Set();
+      const addCandidateReviewUrl = (rawSrc) => {
+        if (!rawSrc || reviewImageSet.size >= 6) return;
+        const clean = String(rawSrc).trim();
+        const lowerSrc = clean.toLowerCase();
         if (
-          !rawSrc ||
-          !/^https?:\/\//i.test(rawSrc) ||
+          !/^https?:\/\//i.test(clean) ||
           lowerSrc.includes('avatar') ||
           lowerSrc.includes('profile') ||
           lowerSrc.includes('sprite') ||
           lowerSrc.includes('pixel') ||
+          lowerSrc.includes('transparent') ||
           lowerSrc.includes('icon')
         ) {
-          continue;
+          return;
         }
-        const hiresReview = rawSrc.replace(/\._[A-Z0-9_,]+_?\./, '._SL1000_.');
+        const hiresReview = clean.replace(/\._[A-Z0-9_,]+_?\./, '._SL1000_.');
+        const assetKey = hiresReview.replace(/\._[A-Z0-9_,]+_\./, '.').split('?')[0].toLowerCase();
+        if (reviewImageKeys.has(assetKey)) return;
+        reviewImageKeys.add(assetKey);
         reviewImageSet.add(hiresReview);
+      };
+
+      const reviewImgEls = document.querySelectorAll(
+        'img[data-hook="review-image-tile"], img[data-hook*="review-image"], .review-image-tile-section img, #cm-cr-dp-review-images img, [data-hook="cm-cr-dp-review-images"] img, [data-hook="cr-media-carousel"] img, .cr-lightbox-image-thumbnail img, [data-hook="review"] img'
+      );
+      for (const rImg of reviewImgEls) {
+        if (reviewImageSet.size >= 6) break;
+        const rawSrc =
+          rImg.getAttribute('data-old-hires') ||
+          rImg.getAttribute('data-a-hires') ||
+          rImg.getAttribute('data-image-src') ||
+          rImg.getAttribute('data-src') ||
+          rImg.getAttribute('src') ||
+          rImg.src ||
+          '';
+        addCandidateReviewUrl(rawSrc);
+      }
+      if (reviewImageSet.size < 6) {
+        const mediaNodes = document.querySelectorAll(
+          '[data-mediatype="IMAGE"][data-url], [data-mediatype="IMAGE"][data-thumbnailurl], [data-lazyimagesource], [data-csa-c-slot-id*="cm_cr_image_carousel"][data-url]'
+        );
+        for (const el of mediaNodes) {
+          if (reviewImageSet.size >= 6) break;
+          const rawUrl = el.getAttribute('data-lazyimagesource') || el.getAttribute('data-url') || el.getAttribute('data-thumbnailurl') || '';
+          addCandidateReviewUrl(rawUrl);
+        }
+      }
+      if (reviewImageSet.size < 6) {
+        const bgEls = document.querySelectorAll(
+          '#cm-cr-dp-review-images [style*="background-image"], .cr-media-carousel [style*="background-image"], .cr-lightbox-image-thumbnail [style*="background-image"]'
+        );
+        for (const el of bgEls) {
+          if (reviewImageSet.size >= 6) break;
+          const styleStr = el.getAttribute('style') || '';
+          const m = styleStr.match(/url\(["']?(https?:\/\/[^)"']+)["']?\)/i);
+          if (m && m[1]) addCandidateReviewUrl(m[1]);
+        }
       }
 
       // Extract ASIN / Identifier

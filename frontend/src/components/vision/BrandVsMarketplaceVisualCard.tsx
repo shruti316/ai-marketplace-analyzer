@@ -26,11 +26,15 @@ export const BrandVsMarketplaceVisualCard: React.FC<BrandVsMarketplaceVisualCard
 
   if (!visual) return null;
 
-  const isUnassessed = visual.status === 'UNASSESSED' || visual.verdict === 'UNASSESSED';
+  const normalizedVerdict = String(visual.verdict || '').toLowerCase();
+  const isUnassessed =
+    visual.status === 'UNASSESSED' ||
+    normalizedVerdict === 'unassessed' ||
+    normalizedVerdict === 'insufficient evidence';
   const verdictBadge =
-    visual.verdict === 'CONSISTENT'
+    normalizedVerdict === 'consistent'
       ? 'risk-low'
-      : visual.verdict === 'DIFFERENT'
+      : normalizedVerdict === 'different' || normalizedVerdict === 'visual mismatch'
       ? 'risk-elevated'
       : isUnassessed
       ? 'default'

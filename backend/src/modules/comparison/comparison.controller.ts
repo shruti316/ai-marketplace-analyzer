@@ -1,9 +1,21 @@
 import { Request, Response, NextFunction } from 'express';
 import { comparisonService } from './comparison.service';
-import { CreateComparisonInput, ComparisonQueryParams, VisualCompareInput } from './comparison.schemas';
+import { CreateComparisonInput, ComparisonQueryParams, VisualCompareInput, CriteriaComparisonInput } from './comparison.schemas';
 import { UnauthorizedError } from '../../middleware/errorHandler';
 
 export class ComparisonController {
+  async evaluateCriteria(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const body = req.body as CriteriaComparisonInput;
+      const result = await comparisonService.evaluateCriteriaComparison(body);
+      res.json({
+        status: 'success',
+        data: { criteria_comparison: result },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
   async compareVisual(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       if (!req.user) {

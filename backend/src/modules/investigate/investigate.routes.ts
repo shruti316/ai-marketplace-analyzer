@@ -9,9 +9,22 @@ import {
   investigateAdhocSchema,
   assistantChatSchema,
   pipelineInvestigationSchema,
+  compareBuyerPhotosSchema,
 } from './investigate.schemas';
 
 const router = Router();
+
+// Buyer vs Listing Photo Comparison (supports manual upload + URL gallery comparison, up to 6+6 photos)
+// POST /api/v1/investigate/compare-buyer-photos
+router.post(
+  '/compare-buyer-photos',
+  optionalAuthentication,
+  heavyOpsRateLimiter,
+  validateRequest({ body: compareBuyerPhotosSchema }),
+  (req, res, next) => {
+    investigateController.compareBuyerPhotos(req, res, next);
+  }
+);
 
 // Master Investigation Pipeline: End-to-End 9-Section Shopping Intelligence
 // POST /api/v1/investigate/pipeline

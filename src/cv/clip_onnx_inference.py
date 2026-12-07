@@ -170,11 +170,212 @@ class ClipVisionInferenceEngine:
         unit_embedding = embedding if norm == 0 else embedding / norm
         return unit_embedding, latency_ms
 
+    @staticmethod
+    def compute_dhash(img: Image.Image) -> str:
+        """Computes 64-bit difference hash (16-char hex) using 9x8 grayscale luminance comparisons."""
+        gray = np.array(img.convert("L").resize((9, 8), Image.Resampling.BILINEAR), dtype=np.int16)
+        bits = (gray[:, 1:] > gray[:, :-1]).flatten()
+        val = 0
+        for b in bits:
+            val = (val << 1) | int(bool(b))
+        return f"{val:016x}"
+
+    @staticmethod
+    def hamming_distance(hex_a: Optional[str], hex_b: Optional[str]) -> int:
+        if not hex_a or not hex_b or len(hex_a) != len(hex_b):
+            return 64
+        return bin(int(hex_a, 16) ^ int(hex_b, 16)).count("1")
+
+    def evaluate_listing_gallery(
+        self,
+        images: List[Dict[str, Any]],
+        expected_sku: Optional[str] = None,
+        expected_brand: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Inspects up to 6 listing images in one CLIP ONNX session:
+        - Quality gate & Laplacian blur per image
+        - 64-bit dHash duplicate / near-duplicate detection across listing gallery
+        - Pairwise CLIP gallery coherence (multi-angle consistency)
+        - Catalog alignment ONLY when an actual verified reference SKU exists
+        - Real evidence-based CV quality/consistency score (0-100)
+        """
+        from src.cv.image_quality import compute_quality_gate
+
+        if self.session is None or self.catalog_vectors is None:
+            self.load()
+
+        valid_entries: List[Dict[str, Any]] = []
+        shas_seen: Dict[str, int] = {}
+        dup_info: Dict[int, Dict[str, Any]] = {}
+        exact_duplicates = 0
+        near_duplicates = 0
+        failed_count = 0
+
+        for idx, item in enumerate(images[:6]):
+            raw = item.get("image_base64") or item.get("image_path")
+            if not raw:
+                failed_count += 1
+                continue
+            try:
+                pil_im = self._decode_pil_image(raw)
+                emb, lat_ms = self.extract_embedding(pil_im)
+                qual = self.compute_image_quality(pil_im)
+                qgate = compute_quality_gate(pil_im)
+                dhash = self.compute_dhash(pil_im)
+                # Bitwise sha from canonical PNG/RGB bytes isn't needed if payload hash is passed, use decoded pixels hash
+                import hashlib as _hl
+                pix_sha = _hl.sha256(pil_im.tobytes()).hexdigest()
+                if pix_sha in shas_seen:
+                    exact_duplicates += 1
+                    dup_info[idx] = {"duplicate_of_index": shas_seen[pix_sha], "duplicate_type": "EXACT_SHA256"}
+                else:
+                    shas_seen[pix_sha] = idx
+                valid_entries.append({
+                    "index": idx,
+                    "source": item.get("image_source") or "LISTING_PHOTO",
+                    "image_url": item.get("image_url"),
+                    "pil": pil_im,
+                    "emb": emb,
+                    "latency_ms": lat_ms,
+                    "quality": qual,
+                    "quality_gate": qgate,
+                    "dhash": dhash,
+                    "sha256": pix_sha,
+                })
+            except Exception:
+                failed_count += 1
+                continue
+
+        if not valid_entries:
+            return {
+                "images_retrieved": len(images[:6]),
+                "images_processed": 0,
+                "failed_images_count": failed_count,
+                "gallery_coherence_score": None,
+                "mean_gallery_similarity": None,
+                "duplicate_images_count": 0,
+                "near_duplicate_images_count": 0,
+                "quality_pass_rate": None,
+                "cv_analysis_score": None,
+                "per_image_metrics": [],
+                "primary_result": self.evaluate_visual_similarity(None, expected_sku=expected_sku, expected_brand=expected_brand),
+            }
+
+        # Check near-duplicates & pairwise CLIP consistency across distinct images
+        pairwise_sims: List[float] = []
+        near_dup_indices = set()
+        for i in range(len(valid_entries)):
+            for j in range(i + 1, len(valid_entries)):
+                if valid_entries[i]["sha256"] == valid_entries[j]["sha256"]:
+                    continue
+                dist = self.hamming_distance(valid_entries[i]["dhash"], valid_entries[j]["dhash"])
+                if dist <= 4 and valid_entries[j]["index"] not in near_dup_indices:
+                    near_duplicates += 1
+                    near_dup_indices.add(valid_entries[j]["index"])
+                    dup_info.setdefault(
+                        valid_entries[j]["index"],
+                        {"duplicate_of_index": valid_entries[i]["index"], "duplicate_type": "NEAR_DHASH"},
+                    )
+                sim = float(np.dot(valid_entries[i]["emb"], valid_entries[j]["emb"]))
+                pairwise_sims.append(sim)
+
+        mean_gallery_sim = round(float(np.mean(pairwise_sims)), 4) if pairwise_sims else None
+        # Coherence scale: 0.65+ across angles of same product maps cleanly to 75-100
+        gallery_coherence = (
+            int(round(max(0.0, min(100.0, (mean_gallery_sim - 0.35) / 0.55 * 100.0))))
+            if mean_gallery_sim is not None
+            else None
+        )
+
+        # Primary alignment check (strictly requires verified reference match when verify_sku_only=True)
+        primary_pil = valid_entries[0]["pil"]
+        primary_res = self.evaluate_visual_similarity(
+            primary_pil,
+            expected_sku=expected_sku,
+            expected_brand=expected_brand,
+            require_verified_reference=True,
+        )
+        # Attach quality_gate from primary image
+        if primary_res.get("image_quality") is not None:
+            primary_res["image_quality"]["quality_gate"] = valid_entries[0]["quality_gate"]
+
+        pass_count = sum(
+            1 for e in valid_entries
+            if e["quality_gate"].get("gate_status") in ("PASS", "WARN")
+        )
+        blur_passes = sum(1 for e in valid_entries if e["quality"].get("is_sharp") is True)
+        quality_pass_rate = round(pass_count / len(valid_entries), 4)
+        sharp_rate = blur_passes / len(valid_entries)
+
+        # Evidence-based composite CV technical score (NOT an authenticity claim; measures visual quality, uniqueness, and coherence)
+        score_components: List[float] = []
+        # 1) Sharpness & Quality Gate (0-100)
+        q_scores = []
+        for e in valid_entries:
+            gs = e["quality_gate"].get("gate_status")
+            b = float(e["quality"].get("blur_score") or 0.0)
+            base_q = 92.0 if gs == "PASS" else (72.0 if gs == "WARN" else 42.0)
+            if b < 45.0:
+                base_q = min(base_q, 45.0)
+            q_scores.append(base_q)
+        avg_q_score = float(np.mean(q_scores))
+        score_components.append(avg_q_score)
+        # 2) Duplicate hygiene (penalize identical/near-dup padding only when >= 1 redundant duplicate exists)
+        total_dups = exact_duplicates + near_duplicates
+        dup_score = max(40.0, 100.0 - total_dups * 15.0)
+        score_components.append(dup_score)
+        # 3) Gallery multi-angle coherence if multiple images present
+        if gallery_coherence is not None:
+            score_components.append(float(gallery_coherence))
+        # 4) Exact verified reference match if available
+        va = primary_res.get("visual_alignment") or {}
+        if va.get("verdict") == "EXACT_PRODUCT_MATCH" and isinstance(va.get("max_cosine_similarity"), (int, float)):
+            score_components.append(round(float(va["max_cosine_similarity"]) * 100.0, 1))
+        elif va.get("verdict") == "VISUAL_DISPARITY":
+            score_components.append(35.0)
+
+        cv_analysis_score = int(round(max(15.0, min(98.0, float(np.mean(score_components))))))
+
+        return {
+            "images_retrieved": len(images[:6]),
+            "images_processed": len(valid_entries),
+            "failed_images_count": failed_count,
+            "gallery_coherence_score": gallery_coherence,
+            "mean_gallery_similarity": mean_gallery_sim,
+            "duplicate_images_count": exact_duplicates,
+            "near_duplicate_images_count": near_duplicates,
+            "quality_pass_rate": quality_pass_rate,
+            "sharp_images_count": int(round(sharp_rate * len(valid_entries))),
+            "cv_analysis_score": cv_analysis_score,
+            "per_image_metrics": [
+                {
+                    "index": e["index"],
+                    "source": e["source"],
+                    "image_url": e["image_url"],
+                    "width": e["quality"].get("width"),
+                    "height": e["quality"].get("height"),
+                    "resolution_tier": e["quality"].get("resolution_tier"),
+                    "blur_score": e["quality"].get("blur_score"),
+                    "is_sharp": e["quality"].get("is_sharp"),
+                    "gate_status": e["quality_gate"].get("gate_status"),
+                    "glare_pct": e["quality_gate"].get("glare_pct"),
+                    "dhash": e["dhash"],
+                    "sha256": e["sha256"],
+                    "duplicate_of_index": dup_info.get(e["index"], {}).get("duplicate_of_index"),
+                    "duplicate_type": dup_info.get(e["index"], {}).get("duplicate_type"),
+                }
+                for e in valid_entries
+            ],
+            "primary_result": primary_res,
+        }
+
     def evaluate_visual_similarity(
         self,
         img_input: Any,
         expected_sku: Optional[str] = None,
-        expected_brand: Optional[str] = None
+        expected_brand: Optional[str] = None,
+        require_verified_reference: bool = False,
     ) -> Dict[str, Any]:
         """
         Extracts image embedding, performs dynamic cosine similarity against
@@ -308,6 +509,42 @@ class ClipVisionInferenceEngine:
                     sku_matched = (idx == top_idx)
                     break
 
+        # Do not compare against unrelated catalog products when no verified reference matches the requested SKU
+        if (expected_sku and not expected_sku_found_in_verified) or (
+            require_verified_reference and not expected_sku_found_in_verified
+        ):
+            return {
+                "model_type": self.model_type,
+                "model_version": self.model_version,
+                "execution_time_ms": round(latency_ms, 2),
+                "fallback_applied": False,
+                "inference_status": "REFERENCE_UNAVAILABLE",
+                "confidence": None,
+                "confidence_type": "HEURISTIC_DECISION_CONFIDENCE",
+                "heuristic_decision_confidence": None,
+                "calibration_status": "HEURISTIC_UNWEIGHTED_PENDING_EMPIRICAL_DATASET",
+                "counterfeit_probability": None,
+                "zero_penalty_applied": True,
+                "image_quality": image_quality,
+                "embedding_dimension": 512,
+                "embedding_sample": [round(float(v), 4) for v in embedding[:5]],
+                "visual_alignment": {
+                    "verdict": "REFERENCE_UNAVAILABLE",
+                    "identity_verification_status": "REFERENCE_UNAVAILABLE",
+                    "max_cosine_similarity": None,
+                    "mismatch_detected": False,
+                    "best_matching_reference": None,
+                    "expected_sku_check": {
+                        "expected_sku": expected_sku,
+                        "expected_brand": expected_brand,
+                        "reference_status": "NOT_IN_VERIFIED_CATALOG",
+                        "failure_reason": "NO_VERIFIED_REFERENCE_PRODUCT",
+                        "matched_top_candidate": False,
+                        "target_sku_similarity": None,
+                    } if (expected_sku or expected_brand) else None,
+                },
+            }
+
         # Rigorous Verdict Semantics:
         # A high cosine similarity ALONE must NEVER establish exact SKU or product identity.
         if expected_sku and expected_sku_found_in_verified:
@@ -438,13 +675,26 @@ def main():
     parser = argparse.ArgumentParser(description="CLIP Vision ONNX INT8 Inference CLI")
     parser.add_argument("--image", type=str, help="Path to input product image")
     parser.add_argument("--base64-file", type=str, help="Path to file containing base64 image data")
+    parser.add_argument("--gallery-json", type=str, help="Path to JSON file containing up to 6 listing images")
     parser.add_argument("--sku", type=str, help="Expected target SKU to verify")
     parser.add_argument("--brand", type=str, help="Expected target brand to verify")
+    parser.add_argument("--require-verified-reference", action="store_true", help="Only match catalog if verified SKU exists")
     parser.add_argument("--self-test", action="store_true", help="Run self-test with reference asset")
     args = parser.parse_args()
 
     engine = ClipVisionInferenceEngine()
     engine.load()
+
+    if args.gallery_json and os.path.exists(args.gallery_json):
+        payload = json.loads(Path(args.gallery_json).read_text(encoding="utf-8"))
+        imgs = payload if isinstance(payload, list) else (payload.get("images") or [])
+        res = engine.evaluate_listing_gallery(
+            imgs,
+            expected_sku=args.sku,
+            expected_brand=args.brand,
+        )
+        print(json.dumps(res, indent=2))
+        return
 
     img_input = None
     if args.base64_file and os.path.exists(args.base64_file):
@@ -459,7 +709,12 @@ def main():
         os.environ["CLIP_SELF_TEST"] = "1"
         img_input = None
 
-    res = engine.evaluate_visual_similarity(img_input, expected_sku=args.sku, expected_brand=args.brand)
+    res = engine.evaluate_visual_similarity(
+        img_input,
+        expected_sku=args.sku,
+        expected_brand=args.brand,
+        require_verified_reference=bool(args.require_verified_reference),
+    )
     print(json.dumps(res, indent=2))
 
 

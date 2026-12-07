@@ -52,10 +52,20 @@ export interface CreateComparisonPayload {
     brand?: string;
     category?: string;
     observed_price_inr?: number;
-  mrp_inr?: number;
-  marketplace?: string;
-  main_image_url?: string;
-}>;
+    mrp_inr?: number;
+    marketplace?: string;
+    main_image_url?: string;
+    url?: string;
+    seller_name?: string | null;
+    fulfillment_type?: string | null;
+    seller_rating?: number | null;
+    claimed_star_rating?: number | null;
+    ratings_count?: number | null;
+    specifications?: Record<string, string>;
+    reviews?: string[];
+    images?: string[];
+    multimodal_score?: number;
+  }>;
 }
 
 export interface VisualComparisonSide {
@@ -74,11 +84,101 @@ export interface VisualComparisonResult {
   clip_similarity_pct: number | null;
   foreground_color_diff: number | null;
   color_status: 'ASSESSED' | 'UNASSESSED' | string;
-  verdict: 'CONSISTENT' | 'DIFFERENT' | 'CANNOT TELL' | 'UNASSESSED' | string;
+  verdict: 'Consistent' | 'Minor Differences' | 'Visual Mismatch' | 'Insufficient Evidence' | 'CONSISTENT' | 'DIFFERENT' | 'CANNOT TELL' | 'UNASSESSED' | string;
   reason: string;
   price_difference_inr: number | null;
   thresholds_status?: string;
   zero_penalty_applied: boolean;
+}
+
+export type ComparisonCriterion =
+  | 'price'
+  | 'quality'
+  | 'specifications'
+  | 'brand_authenticity'
+  | 'computer_vision'
+  | 'packaging_ocr'
+  | 'seller_reliability'
+  | 'overall';
+
+export interface CriteriaComparisonProductInput {
+  id?: string;
+  url?: string;
+  product_title?: string;
+  brand?: string;
+  category?: string;
+  marketplace?: string;
+  observed_price_inr?: number | null;
+  mrp_inr?: number | null;
+  seller_name?: string | null;
+  fulfillment_type?: string | null;
+  seller_rating?: number | null;
+  claimed_star_rating?: number | null;
+  ratings_count?: number | null;
+  specifications?: Record<string, string>;
+  images?: string[];
+  reviews?: string[];
+}
+
+export interface CriteriaEvaluationEntry {
+  criterion: ComparisonCriterion | string;
+  label: string;
+  status: 'EVALUATED' | 'PARTIAL' | 'CANNOT_EVALUATE' | string;
+  better_product: string;
+  better_index: number | null;
+  evidence_summary: string;
+  missing_evidence: string[];
+  per_product_details: Array<Record<string, any> & { label: string; summary: string }>;
+  spec_rows?: Array<{ attribute: string; values: string[] }>;
+  ocr_rows?: Array<{ field: string; values: string[] }>;
+  visual_comparison?: VisualComparisonResult | null;
+}
+
+export interface CriteriaComparisonResult {
+  selected_criteria: ComparisonCriterion[];
+  evaluated_bases: ComparisonCriterion[];
+  products: Array<{
+    index: number;
+    label: string;
+    title: string;
+    brand: string | null;
+    category: string | null;
+    marketplace: string;
+    url: string | null;
+    price_inr: number | null;
+    mrp_inr: number | null;
+    discount_pct: number | null;
+    seller_name: string | null;
+    fulfillment_type: string | null;
+    claimed_star_rating: number | null;
+    ratings_count: number | null;
+    specifications_count: number;
+    photos: string[];
+  }>;
+  criteria_results: CriteriaEvaluationEntry[];
+  overall_summary: {
+    better_product: string;
+    better_index: number | null;
+    evaluated_count: number;
+    cannot_evaluate_count: number;
+    unevaluated_labels: string[];
+    per_product_scores?: Array<{
+      index: number;
+      label: string;
+      overall_score: number;
+      price_score: number;
+      brand_score: number;
+      seller_score: number;
+      review_score: number;
+      cv_score: number;
+      spec_score: number;
+      risk_tier: string;
+      price_anomaly_note: string | null;
+      criteria_wins: number;
+    }>;
+    rationale: string;
+  };
+  visual_comparison: VisualComparisonResult | null;
 }
 
 export const comparisonService = {
@@ -141,5 +241,17 @@ export const comparisonService = {
     const response = await apiClient.post<any>('/api/v1/comparisons/visual-compare', payload);
     const data = response.data?.data;
     return (data?.visual_comparison || data) as VisualComparisonResult;
+  },
+
+  /**
+   * Evaluates selected comparison criteria across product URLs/payloads without inventing missing evidence or winners.
+   */
+  async evaluateCriteria(payload: {
+    selected_criteria: ComparisonCriterion[];
+    products: CriteriaComparisonProductInput[];
+  }): Promise<CriteriaComparisonResult> {
+    const response = await apiClient.post<any>('/api/v1/comparisons/evaluate-criteria', payload);
+    const data = response.data?.data;
+    return (data?.criteria_comparison || data) as CriteriaComparisonResult;
   },
 };

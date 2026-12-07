@@ -14,6 +14,7 @@ import datetime
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -116,56 +117,70 @@ class PackagingOCRPipelineService:
             })
 
         # Rank eligible packaging candidates so bounded max_ocr_candidates prioritizes top packaging scores & user-supplied packaging
-        eligible_indices = {
-            item["idx"]
-            for item in sorted(
-                [it for it in classified_items if it["clf"].should_run_statutory_ocr and it["img_bytes"] is not None and it["duplicate_of_index"] is None],
-                key=lambda it: (1 if it["explicit_pkg"] else 0, float(it["clf"].packaging_score)),
-                reverse=True,
-            )[:max(1, max_ocr_candidates)]
-        }
+        ranked_eligible = sorted(
+            [it for it in classified_items if it["clf"].should_run_statutory_ocr and it["img_bytes"] is not None and it["duplicate_of_index"] is None],
+            key=lambda it: (1 if it["explicit_pkg"] else 0, float(it["clf"].packaging_score)),
+            reverse=True,
+        )[:max(1, max_ocr_candidates)]
+        eligible_indices = {item["idx"] for item in ranked_eligible}
 
-        for item in classified_items:
+        t_pipeline0 = time.perf_counter()
+        executed_so_far = 0
+        results_by_idx: Dict[int, Dict[str, Any]] = {}
+
+        # Process highest-ranked eligible candidates first under a 24s soft budget so partial results
+        # return cleanly before Node's circuit breaker kills the persistent worker.
+        ordered_items = ranked_eligible + [it for it in classified_items if it["idx"] not in eligible_indices]
+        for item in ordered_items:
             idx = item["idx"]
             clf = item["clf"]
             img_bytes = item["img_bytes"]
             ocr_out: Optional[Dict[str, Any]] = None
             statutory_out: Optional[Dict[str, Any]] = None
             barcode_out: Optional[Dict[str, Any]] = None
+            budget_skipped = False
 
             if idx in eligible_indices and img_bytes is not None:
-                barcode_out = detect_barcodes_and_qr(img_bytes)
-                ocr_out = self.ocr_engine.recognize_bytes(
-                    img_bytes=img_bytes,
-                    engine_preference=engine_preference,
-                    language_mode=language_mode,
-                )
-                prov = ocr_out["provenance"]
-                statutory_out = StatutoryLabelExtractor.extract(
-                    raw_text=ocr_out["raw_text"],
-                    lines=ocr_out["lines"],
-                    source_image_sha256=clf.provenance.sha256 or "",
-                    ocr_engine=prov["ocr_engine"],
-                    ocr_model_version=prov["ocr_model_version"],
-                    overall_ocr_confidence=ocr_out["mean_confidence"],
-                    category=category,
-                )
-                for fobj in statutory_out["fields"].values():
-                    fobj["source_image_url"] = clf.provenance.image_url
-                    fobj["source_candidate_index"] = idx
-                    fobj["orientation_recovered_deg"] = prov.get("orientation_recovered_deg", 0)
-                    fobj["preprocessing_applied"] = prov.get("preprocessing_applied", [])
+                if executed_so_far >= 1 and (time.perf_counter() - t_pipeline0) > 24.0:
+                    budget_skipped = True
+                else:
+                    barcode_out = detect_barcodes_and_qr(img_bytes)
+                    ocr_out = self.ocr_engine.recognize_bytes(
+                        img_bytes=img_bytes,
+                        engine_preference=engine_preference,
+                        language_mode=language_mode,
+                    )
+                    executed_so_far += 1
+                    prov = ocr_out["provenance"]
+                    statutory_out = StatutoryLabelExtractor.extract(
+                        raw_text=ocr_out["raw_text"],
+                        lines=ocr_out["lines"],
+                        source_image_sha256=clf.provenance.sha256 or "",
+                        ocr_engine=prov["ocr_engine"],
+                        ocr_model_version=prov["ocr_model_version"],
+                        overall_ocr_confidence=ocr_out["mean_confidence"],
+                        category=category,
+                    )
+                    for fobj in statutory_out["fields"].values():
+                        fobj["source_image_url"] = clf.provenance.image_url
+                        fobj["source_candidate_index"] = idx
+                        fobj["orientation_recovered_deg"] = prov.get("orientation_recovered_deg", 0)
+                        fobj["preprocessing_applied"] = prov.get("preprocessing_applied", [])
+            elif clf.should_run_statutory_ocr and item["duplicate_of_index"] is None:
+                budget_skipped = True
 
-            per_image_results.append({
+            results_by_idx[idx] = {
                 "candidate_index": idx,
                 "classification": clf.to_dict(),
                 "duplicate_of_index": item["duplicate_of_index"],
                 "ocr_executed": ocr_out is not None,
-                "ocr_skipped_due_to_budget": bool(clf.should_run_statutory_ocr and item["duplicate_of_index"] is None and idx not in eligible_indices),
+                "ocr_skipped_due_to_budget": budget_skipped,
                 "ocr_result": ocr_out,
                 "statutory_extraction": statutory_out,
                 "barcode_findings": barcode_out,
-            })
+            }
+
+        per_image_results = [results_by_idx[i] for i in range(len(classified_items))]
 
         statuses = [r["classification"]["classification_status"] for r in per_image_results]
         if "PACKAGING_IMAGE_FOUND" in statuses:

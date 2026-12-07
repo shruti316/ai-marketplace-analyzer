@@ -10,6 +10,7 @@ import os from 'os';
 import path from 'path';
 import { mlWorkerAdmission } from './ml_worker_admission';
 import { safeFetchImageBatch } from './ssrf_image_fetcher';
+import { canonicalImageAssetKey } from './url_retriever';
 
 export interface ModelExecutionProvenance {
   model_type: 'CLIP_VIT_B32_VISION_INT8' | 'BINARY_HEADER_METADATA_V1';
@@ -78,15 +79,21 @@ export interface ImageComparisonPair {
   target_index: number;
   target_image_url?: string | null;
   target_source?: string | null;
+  rating?: number | null;
+  review_snippet?: string | null;
+  verified_purchase?: boolean | null;
   best_listing_index: number | null;
   best_listing_image_url?: string | null;
   best_listing_blur_score?: number | null;
   clip_similarity: number | null;
+  structural_similarity?: number | null;
+  palette_color_diff?: number | null;
   foreground_color_diff: number | null;
+  foreground_chroma_diff?: number | null;
   foreground_reliable: boolean;
   color_status: 'ASSESSED' | 'UNASSESSED' | string;
   target_blur_score?: number | null;
-  verdict: 'CONSISTENT' | 'DIFFERENT' | 'CANNOT TELL' | string;
+  verdict: 'Consistent' | 'Minor Differences' | 'Visual Mismatch' | 'Insufficient Evidence' | 'CONSISTENT' | 'DIFFERENT' | 'CANNOT TELL' | string;
   reason: string;
 }
 
@@ -96,9 +103,28 @@ export interface ImageSetComparisonResult {
   summary: {
     total: number;
     consistent: number;
+    minor_differences?: number;
+    visual_mismatch?: number;
+    insufficient_evidence?: number;
     different: number;
     cannot_tell: number;
   };
+  listing_images?: Array<{ image_url: string; source?: string; sha256?: string }>;
+  buyer_images?: Array<{
+    image_url: string;
+    source?: string;
+    rating?: number | null;
+    review_snippet?: string | null;
+    verified_purchase?: boolean | null;
+    verdict?: string;
+    reason?: string;
+    sha256?: string;
+  }>;
+  listing_images_retrieved_count?: number;
+  buyer_images_retrieved_count?: number;
+  failed_listing_urls_count?: number;
+  failed_buyer_urls_count?: number;
+  skipped_duplicate_or_listing_count?: number;
   listing_summary?: {
     photo_count: number;
     max_sharpness: number | null;
@@ -118,105 +144,304 @@ export interface ImageSetComparisonResult {
 export const UNASSESSED_IMAGE_SET_COMPARISON = (note: string): ImageSetComparisonResult => ({
   status: 'UNASSESSED',
   pairs: [],
-  summary: { total: 0, consistent: 0, different: 0, cannot_tell: 0 },
+  summary: {
+    total: 0,
+    consistent: 0,
+    minor_differences: 0,
+    visual_mismatch: 0,
+    insufficient_evidence: 0,
+    different: 0,
+    cannot_tell: 0,
+  },
   thresholds_status: 'PROVISIONAL_PENDING_USER_CALIBRATION',
   zero_penalty_applied: true,
   note,
 });
 
-/** Shared SSRF-safe helper to fetch/deduplicate anonymized listing & buyer/uploaded photos (no buyer names) and run pairwise comparison. */
+export interface ListingGalleryAnalysisResult {
+  images_processed: number;
+  gallery_coherence_score: number | null;
+  mean_gallery_similarity: number | null;
+  duplicate_images_count: number;
+  near_duplicate_images_count: number;
+  quality_pass_rate: number | null;
+  sharp_images_count?: number;
+  cv_analysis_score: number | null;
+  per_image_metrics: Array<{
+    index: number;
+    source: string;
+    image_url?: string | null;
+    width?: number | null;
+    height?: number | null;
+    resolution_tier?: string | null;
+    blur_score?: number | null;
+    is_sharp?: boolean | null;
+    gate_status?: string | null;
+    glare_pct?: number | null;
+    dhash?: string | null;
+    sha256?: string | null;
+  }>;
+  primary_result?: any;
+}
+
+/** Shared SSRF-safe helper to fetch/deduplicate independent listing & buyer photos (no buyer names) and run pairwise comparison. */
 export async function compareListingAndBuyerPhotos(params: {
   preloadedListing?: Array<{ image_base64: string; image_url?: string | null }>;
   listingUrls?: string[];
-  buyerInputs?: Array<string | { value: string; target_source?: string }>;
+  buyerInputs?: Array<
+    | string
+    | {
+        value: string;
+        target_source?: string;
+        rating?: number | null;
+        review_snippet?: string | null;
+        verified_purchase?: boolean | null;
+      }
+  >;
   service?: NeuralVisionService;
 }): Promise<ImageSetComparisonResult> {
-  const normalizedTargets: Array<{ value: string; target_source?: string }> = [];
-  for (const rawItem of params.buyerInputs || []) {
-    if (typeof rawItem === 'string' && rawItem.trim().length > 10) {
-      normalizedTargets.push({ value: rawItem.trim() });
-    } else if (rawItem && typeof rawItem === 'object' && typeof rawItem.value === 'string' && rawItem.value.trim().length > 10) {
-      normalizedTargets.push({ value: rawItem.value.trim(), target_source: rawItem.target_source });
+  const listingEntries: Array<{ image_base64: string; image_url?: string | null; sha256: string; canonical_key: string }> = [];
+  const listingHashes = new Set<string>();
+  const listingKeys = new Set<string>();
+  let failedListingUrls = 0;
+
+  for (const c of params.preloadedListing || []) {
+    try {
+      const b64Body = c.image_base64.includes(',') ? c.image_base64.split(',')[1] : c.image_base64;
+      const hash = crypto.createHash('sha256').update(Buffer.from(b64Body, 'base64')).digest('hex');
+      const urlKey = c.image_url ? canonicalImageAssetKey(c.image_url) : '';
+      if (listingHashes.has(hash) || (urlKey && listingKeys.has(urlKey))) continue;
+      listingHashes.add(hash);
+      if (urlKey) listingKeys.add(urlKey);
+      listingEntries.push({
+        image_base64: c.image_base64,
+        image_url: c.image_url || (c.image_base64.startsWith('data:image/') ? c.image_base64 : `data:image/jpeg;base64,${b64Body}`),
+        sha256: hash,
+        canonical_key: urlKey,
+      });
+    } catch {
+      // ignore invalid base64 listing entry
     }
-    if (normalizedTargets.length >= 6) break;
   }
 
-  if (normalizedTargets.length === 0) {
-    return UNASSESSED_IMAGE_SET_COMPARISON('No buyer review photos provided or captured (UNASSESSED, zero penalty).');
-  }
-
-  const listingEntries: Array<{ image_base64: string; image_url?: string | null }> = [
-    ...(params.preloadedListing || []).map((c) => ({
-      image_base64: c.image_base64,
-      image_url: c.image_url || (c.image_base64.startsWith('data:image/') ? c.image_base64 : `data:image/jpeg;base64,${c.image_base64}`),
-    })),
-  ];
-
-  const listingUrlsToFetch = (params.listingUrls || []).filter((u) => /^https?:\/\//i.test(u)).slice(0, 5);
-  if (listingEntries.length === 0 && listingUrlsToFetch.length > 0) {
-    const { outcomes } = await safeFetchImageBatch(listingUrlsToFetch, { maxConcurrency: 4 });
-    for (const o of outcomes) {
-      if (o.ok && o.buffer) {
-        listingEntries.push({ image_base64: o.buffer.toString('base64'), image_url: o.url });
+  const listingUrlsToFetch = (params.listingUrls || []).filter((u) => /^https?:\/\//i.test(u)).slice(0, 6);
+  if (listingEntries.length < 6 && listingUrlsToFetch.length > 0) {
+    const remainingUrls = listingUrlsToFetch.filter((u) => {
+      const k = canonicalImageAssetKey(u);
+      return !k || !listingKeys.has(k);
+    });
+    if (remainingUrls.length > 0) {
+      const { outcomes } = await safeFetchImageBatch(remainingUrls, { maxConcurrency: 4, existingHashes: listingHashes });
+      for (const o of outcomes) {
+        if (o.ok && o.buffer) {
+          const hash = o.sha256 || crypto.createHash('sha256').update(o.buffer).digest('hex');
+          const urlKey = canonicalImageAssetKey(o.url);
+          if (listingKeys.has(urlKey)) continue;
+          listingHashes.add(hash);
+          if (urlKey) listingKeys.add(urlKey);
+          listingEntries.push({
+            image_base64: o.buffer.toString('base64'),
+            image_url: o.url,
+            sha256: hash,
+            canonical_key: urlKey,
+          });
+        } else if (!o.deduplicated) {
+          failedListingUrls += 1;
+        }
       }
     }
   }
 
-  if (listingEntries.length === 0) {
-    return UNASSESSED_IMAGE_SET_COMPARISON('Listing product photos unavailable for pairwise comparison (UNASSESSED, zero penalty).');
+  const listingSlice = listingEntries.slice(0, 6);
+  const formattedListingGallery = listingSlice.map((l) => ({
+    image_url: l.image_url || (l.image_base64.startsWith('data:') ? l.image_base64 : `data:image/jpeg;base64,${l.image_base64}`),
+    source: l.image_url?.startsWith('data:') ? 'UPLOADED_PHOTO' : 'URL_LISTING_PHOTO',
+    sha256: l.sha256,
+  }));
+
+  type NormalizedTarget = {
+    value: string;
+    target_source?: string;
+    rating?: number | null;
+    review_snippet?: string | null;
+    verified_purchase?: boolean | null;
+  };
+  const normalizedTargets: NormalizedTarget[] = [];
+  for (const rawItem of params.buyerInputs || []) {
+    if (typeof rawItem === 'string' && rawItem.trim().length > 10) {
+      normalizedTargets.push({ value: rawItem.trim() });
+    } else if (rawItem && typeof rawItem === 'object' && typeof rawItem.value === 'string' && rawItem.value.trim().length > 10) {
+      normalizedTargets.push({
+        value: rawItem.value.trim(),
+        target_source: rawItem.target_source,
+        rating: rawItem.rating ?? null,
+        review_snippet: rawItem.review_snippet ?? null,
+        verified_purchase: rawItem.verified_purchase ?? null,
+      });
+    }
+    if (normalizedTargets.length >= 12) break;
   }
 
-  const buyerEntries: Array<{ image_base64: string; image_url?: string | null; target_source?: string }> = [];
-  const seenHashes = new Set<string>();
-  const urlSourceMap = new Map<string, string | undefined>();
+  if (normalizedTargets.length === 0) {
+    return {
+      ...UNASSESSED_IMAGE_SET_COMPARISON('No buyer review photos provided or captured (UNASSESSED, zero penalty).'),
+      listing_images: formattedListingGallery,
+      buyer_images: [],
+      listing_images_retrieved_count: listingSlice.length,
+      buyer_images_retrieved_count: 0,
+      failed_listing_urls_count: failedListingUrls,
+      failed_buyer_urls_count: 0,
+      skipped_duplicate_or_listing_count: 0,
+    };
+  }
+
+  if (listingSlice.length === 0) {
+    return {
+      ...UNASSESSED_IMAGE_SET_COMPARISON('Listing product photos unavailable for pairwise comparison (UNASSESSED, zero penalty).'),
+      listing_images: [],
+      buyer_images: [],
+      listing_images_retrieved_count: 0,
+      buyer_images_retrieved_count: 0,
+      failed_listing_urls_count: failedListingUrls,
+      failed_buyer_urls_count: 0,
+      skipped_duplicate_or_listing_count: 0,
+    };
+  }
+
+  const buyerEntries: Array<{
+    image_base64: string;
+    image_url?: string | null;
+    target_source?: string;
+    rating?: number | null;
+    review_snippet?: string | null;
+    verified_purchase?: boolean | null;
+    sha256: string;
+  }> = [];
+  const seenBuyerHashes = new Set<string>();
+  const seenBuyerKeys = new Set<string>();
+  const urlMetaMap = new Map<string, NormalizedTarget>();
   const buyerUrls: string[] = [];
+  let skippedDupOrListing = 0;
+  let failedBuyerUrls = 0;
 
   for (const item of normalizedTargets) {
     const raw = item.value;
     if (/^https?:\/\//i.test(raw)) {
+      const urlKey = canonicalImageAssetKey(raw);
+      if ((urlKey && listingKeys.has(urlKey)) || (urlKey && seenBuyerKeys.has(urlKey))) {
+        skippedDupOrListing += 1;
+        continue;
+      }
+      if (urlKey) seenBuyerKeys.add(urlKey);
       buyerUrls.push(raw);
-      urlSourceMap.set(raw, item.target_source);
+      urlMetaMap.set(raw, item);
       continue;
     }
     try {
       const b64Body = raw.includes(',') ? raw.split(',')[1] : raw;
       const hash = crypto.createHash('sha256').update(Buffer.from(b64Body, 'base64')).digest('hex');
-      if (seenHashes.has(hash)) continue;
-      seenHashes.add(hash);
+      if (seenBuyerHashes.has(hash)) {
+        skippedDupOrListing += 1;
+        continue;
+      }
+      // Never allow non-manual (URL/scraped) buyer items that match listing hashes
+      if (item.target_source === 'URL_REVIEW_PHOTO' && listingHashes.has(hash)) {
+        skippedDupOrListing += 1;
+        continue;
+      }
+      seenBuyerHashes.add(hash);
       buyerEntries.push({
         image_base64: raw,
         image_url: raw.startsWith('data:image/') ? raw : `data:image/jpeg;base64,${b64Body}`,
-        target_source: item.target_source,
+        target_source: item.target_source || 'MANUAL_BUYER_UPLOAD',
+        rating: item.rating ?? null,
+        review_snippet: item.review_snippet ?? null,
+        verified_purchase: item.verified_purchase ?? null,
+        sha256: hash,
       });
     } catch {
-      // Skip invalid base64 payload safely
+      failedBuyerUrls += 1;
     }
   }
 
-  if (buyerUrls.length > 0) {
-    const { outcomes } = await safeFetchImageBatch(buyerUrls, { maxConcurrency: 4, existingHashes: seenHashes });
+  if (buyerUrls.length > 0 && buyerEntries.length < 6) {
+    const combinedExclude = new Set<string>([...listingHashes, ...seenBuyerHashes]);
+    const { outcomes } = await safeFetchImageBatch(buyerUrls.slice(0, 8), { maxConcurrency: 4, existingHashes: combinedExclude });
     for (const o of outcomes) {
-      if (o.ok && o.buffer) {
+      if (o.ok && o.buffer && buyerEntries.length < 6) {
+        const hash = o.sha256 || crypto.createHash('sha256').update(o.buffer).digest('hex');
+        if (seenBuyerHashes.has(hash) || listingHashes.has(hash)) {
+          skippedDupOrListing += 1;
+          continue;
+        }
+        seenBuyerHashes.add(hash);
+        const meta = urlMetaMap.get(o.url);
         buyerEntries.push({
           image_base64: o.buffer.toString('base64'),
           image_url: o.url,
-          target_source: urlSourceMap.get(o.url),
+          target_source: meta?.target_source || 'URL_REVIEW_PHOTO',
+          rating: meta?.rating ?? null,
+          review_snippet: meta?.review_snippet ?? null,
+          verified_purchase: meta?.verified_purchase ?? null,
+          sha256: hash,
         });
+      } else if (o.deduplicated) {
+        skippedDupOrListing += 1;
+      } else if (!o.ok) {
+        failedBuyerUrls += 1;
       }
     }
   }
 
-  if (buyerEntries.length === 0) {
-    return UNASSESSED_IMAGE_SET_COMPARISON('Buyer review photos could not be decoded or fetched cleanly (UNASSESSED, zero penalty).');
+  const buyerSlice = buyerEntries.slice(0, 6);
+  if (buyerSlice.length === 0) {
+    return {
+      ...UNASSESSED_IMAGE_SET_COMPARISON('No buyer review photos found after excluding inaccessible or duplicate listing images (UNASSESSED, zero penalty).'),
+      listing_images: formattedListingGallery,
+      buyer_images: [],
+      listing_images_retrieved_count: listingSlice.length,
+      buyer_images_retrieved_count: 0,
+      failed_listing_urls_count: failedListingUrls,
+      failed_buyer_urls_count: failedBuyerUrls,
+      skipped_duplicate_or_listing_count: skippedDupOrListing,
+    };
   }
 
   const svc = params.service || neuralVisionService;
-  return svc.compareImageSets({
-    listingImages: listingEntries,
-    targetImages: buyerEntries,
+  const cmp = await svc.compareImageSets({
+    listingImages: listingSlice,
+    targetImages: buyerSlice,
     buyerVariantKnown: false,
-    timeoutMs: 20000,
+    timeoutMs: 25000,
   });
+
+  return {
+    ...cmp,
+    pairs: (cmp.pairs || []).map((p, idx) => ({
+      ...p,
+      rating: buyerSlice[idx]?.rating ?? null,
+      review_snippet: buyerSlice[idx]?.review_snippet ?? null,
+      verified_purchase: buyerSlice[idx]?.verified_purchase ?? null,
+    })),
+    listing_images: formattedListingGallery,
+    buyer_images: buyerSlice
+      .map((b, i) => ({
+        image_url: b.image_url || (b.image_base64.startsWith('data:') ? b.image_base64 : `data:image/jpeg;base64,${b.image_base64}`),
+        source: b.target_source || 'BUYER_REVIEW_PHOTO',
+        rating: b.rating ?? null,
+        review_snippet: b.review_snippet ?? null,
+        verified_purchase: b.verified_purchase ?? null,
+        verdict: cmp.pairs?.[i]?.verdict,
+        reason: cmp.pairs?.[i]?.reason,
+        sha256: b.sha256,
+      }))
+      .slice(0, 6),
+    listing_images_retrieved_count: listingSlice.length,
+    buyer_images_retrieved_count: buyerSlice.length,
+    failed_listing_urls_count: failedListingUrls,
+    failed_buyer_urls_count: failedBuyerUrls,
+    skipped_duplicate_or_listing_count: skippedDupOrListing,
+  };
 }
 
 export interface MeasuredImageQuality {
@@ -246,6 +471,7 @@ export interface InspectImageOptions {
   imageBase64?: string;
   timeoutMs?: number;
   forceFallback?: boolean;
+  requireVerifiedReference?: boolean;
 }
 
 export class NeuralVisionService {
@@ -380,7 +606,8 @@ export class NeuralVisionService {
           options.expectedSku,
           options.expectedBrand,
           options.imageBase64,
-          timeoutMs
+          timeoutMs,
+          Boolean(options.requireVerifiedReference)
         );
         return neuralResult;
       } catch (err: any) {
@@ -405,12 +632,80 @@ export class NeuralVisionService {
     }
   }
 
+  /**
+   * Analyzes up to 6 listing images together (quality gate, dHash duplicate/near-duplicate check,
+   * multi-angle CLIP coherence, and verified reference alignment) in one CLIP worker execution.
+   */
+  public async inspectListingGallery(params: {
+    images: Array<{ image_base64?: string; image_url?: string | null; image_source?: string }>;
+    expectedSku?: string;
+    expectedBrand?: string;
+    timeoutMs?: number;
+  }): Promise<ListingGalleryAnalysisResult | null> {
+    if (!params.images || params.images.length === 0) return null;
+    const scriptPath = NeuralVisionService.resolveScriptPath();
+    if (!fs.existsSync(scriptPath)) return null;
+
+    const timeoutMs = params.timeoutMs ?? 20000;
+    let lease = null;
+    let tempJsonPath: string | null = null;
+    try {
+      lease = await mlWorkerAdmission.acquire('CLIP');
+      tempJsonPath = path.join(os.tmpdir(), `gallery_cv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.json`);
+      fs.writeFileSync(
+        tempJsonPath,
+        JSON.stringify({ images: params.images.slice(0, 6) })
+      );
+      const pythonPath = NeuralVisionService.resolvePythonPath();
+      const args = [scriptPath, '--gallery-json', tempJsonPath];
+      if (params.expectedSku) args.push('--sku', params.expectedSku);
+      if (params.expectedBrand) args.push('--brand', params.expectedBrand);
+
+      return await new Promise<ListingGalleryAnalysisResult | null>((resolve) => {
+        const proc = spawn(pythonPath, args);
+        let timedOut = false;
+        let stdout = '';
+        const timer = setTimeout(() => {
+          timedOut = true;
+          proc.kill('SIGTERM');
+          resolve(null);
+        }, timeoutMs);
+
+        proc.stdout.on('data', (c) => { stdout += c.toString(); });
+        proc.on('error', () => {
+          clearTimeout(timer);
+          resolve(null);
+        });
+        proc.on('close', (code) => {
+          clearTimeout(timer);
+          if (timedOut || code !== 0) {
+            resolve(null);
+            return;
+          }
+          try {
+            resolve(JSON.parse(stdout) as ListingGalleryAnalysisResult);
+          } catch {
+            resolve(null);
+          }
+        });
+      });
+    } catch {
+      return null;
+    } finally {
+      lease?.release();
+      if (tempJsonPath && fs.existsSync(tempJsonPath)) {
+        try { fs.unlinkSync(tempJsonPath); } catch { /* ignore */ }
+      }
+    }
+  }
+
   private executeNeuralInference(
     imagePath?: string,
     expectedSku?: string,
     expectedBrand?: string,
     imageBase64?: string,
-    timeoutMs: number = 15000
+    timeoutMs: number = 15000,
+    requireVerifiedReference: boolean = false
   ): Promise<NeuralVisionAnalysisResult> {
     return new Promise((resolve, reject) => {
       const startTime = Date.now();
@@ -437,6 +732,9 @@ export class NeuralVisionService {
       }
       if (expectedBrand) {
         args.push('--brand', expectedBrand);
+      }
+      if (requireVerifiedReference) {
+        args.push('--require-verified-reference');
       }
 
       const cleanupTempFile = () => {

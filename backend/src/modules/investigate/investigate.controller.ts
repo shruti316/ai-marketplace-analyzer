@@ -9,9 +9,22 @@ import {
   InvestigateAdhocInput,
   AssistantChatInput,
   PipelineInvestigationInput,
+  CompareBuyerPhotosInput,
 } from './investigate.schemas';
 
 export class InvestigateController {
+  async compareBuyerPhotos(req: Request, res: Response, next: NextFunction) {
+    try {
+      const input = req.body as CompareBuyerPhotosInput;
+      const result = await investigateService.compareBuyerPhotos(input);
+      res.json({
+        status: 'success',
+        data: result,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
   async runPipeline(req: Request, res: Response, next: NextFunction) {
     try {
       const input = req.body as PipelineInvestigationInput;

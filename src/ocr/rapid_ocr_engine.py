@@ -79,6 +79,8 @@ class PackagingOCRPreprocessor:
         bgr_img: np.ndarray,
         apply_clahe: bool = True,
         upscale_small: bool = True,
+        apply_sharpen: bool = False,
+        apply_denoise_contrast: bool = False,
     ) -> Tuple[np.ndarray, float, List[str]]:
         ops: List[str] = []
         scale = 1.0
@@ -89,10 +91,14 @@ class PackagingOCRPreprocessor:
             scale = 1600.0 / float(max(h, w))
             img = cv2.resize(img, (max(1, int(w * scale)), max(1, int(h * scale))), interpolation=cv2.INTER_AREA)
             ops.append("BOUNDED_DOWNSCALE_1600PX")
-        elif upscale_small and min(h, w) < 480:
-            scale = 2.0
-            img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_CUBIC)
+        elif upscale_small and min(h, w) < 640 and max(h, w) <= 1100:
+            scale = min(2.0, 1600.0 / float(max(1, max(h, w))))
+            img = cv2.resize(img, (max(1, int(w * scale)), max(1, int(h * scale))), interpolation=cv2.INTER_CUBIC)
             ops.append("BICUBIC_UPSCALE_2X")
+
+        if apply_denoise_contrast:
+            img = cv2.bilateralFilter(img, d=5, sigmaColor=40, sigmaSpace=40)
+            ops.append("BILATERAL_DENOISE")
 
         if apply_clahe:
             # Selective LAB L-channel CLAHE only for low-contrast or underexposed images so crisp or
@@ -101,11 +107,17 @@ class PackagingOCRPreprocessor:
             l_ch, a_ch, b_ch = cv2.split(lab)
             l_std = float(np.std(l_ch))
             l_mean = float(np.mean(l_ch))
-            if l_std < 48.0 or l_mean < 105.0:
-                clahe = cv2.createCLAHE(clipLimit=1.5, tileGridSize=(8, 8))
+            if apply_denoise_contrast or l_std < 48.0 or l_mean < 105.0:
+                clip = 2.2 if apply_denoise_contrast else 1.5
+                clahe = cv2.createCLAHE(clipLimit=clip, tileGridSize=(8, 8))
                 l_eq = clahe.apply(l_ch)
                 img = cv2.cvtColor(cv2.merge((l_eq, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
-                ops.append("ADAPTIVE_LAB_CLAHE_1.5")
+                ops.append("ADAPTIVE_LAB_CLAHE_STRONG" if apply_denoise_contrast else "ADAPTIVE_LAB_CLAHE_1.5")
+
+        if apply_sharpen:
+            blurred = cv2.GaussianBlur(img, (0, 0), sigmaX=1.2)
+            img = cv2.addWeighted(img, 1.45, blurred, -0.45, 0)
+            ops.append("UNSHARP_MASK_1.45")
 
         return img, scale, ops
 
@@ -211,17 +223,18 @@ class DualScriptRapidOCREngine:
         dt_boxes, _ = self._en_ocr.auto_text_det(img)
         det_ms = (time.perf_counter() - t_det0) * 1000.0
         if dt_boxes is None or len(dt_boxes) == 0:
-            return [], 0.0, {"det_ms": round(det_ms, 2), "cls_ms": 0.0, "en_rec_ms": 0.0, "hi_rec_ms": 0.0, "sideways_det": False}
+            return [], 0.0, {"det_ms": round(det_ms, 2), "cls_ms": 0.0, "en_rec_ms": 0.0, "hi_rec_ms": 0.0, "sideways_det": False, "det_count": 0}
 
+        det_count = len(dt_boxes)
         # Geometry check right after det: if >=72% of detected boxes are rotated 90 deg sideways,
         # defer expensive cls/rec until the image itself is rotated upright.
-        if skip_rec_if_sideways and len(dt_boxes) >= 5:
+        if skip_rec_if_sideways and det_count >= 5:
             det_vert = sum(
                 1 for b in dt_boxes
                 if (max(pt[1] for pt in b) - min(pt[1] for pt in b)) > (max(pt[0] for pt in b) - min(pt[0] for pt in b)) * 1.45
             )
-            if (det_vert / len(dt_boxes)) >= 0.72:
-                return [], 0.0, {"det_ms": round(det_ms, 2), "cls_ms": 0.0, "en_rec_ms": 0.0, "hi_rec_ms": 0.0, "sideways_det": True}
+            if (det_vert / det_count) >= 0.72:
+                return [], 0.0, {"det_ms": round(det_ms, 2), "cls_ms": 0.0, "en_rec_ms": 0.0, "hi_rec_ms": 0.0, "sideways_det": True, "det_count": det_count}
 
         t_cls0 = time.perf_counter()
         raw_crops = self._en_ocr.get_crop_img_list(img, dt_boxes)
@@ -344,6 +357,7 @@ class DualScriptRapidOCREngine:
             "cls_ms": round(cls_ms, 2),
             "en_rec_ms": round(en_rec_ms, 2),
             "hi_rec_ms": round(hi_rec_ms, 2),
+            "det_count": det_count,
         }
         return lines, quality_score, stage_ms
 
@@ -373,7 +387,8 @@ class DualScriptRapidOCREngine:
         vertical_ratio = (vertical_count / len(best_lines)) if best_lines else 0.0
 
         need_sideways = bool(best_stages.get("sideways_det")) or vertical_ratio > 0.35
-        need_low_yield = len(best_lines) < 3 or mean_conf < 0.72 or best_score < 22.0
+        has_det_boxes = int(best_stages.get("det_count", 0)) > 0
+        need_low_yield = has_det_boxes and (len(best_lines) < 3 or mean_conf < 0.72 or best_score < 22.0)
         if try_rotations and (need_sideways or need_low_yield):
             rot_plan = (
                 [(270, cv2.ROTATE_90_COUNTERCLOCKWISE), (90, cv2.ROTATE_90_CLOCKWISE)]
@@ -400,6 +415,38 @@ class DualScriptRapidOCREngine:
         vert_idxs = [i for i, l in enumerate(best_lines) if l.bbox[3] > l.bbox[2] * 1.45 and len(l.text) >= 2]
         if try_rotations and 2 <= len(vert_idxs) < max(3, int(len(best_lines) * 0.55)):
             best_lines = self._recover_vertical_strip_rois(proc_img, best_lines, vert_idxs, language_mode=language_mode)
+
+        # Low-yield / faint print fallback: single fast unsharp-mask contrast pass; bilateral+CLAHE only if partial text was spotted
+        if preprocess and (len(best_lines) < 3 or (best_lines and float(np.mean([l.confidence for l in best_lines])) < 0.68)):
+            sharp_img, _, sharp_ops = PackagingOCRPreprocessor.preprocess(
+                bgr_img, apply_clahe=True, upscale_small=True, apply_sharpen=True
+            )
+            if best_angle != 0:
+                rot_map = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
+                if best_angle in rot_map:
+                    sharp_img = cv2.rotate(sharp_img, rot_map[best_angle])
+            s_lines, s_score, s_stages = self._run_rapidocr_single_orientation(
+                sharp_img, language_mode=language_mode, skip_rec_if_sideways=False
+            )
+            if s_score > best_score * 1.12 and len(s_lines) >= len(best_lines):
+                best_lines, best_score, best_stages = s_lines, s_score, s_stages
+                ops = list(dict.fromkeys([*ops, *sharp_ops]))
+
+            if 1 <= len(best_lines) < 3:
+                denoise_img, _, denoise_ops = PackagingOCRPreprocessor.preprocess(
+                    bgr_img, apply_clahe=True, upscale_small=True, apply_sharpen=True, apply_denoise_contrast=True
+                )
+                if best_angle != 0:
+                    rot_map = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
+                    if best_angle in rot_map:
+                        denoise_img = cv2.rotate(denoise_img, rot_map[best_angle])
+                d_lines, d_score, d_stages = self._run_rapidocr_single_orientation(
+                    denoise_img, language_mode=language_mode, skip_rec_if_sideways=False
+                )
+                if d_score > best_score * 1.10 and len(d_lines) > len(best_lines):
+                    best_lines, best_score, best_stages = d_lines, d_score, d_stages
+                    ops = list(dict.fromkeys([*ops, *denoise_ops]))
+
         ori_ms = (time.perf_counter() - t_ori0) * 1000.0
 
         # Map rotated full-image box/polygon coordinates back to upright proc_img coordinates before unscaling

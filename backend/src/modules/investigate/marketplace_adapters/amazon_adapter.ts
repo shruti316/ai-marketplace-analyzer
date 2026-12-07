@@ -96,7 +96,7 @@ export class AmazonIndiaAdapter implements MarketplaceAdapter {
     else if (lower.includes('apple') || lower.includes('iphone')) brand = 'Apple';
     else if (lower.includes('samsung') || lower.includes('galaxy')) brand = 'Samsung';
     else if (lower.includes('oneplus')) brand = 'OnePlus';
-    else if (lower.includes('google') || lower.includes('pixel')) brand = 'Google';
+    else if (/\b(google\s+pixel|pixel\s+\d+|google\s+nest|chromecast)\b/i.test(lower)) brand = 'Google';
     else if (lower.includes('noise')) brand = 'Noise';
     else if (lower.includes('boult')) brand = 'Boult';
     else if (lower.includes('sonata')) brand = 'Sonata';

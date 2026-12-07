@@ -2,7 +2,7 @@ import { URL } from 'node:url';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { urlRetrieverService, validatePriceAndDiscount } from './url_retriever';
+import { canonicalImageAssetKey, urlRetrieverService, validatePriceAndDiscount } from './url_retriever';
 import { websiteTrustService, WebsiteTrustAssessment } from './website_trust_service';
 import { sellerTrustService, SellerTrustAssessment } from './seller_trust_service';
 import { competitorDiscoveryService, CompetitorComparisonSnapshot, ExactMarketplaceOffer, CompetingProductAlternative } from './competitor_discovery_service';
@@ -196,6 +196,11 @@ export interface ProductIntelligenceReport {
     primary_image_url: string | null;
     canonical_url?: string;
     slug_identity_conflict?: string;
+    description?: string | null;
+    model_number?: string | null;
+    net_quantity?: string | null;
+    manufacturer?: string | null;
+    country_of_origin?: string | null;
     specifications: Record<string, string>;
     retrieval_timestamp: string;
     provenance: string;
@@ -205,6 +210,7 @@ export interface ProductIntelligenceReport {
   section_3_seller_trust: {
     seller_name: string | null;
     seller_tier: string;
+    verification_status?: 'VERIFIED' | 'PARTIALLY_VERIFIED' | 'UNVERIFIED' | 'INSUFFICIENT_EVIDENCE' | 'FAILED';
     seller_trust_score: number;
     risk_tier: string;
     fulfillment_channel: string | null;
@@ -223,6 +229,8 @@ export interface ProductIntelligenceReport {
       price_intelligence_outcome?: 'PRICE_CORROBORATED' | 'PROMOTIONAL_DISCOUNT_OBSERVED' | 'PRICE_DISCREPANCY' | 'UNVERIFIED_MRP' | 'INSUFFICIENT_PEER_EVIDENCE' | 'INVALID_PRICE_DATA';
       anomaly_explanation: string;
     };
+    governance_signals?: string[];
+    missing_information?: string[];
     supporting_evidence: string[];
     concerning_signals: string[];
     explanation: string;
@@ -319,14 +327,19 @@ export interface ProductIntelligenceReport {
     packaging_ocr: {
       contract_version?: string;
       detected_mrp: string | null;
+      brand_name?: string | null;
+      product_name?: string | null;
       net_quantity: string | null;
       batch_code: string | null;
       mfg_date?: string | null;
+      expiry_date?: string | null;
       packer?: string | null;
       importer?: string | null;
       importer_or_manufacturer?: string | null;
+      country_of_origin?: string | null;
       licence_registrations?: string | null;
       sku_or_model?: string | null;
+      barcode_findings?: any;
       compliance_status: string;
       admission_status?: 'EXECUTED' | 'BUSY' | 'TIMEOUT' | 'MODEL_UNAVAILABLE';
       worker_queue_wait_ms?: number;
@@ -466,6 +479,31 @@ export interface ProductIntelligenceReport {
       verdict?: string;
     };
     listing_vs_buyer_photos?: ImageSetComparisonResult | null;
+    images_processed_count?: number;
+    gallery_coherence_score?: number | null;
+    duplicate_images_count?: number;
+    near_duplicate_images_count?: number;
+    cv_analysis_score?: number | null;
+    listing_image_sources?: Array<{
+      image_url: string | null;
+      source: string;
+      width?: number | null;
+      height?: number | null;
+      blur_score?: number | null;
+      gate_status?: string | null;
+      dhash?: string | null;
+      duplicate_of_index?: number | null;
+      duplicate_type?: string | null;
+    }>;
+    input_provenance_summary?: {
+      url_images_count: number;
+      uploaded_images_count: number;
+      buyer_images_count: number;
+      listing_images_retrieved_count?: number;
+      buyer_images_retrieved_count?: number;
+      failed_listing_images_count?: number;
+      failed_buyer_images_count?: number;
+    };
   };
   section_7_price_comparison: {
     price_corridor_analysis: {
@@ -780,14 +818,21 @@ export class InvestigationOrchestrator {
       });
     }
 
-    const extraGalleryUrls = (extractedData.gallery_images || []).filter(
-      (u) => u && u !== extractedData.main_image_url
-    );
+    const mainKey = extractedData.main_image_url ? canonicalImageAssetKey(extractedData.main_image_url) : '';
+    const seenGalleryKeys = new Set<string>(mainKey ? [mainKey] : []);
+    const extraGalleryUrls: string[] = [];
+    for (const rawGu of extractedData.gallery_images || []) {
+      if (!rawGu || rawGu === extractedData.main_image_url) continue;
+      const key = canonicalImageAssetKey(rawGu);
+      if (key && seenGalleryKeys.has(key)) continue;
+      if (key) seenGalleryKeys.add(key);
+      extraGalleryUrls.push(rawGu);
+    }
     if (extraGalleryUrls.length > 0) {
       const { candidates: fetchedGallery, fetch_metrics } = await neuralOcrService.prepareUrlCandidatesDetailed(
         extraGalleryUrls,
         'MARKETPLACE_GALLERY',
-        4,
+        5,
         { existingHashes: seenFetchHashes }
       );
       combinedFetchMetrics = combinedFetchMetrics
@@ -803,7 +848,7 @@ export class InvestigationOrchestrator {
       ocrCandidates.push(...fetchedGallery);
     }
 
-    // Prepare Listing vs Buyer/Review/Uploaded Photos (zero buyer names stored, SSRF-safe fetching, zero score impact)
+    // Prepare strictly independent Listing Photos vs Buyer Review Photos (zero listing-image substitution, zero buyer names stored)
     const scrapedListingCompareInputs = ocrCandidates
       .filter(
         (c) =>
@@ -819,24 +864,42 @@ export class InvestigationOrchestrator {
             .filter((c) => Boolean(c.image_base64) && c.image_source === 'USER_SUPPLIED_IMAGE')
             .map((c) => ({ image_base64: c.image_base64!, image_url: c.image_url }));
 
-    // If user pasted a URL AND uploaded a photo alongside it, ensure scraped main_image_url is fetched if missing
+    // If user scanned without scraped gallery bytes, try fetching main_image_url cleanly
     const extraMainUrlToFetch =
       scrapedListingCompareInputs.length === 0 && extractedData.main_image_url && /^https?:\/\//i.test(extractedData.main_image_url)
         ? [extractedData.main_image_url]
         : [];
 
-    const combinedBuyerAndUrlTargets: Array<{ value: string; target_source?: string }> = [
+    const combinedBuyerAndUrlTargets: Array<{
+      value: string;
+      target_source?: string;
+      rating?: number | null;
+      review_snippet?: string | null;
+      verified_purchase?: boolean | null;
+    }> = [
       ...(Array.isArray(input.buyer_review_images)
-        ? input.buyer_review_images.map((v) => ({ value: v, target_source: /^https?:\/\//i.test(v) ? 'URL_REVIEW_PHOTO' : 'BUYER_REVIEW_PHOTO' }))
+        ? input.buyer_review_images.map((v: any) =>
+            typeof v === 'string'
+              ? { value: v, target_source: /^https?:\/\//i.test(v) ? 'URL_REVIEW_PHOTO' : 'MANUAL_BUYER_UPLOAD' }
+              : {
+                  value: String(v?.image_base64 || v?.image_url || ''),
+                  target_source: v?.source || 'MANUAL_BUYER_UPLOAD',
+                }
+          ).filter((item) => item.value.trim().length > 10)
         : []),
       ...(Array.isArray((input as any).review_images)
         ? (input as any).review_images.map((v: string) => ({ value: v, target_source: 'URL_REVIEW_PHOTO' }))
         : []),
-      ...(Array.isArray(extractedData.review_images)
+      ...(Array.isArray(extractedData.review_image_records) && extractedData.review_image_records.length > 0
+        ? extractedData.review_image_records.map((rec) => ({
+            value: rec.image_url,
+            target_source: rec.source || 'URL_REVIEW_PHOTO',
+            rating: rec.rating ?? null,
+            review_snippet: rec.review_snippet ?? null,
+            verified_purchase: rec.verified_purchase ?? null,
+          }))
+        : Array.isArray(extractedData.review_images)
         ? extractedData.review_images.map((v) => ({ value: v, target_source: 'URL_REVIEW_PHOTO' }))
-        : []),
-      ...(input.url && input.image_base64
-        ? [{ value: input.image_base64, target_source: 'UPLOADED_PHOTO' }]
         : []),
     ];
 
@@ -849,14 +912,27 @@ export class InvestigationOrchestrator {
       buyerInputs: combinedBuyerAndUrlTargets,
       service: neuralVisionService,
     });
+    if (
+      extractedData.review_images_note &&
+      listingVsBuyerPhotos.pairs.length < 6 &&
+      listingVsBuyerPhotos.status === 'ASSESSED'
+    ) {
+      listingVsBuyerPhotos.note = extractedData.review_images_note;
+    }
 
     let packagingOcrResult: PackagingOCRResult | null = null;
     if (ocrCandidates.length > 0) {
+      const hasUserUploadForOcr = ocrCandidates.some(
+        (c) =>
+          Boolean(c.explicit_packaging_evidence) ||
+          c.image_source === 'USER_SUPPLIED_PACKAGING' ||
+          c.image_source === 'USER_SUPPLIED_IMAGE'
+      );
       try {
         packagingOcrResult = await neuralOcrService.inspectPackaging(ocrCandidates, {
           category,
           lang: 'auto',
-          maxOcrCandidates: 3,
+          maxOcrCandidates: hasUserUploadForOcr ? 4 : 2,
         });
         console.log(
           `[InvestigationOrchestrator] Packaging OCR completed: pkgStatus=${packagingOcrResult.packaging_identification_status}, compliance=${packagingOcrResult.compliance_status}, executed=${packagingOcrResult.ocr_executed_count}/${packagingOcrResult.candidates_inspected_count}`
@@ -879,14 +955,18 @@ export class InvestigationOrchestrator {
           worker_queue_wait_ms: 0,
           detected_text: null,
           detected_mrp: null,
+          brand_name: null,
+          product_name: null,
           net_quantity: null,
           batch_code: null,
           mfg_date: null,
+          expiry_date: null,
           packer: null,
           importer: null,
           importer_or_manufacturer: null,
           licence_registrations: null,
           sku_or_model: null,
+          barcode_findings: null,
           packaging_identification_status: fallbackStatus === 'OCR_SERVICE_UNAVAILABLE' ? 'IMAGE_DOWNLOAD_FAILED' : 'NO_PACKAGING_IMAGE',
           candidates_inspected_count: 0,
           deduplicated_candidates_count: 0,
@@ -931,14 +1011,19 @@ export class InvestigationOrchestrator {
         worker_queue_wait_ms: res.worker_queue_wait_ms ?? 0,
         detected_text: res.raw_ocr_text,
         detected_mrp: f.mrp?.normalized_value || null,
+        brand_name: f.brand_name?.normalized_value || null,
+        product_name: f.product_name?.normalized_value || res.sku_or_model || null,
         net_quantity: f.net_quantity?.normalized_value || null,
         batch_code: f.batch_number?.normalized_value || null,
         mfg_date: f.mfg_or_pkd_date?.normalized_value || null,
+        expiry_date: f.expiry_or_best_before?.normalized_value || null,
         packer: f.packer?.normalized_value || null,
         importer: f.importer?.normalized_value || null,
         importer_or_manufacturer: mfgNorm || importerNorm || f.packer?.normalized_value || null,
+        country_of_origin: f.country_of_origin?.normalized_value || null,
         licence_registrations: f.licence_registrations?.normalized_value || null,
         sku_or_model: f.sku_or_model?.normalized_value || res.sku_or_model || null,
+        barcode_findings: res.barcode_findings || null,
         packaging_identification_status: res.packaging_identification_status,
         candidates_inspected_count: res.candidates_inspected_count,
         deduplicated_candidates_count: (res.deduplicated_candidates_count ?? 0) + (combinedFetchMetrics?.deduplicated ?? 0),
@@ -1043,17 +1128,72 @@ export class InvestigationOrchestrator {
     } else {
       let cvResponse: any = null;
 
-      // Milestone 4.2 Remediation: Local ONNX INT8 CLIP ViT-B/32 Neural Vision Pipeline
-      const skuCandidate = (extractedData as any).sku_identifier || (extractedData as any).sku_or_asin || (input as any).sku || null;
+      // Milestone 4.2 + Gallery CV Remediation: Local ONNX INT8 CLIP ViT-B/32 Multi-Image Pipeline
+      const skuFromUrl = (() => {
+        const u = String(input.url || '');
+        const m = u.match(/\/(?:dp|gp\/product|p)\/([A-Z0-9]{6,14})/i) || u.match(/[?&]pid=([A-Z0-9]{6,18})/i);
+        return m ? m[1] : null;
+      })();
+      const skuFromTitle = (() => {
+        const m = String(title || '').match(/\b(\d{4,6}[A-Z]{1,4}\d{1,4})\b/i);
+        return m ? m[1] : null;
+      })();
+      const rawExtractedSku = (extractedData as any).sku_identifier || (extractedData as any).sku_or_asin || '';
+      const validExtractedSku = rawExtractedSku && !/UNKNOWN|UNSPECIFIED|N\/A/i.test(String(rawExtractedSku)) ? String(rawExtractedSku) : null;
+      const skuCandidate =
+        (input as any).sku ||
+        skuFromTitle ||
+        skuFromUrl ||
+        validExtractedSku ||
+        null;
+      const galleryCandidatesForCv = ocrCandidates
+        .filter((c) => Boolean(c.image_base64) && (c.image_source === 'LISTING_MAIN_IMAGE' || c.image_source === 'MARKETPLACE_GALLERY' || c.image_source === 'USER_SUPPLIED_IMAGE'))
+        .slice(0, 6);
+
+      let galleryAnalysis: Awaited<ReturnType<typeof neuralVisionService.inspectListingGallery>> = null;
       let neuralVisionResult: NeuralVisionAnalysisResult | null = null;
       try {
-        neuralVisionResult = await neuralVisionService.inspectImage(undefined, {
-          imageBase64: imageBase64ToInspect!,
-          expectedSku: skuCandidate || undefined,
-          expectedBrand: brand || undefined,
-          timeoutMs: 12000,
-        });
-        console.log(`[InvestigationOrchestrator] Neural Vision inference completed: status=${neuralVisionResult.inference_status}, model=${neuralVisionResult.model_type}, time=${neuralVisionResult.execution_time_ms}ms`);
+        if (galleryCandidatesForCv.length > 0) {
+          galleryAnalysis = await neuralVisionService.inspectListingGallery({
+            images: galleryCandidatesForCv.map((c) => ({
+              image_base64: c.image_base64,
+              image_url: c.image_url,
+              image_source: c.image_source,
+            })),
+            expectedSku: skuCandidate || undefined,
+            expectedBrand: brand || undefined,
+            timeoutMs: 18000,
+          });
+        }
+        if (galleryAnalysis?.primary_result) {
+          const pr = galleryAnalysis.primary_result;
+          neuralVisionResult = {
+            model_type: pr.model_type || 'CLIP_VIT_B32_VISION_INT8',
+            model_version: pr.model_version || '1.0.0',
+            execution_time_ms: pr.execution_time_ms || 0,
+            fallback_applied: false,
+            inference_status: pr.inference_status || 'REFERENCE_UNAVAILABLE',
+            confidence: typeof pr.confidence === 'number' ? pr.confidence : null,
+            confidence_type: 'HEURISTIC_DECISION_CONFIDENCE',
+            heuristic_decision_confidence: typeof pr.heuristic_decision_confidence === 'number' ? pr.heuristic_decision_confidence : null,
+            calibration_status: 'HEURISTIC_UNWEIGHTED_PENDING_EMPIRICAL_DATASET',
+            counterfeit_probability: null,
+            evidence_provenance: pr.visual_alignment?.best_matching_reference?.source_authority || 'STANDALONE_CLIP_GALLERY_INSPECTION',
+            embedding_dimension: pr.embedding_dimension || 512,
+            embedding_sample: pr.embedding_sample || [],
+            image_quality: pr.image_quality || null,
+            visual_alignment: pr.visual_alignment,
+          };
+        } else {
+          neuralVisionResult = await neuralVisionService.inspectImage(undefined, {
+            imageBase64: imageBase64ToInspect!,
+            expectedSku: skuCandidate || undefined,
+            expectedBrand: brand || undefined,
+            requireVerifiedReference: true,
+            timeoutMs: 12000,
+          });
+        }
+        console.log(`[InvestigationOrchestrator] Neural Vision inference completed: status=${neuralVisionResult.inference_status}, processed=${galleryAnalysis?.images_processed ?? 1}, cv_score=${galleryAnalysis?.cv_analysis_score ?? 'N/A'}`);
       } catch (nvErr: any) {
         console.warn('[InvestigationOrchestrator] Neural Vision inference error, applying deterministic fallback:', nvErr.message);
         neuralVisionResult = neuralVisionService.executeDeterministicFallback(undefined, skuCandidate, nvErr.message, 'INFERENCE_FAILED');
@@ -1064,7 +1204,6 @@ export class InvestigationOrchestrator {
       const measuredQuality = neuralVisionResult?.image_quality || null;
       const classified = classifyCanonicalCategory(title, category, brand);
       const q = cvResponse?.quality_findings || {};
-      const o = cvResponse?.ocr_findings || {};
       const zs = cvResponse?.zero_shot_findings || {};
 
       const blur =
@@ -1099,35 +1238,41 @@ export class InvestigationOrchestrator {
       const rawVerdict = neuralVisionResult?.visual_alignment?.verdict;
       const simPct = simScore !== null ? Math.round(simScore * 100) : null;
 
-      const normalizedVerdict: 'EXACT_PRODUCT_MATCH' | 'VISUAL_SIMILARITY_ONLY' | 'POSSIBLE_VARIANT_MATCH' | 'VISUAL_DISPARITY' | 'REFERENCE_UNAVAILABLE' =
-        rawVerdict === 'EXACT_PRODUCT_MATCH' || rawVerdict === 'EXACT_VISUAL_ALIGNMENT'
+      // Only accept catalog alignment when a genuine verified reference product matched (never show VISUAL_SIMILARITY_ONLY to unrelated SKUs)
+      const isVerifiedRefMatch = Boolean(
+        !neuralVisionResult?.fallback_applied &&
+        bestRef &&
+        (rawVerdict === 'EXACT_PRODUCT_MATCH' ||
+          rawVerdict === 'EXACT_VISUAL_ALIGNMENT' ||
+          rawVerdict === 'POSSIBLE_VARIANT_MATCH' ||
+          rawVerdict === 'VARIANT_OR_PACKAGING_REVISION_SUSPECTED' ||
+          (rawVerdict === 'VISUAL_DISPARITY' && neuralVisionResult?.visual_alignment?.expected_sku_check?.reference_status === 'VERIFIED'))
+      );
+
+      const normalizedVerdict: 'EXACT_PRODUCT_MATCH' | 'POSSIBLE_VARIANT_MATCH' | 'VISUAL_DISPARITY' | 'REFERENCE_UNAVAILABLE' =
+        !isVerifiedRefMatch
+          ? 'REFERENCE_UNAVAILABLE'
+          : rawVerdict === 'EXACT_PRODUCT_MATCH' || rawVerdict === 'EXACT_VISUAL_ALIGNMENT'
           ? 'EXACT_PRODUCT_MATCH'
-          : rawVerdict === 'VISUAL_SIMILARITY_ONLY'
-          ? 'VISUAL_SIMILARITY_ONLY'
           : rawVerdict === 'POSSIBLE_VARIANT_MATCH' || rawVerdict === 'VARIANT_OR_PACKAGING_REVISION_SUSPECTED'
           ? 'POSSIBLE_VARIANT_MATCH'
-          : rawVerdict === 'VISUAL_DISPARITY' || rawVerdict === 'CRITICAL_VISUAL_DISPARITY'
-          ? 'VISUAL_DISPARITY'
-          : 'REFERENCE_UNAVAILABLE';
+          : 'VISUAL_DISPARITY';
 
       const identityVerificationStatus =
-        neuralVisionResult?.visual_alignment?.identity_verification_status ||
-        (normalizedVerdict === 'EXACT_PRODUCT_MATCH'
+        normalizedVerdict === 'EXACT_PRODUCT_MATCH'
           ? 'VERIFIED_EXACT_MATCH'
           : normalizedVerdict === 'POSSIBLE_VARIANT_MATCH'
           ? 'POSSIBLE_VARIANT'
-          : normalizedVerdict === 'VISUAL_SIMILARITY_ONLY'
-          ? 'UNVERIFIED_VISUAL_SIMILARITY_ONLY'
           : normalizedVerdict === 'VISUAL_DISPARITY'
           ? 'IDENTITY_MISMATCH'
-          : 'REFERENCE_UNAVAILABLE');
+          : 'REFERENCE_UNAVAILABLE';
 
       const isVerifiedIdentityMatch =
-        !neuralVisionResult?.fallback_applied &&
+        isVerifiedRefMatch &&
         (normalizedVerdict === 'EXACT_PRODUCT_MATCH' || normalizedVerdict === 'POSSIBLE_VARIANT_MATCH');
 
       // Canonical TrustSphere taxonomy: classify from product identity first, normalize any raw reference label.
-      const refCanonicalCategory = bestRef?.category ? classifyCanonicalCategory(undefined, bestRef.category).category : null;
+      const refCanonicalCategory = isVerifiedRefMatch && bestRef?.category ? classifyCanonicalCategory(undefined, bestRef.category).category : null;
       const detectedCategory =
         classified.category !== 'General Merchandise'
           ? classified.category
@@ -1139,14 +1284,12 @@ export class InvestigationOrchestrator {
           ? zs.category_confidence
           : neuralVisionResult?.confidence ?? classified.confidence;
 
-      // Bug A Fix: Nearest-neighbor reference brand (e.g. "Guava") MUST NEVER become predicted_brand
-      // unless CLIP independently verified EXACT_PRODUCT_MATCH or POSSIBLE_VARIANT_MATCH.
       const predictedBrand = isVerifiedIdentityMatch && bestRef?.brand && bestRef.brand !== 'Generic' && bestRef.brand !== 'UNVERIFIED'
         ? bestRef.brand
         : (zs.predicted_brand || null);
       const predictedModel = isVerifiedIdentityMatch && bestRef?.title ? bestRef.title : null;
-      const matchedReferenceBrand = bestRef?.brand && bestRef.brand !== 'Generic' && bestRef.brand !== 'UNVERIFIED' ? bestRef.brand : null;
-      const matchedReferenceModel = bestRef?.title || null;
+      const matchedReferenceBrand = isVerifiedRefMatch && bestRef?.brand && bestRef.brand !== 'Generic' && bestRef.brand !== 'UNVERIFIED' ? bestRef.brand : null;
+      const matchedReferenceModel = isVerifiedRefMatch && bestRef?.title ? bestRef.title : null;
       const brandConf = isVerifiedIdentityMatch
         ? (typeof zs.brand_confidence === 'number' && zs.brand_confidence > 0
             ? zs.brand_confidence
@@ -1155,8 +1298,6 @@ export class InvestigationOrchestrator {
 
       const listingImgUrl = extractedData.main_image_url || (input.image_base64 ? `data:image/jpeg;base64,${input.image_base64.slice(0, 100)}...` : null);
 
-      // Look up authentic manufacturer catalog specification across supported brands
-      const catalogSpec = authenticReferenceCatalog.findReferenceSpec(brand, category, title, listingImgUrl);
       const variantCheck = authenticReferenceCatalog.detectVariantMismatch(
         title,
         brand,
@@ -1168,8 +1309,7 @@ export class InvestigationOrchestrator {
 
       let visualComparison: any = undefined;
 
-      if (bestRef && simScore !== null && simPct !== null && normalizedVerdict !== 'REFERENCE_UNAVAILABLE') {
-        // Bug B Fix: Never substitute source_authority ("OFFICIAL_CATALOG_ASSET") for an image URL.
+      if (isVerifiedRefMatch && bestRef && simScore !== null && simPct !== null && normalizedVerdict !== 'REFERENCE_UNAVAILABLE') {
         const refAsset = resolveVerifiedReferenceImageUrl(bestRef);
         const refIdentity = `${bestRef.brand} — ${bestRef.title} (SKU: ${bestRef.sku})`;
         const refSource = bestRef.source_name || 'Authentic Manufacturer Reference Catalog';
@@ -1195,54 +1335,12 @@ export class InvestigationOrchestrator {
           material_finish_pct: null,
           packaging_conformity_pct: null,
           concordance_notes: [
-            normalizedVerdict === 'EXACT_PRODUCT_MATCH'
-              ? `CLIP ViT-B/32 ONNX INT8 cosine similarity: ${simScore.toFixed(4)} (${simPct}% concordance) matching ${bestRef.brand} SKU ${bestRef.sku}.`
-              : `CLIP ViT-B/32 ONNX INT8 nearest catalog neighbor is ${bestRef.brand} — ${bestRef.title} (SKU ${bestRef.sku}) at ${simScore.toFixed(4)} (${simPct}% visual similarity).`,
-            normalizedVerdict === 'VISUAL_SIMILARITY_ONLY'
-              ? `Identity Verification: UNVERIFIED_VISUAL_SIMILARITY_ONLY — high visual similarity to another catalog item does NOT verify listed brand (${brand || 'Unknown'}).`
-              : `Visual alignment verdict: ${normalizedVerdict} (${identityVerificationStatus}). Heuristic decision confidence: ${
-                  neuralVisionResult?.confidence !== null && neuralVisionResult?.confidence !== undefined
-                    ? `${Math.round(neuralVisionResult.confidence * 100)}%`
-                    : 'UNASSESSED'
-                }.`,
+            `CLIP ViT-B/32 ONNX INT8 cosine similarity: ${simScore.toFixed(4)} (${simPct}% concordance) matching verified ${bestRef.brand} SKU ${bestRef.sku}.`,
+            `Visual alignment verdict: ${normalizedVerdict} (${identityVerificationStatus}).`,
             `Reference authority: ${bestRef.source_authority}. Reference Image SHA-256: ${bestRef.image_sha256}.${refAsset.available ? '' : ' Verified reference image asset currently unavailable.'}`,
             'Counterfeit probability: UNASSESSED (Zero-penalty invariant: visual similarity or catalog absence never implies counterfeit status).'
           ],
           catalog_spec_id: bestRef.sku,
-          perceptual_hash_dhash: dHash,
-        };
-      } else if (
-        catalogSpec &&
-        listingImgUrl &&
-        catalogSpec.reference_image_url &&
-        /^https?:\/\//i.test(catalogSpec.reference_image_url) &&
-        catalogSpec.reference_image_url !== listingImgUrl &&
-        normalizedVerdict !== 'REFERENCE_UNAVAILABLE'
-      ) {
-        visualComparison = {
-          listing_image_url: listingImgUrl,
-          reference_image_url: catalogSpec.reference_image_url,
-          reference_image_available: true,
-          reference_source: 'Static Manufacturer Reference Catalog',
-          reference_source_url: catalogSpec.reference_image_url,
-          reference_authority: 'VERIFIED_STATIC_CATALOG_ASSET',
-          reference_image_hash: null,
-          reference_product_identity: `${brand} (${catalogSpec.catalog_spec_id})`,
-          matched_reference_brand: brand || null,
-          matched_reference_model: catalogSpec.catalog_spec_id,
-          predicted_brand: predictedBrand,
-          predicted_model: predictedModel,
-          predicted_category: detectedCategory,
-          identity_verification_status: variantCheck.is_mismatch_detected ? 'POSSIBLE_VARIANT' : 'REFERENCE_UNAVAILABLE',
-          visual_similarity_score: null,
-          visual_match_verdict: variantCheck.is_mismatch_detected ? (variantCheck.mismatch_severity === 'HIGH' ? 'VISUAL_DISPARITY' : 'POSSIBLE_VARIANT_MATCH') : 'UNASSESSED',
-          logo_alignment_pct: null,
-          material_finish_pct: null,
-          packaging_conformity_pct: null,
-          concordance_notes: variantCheck.is_mismatch_detected
-            ? [`Visual variant check flagged: ${variantCheck.explanation}`, ...catalogSpec.concordance_notes]
-            : catalogSpec.concordance_notes,
-          catalog_spec_id: catalogSpec.catalog_spec_id,
           perceptual_hash_dhash: dHash,
         };
       }
@@ -1250,6 +1348,32 @@ export class InvestigationOrchestrator {
       const builtOcr = buildPackagingOcrBlock(packagingOcrResult, 'NO_PACKAGING_TEXT_DETECTED');
       const hasOcrText = builtOcr.compliance_status === 'TEXT_EXTRACTED_SUCCESSFULLY';
       const ocrWordCount = builtOcr.detected_text ? builtOcr.detected_text.split(/\s+/).length : 0;
+
+      // Compute deterministic composite CV technical score if gallery helper did not run (e.g. missing local model)
+      const fallbackCvScore =
+        typeof blur === 'number'
+          ? Math.round(
+              Math.min(
+                95,
+                Math.max(
+                  35,
+                  (isSharp ? 84 : 58) +
+                    (galleryCandidatesForCv.length > 1 ? 4 : 0) +
+                    (listingVsBuyerPhotos.status === 'ASSESSED' && (listingVsBuyerPhotos.summary?.consistent ?? 0) > 0 ? 5 : 0)
+                )
+              )
+            )
+          : null;
+      const computedCvScore = galleryAnalysis?.cv_analysis_score ?? fallbackCvScore;
+      const urlImagesCount = ocrCandidates.filter((c) => Boolean(c.image_base64) && (c.image_source === 'LISTING_MAIN_IMAGE' || c.image_source === 'MARKETPLACE_GALLERY')).length;
+      const uploadedImagesCount = (input.image_base64 ? 1 : 0) + (Array.isArray(input.packaging_images) ? input.packaging_images.length : 0);
+      const buyerImagesCount = Array.isArray(listingVsBuyerPhotos.buyer_images) ? listingVsBuyerPhotos.buyer_images.length : (listingVsBuyerPhotos.pairs?.length || 0);
+      const totalListingRetrievedCount = Math.max(
+        urlImagesCount,
+        listingVsBuyerPhotos.listing_images_retrieved_count ?? listingVsBuyerPhotos.listing_images?.length ?? 0
+      );
+      const failedListingImagesCount =
+        (combinedFetchMetrics?.failed ?? 0) + (listingVsBuyerPhotos.failed_listing_urls_count ?? 0);
 
       visualFindings = {
         evaluation_state: 'COMPLETED',
@@ -1260,17 +1384,58 @@ export class InvestigationOrchestrator {
         is_sharp: isSharp,
         quality_status: measuredQualityStatus,
         white_background_detected: whiteBgDetected,
+        images_processed_count: galleryAnalysis?.images_processed ?? galleryCandidatesForCv.length,
+        gallery_coherence_score: galleryAnalysis?.gallery_coherence_score ?? null,
+        duplicate_images_count: galleryAnalysis?.duplicate_images_count ?? 0,
+        near_duplicate_images_count: galleryAnalysis?.near_duplicate_images_count ?? 0,
+        cv_analysis_score: computedCvScore,
+        listing_image_sources: galleryAnalysis?.per_image_metrics
+          ? galleryAnalysis.per_image_metrics.map((m) => ({
+              image_url: m.image_url || null,
+              source: m.source,
+              width: m.width ?? null,
+              height: m.height ?? null,
+              blur_score: m.blur_score ?? null,
+              gate_status: m.gate_status ?? null,
+              dhash: m.dhash ?? null,
+              duplicate_of_index: (m as any).duplicate_of_index ?? null,
+              duplicate_type: (m as any).duplicate_type ?? null,
+            }))
+          : galleryCandidatesForCv.map((c) => ({
+              image_url: c.image_url || null,
+              source: c.image_source,
+              dhash: c.image_source === 'LISTING_MAIN_IMAGE' ? dHash : null,
+            })),
+        input_provenance_summary: {
+          url_images_count: urlImagesCount,
+          uploaded_images_count: uploadedImagesCount,
+          buyer_images_count: buyerImagesCount,
+          listing_images_retrieved_count: totalListingRetrievedCount,
+          buyer_images_retrieved_count: listingVsBuyerPhotos.buyer_images_retrieved_count ?? buyerImagesCount,
+          failed_listing_images_count: failedListingImagesCount,
+          failed_buyer_images_count: listingVsBuyerPhotos.failed_buyer_urls_count ?? 0,
+        },
+        image_reuse: {
+          phash: galleryAnalysis?.per_image_metrics?.[0]?.dhash || dHash,
+          duplicates_found_in_catalogue: (galleryAnalysis?.duplicate_images_count ?? 0) + (galleryAnalysis?.near_duplicate_images_count ?? 0),
+          reuse_status: ((galleryAnalysis?.duplicate_images_count ?? 0) + (galleryAnalysis?.near_duplicate_images_count ?? 0)) > 0
+            ? 'NEAR_DUPLICATE_IN_GALLERY'
+            : 'UNIQUE_LISTING_ASSETS',
+          explanation: ((galleryAnalysis?.duplicate_images_count ?? 0) + (galleryAnalysis?.near_duplicate_images_count ?? 0)) > 0
+            ? `Detected ${galleryAnalysis?.duplicate_images_count ?? 0} exact and ${galleryAnalysis?.near_duplicate_images_count ?? 0} near-duplicate image(s) within listing gallery.`
+            : 'All inspected listing gallery images show unique 64-bit perceptual hashes.',
+        },
         packaging_ocr: builtOcr,
         zero_shot_vision: {
           status: 'COMPLETED',
           predicted_category: detectedCategory,
-          category_confidence: Math.round(categoryConf * 100) / 100,
+          category_confidence: categoryConf !== null && categoryConf !== undefined ? Math.round(categoryConf * 100) / 100 : null,
           predicted_brand: predictedBrand,
           predicted_model: predictedModel,
           brand_confidence: brandConf !== null ? Math.round(brandConf * 100) / 100 : null,
           matched_reference_brand: matchedReferenceBrand,
           matched_reference_model: matchedReferenceModel,
-          visual_similarity_score: simPct,
+          visual_similarity_score: isVerifiedRefMatch ? simPct : null,
           identity_verification_status: identityVerificationStatus,
           title_consistency_match: isVerifiedIdentityMatch ? (zs.title_image_consistent ?? true) : (variantCheck.is_mismatch_detected ? false : null),
         },
@@ -1281,26 +1446,24 @@ export class InvestigationOrchestrator {
           inference_status: neuralVisionResult.inference_status,
           fallback_applied: neuralVisionResult.fallback_applied,
           fallback_reason: neuralVisionResult.fallback_reason,
-          reference_sku: neuralVisionResult.visual_alignment?.best_matching_reference?.sku || null,
-          reference_image_sha256: neuralVisionResult.visual_alignment?.best_matching_reference?.image_sha256 || null,
-          cosine_similarity_score: neuralVisionResult.visual_alignment?.max_cosine_similarity ?? null,
+          reference_sku: isVerifiedRefMatch ? (neuralVisionResult.visual_alignment?.best_matching_reference?.sku || null) : null,
+          reference_image_sha256: isVerifiedRefMatch ? (neuralVisionResult.visual_alignment?.best_matching_reference?.image_sha256 || null) : null,
+          cosine_similarity_score: isVerifiedRefMatch ? (neuralVisionResult.visual_alignment?.max_cosine_similarity ?? null) : null,
           confidence_type: neuralVisionResult.confidence_type,
           heuristic_decision_confidence: neuralVisionResult.heuristic_decision_confidence,
           calibration_status: neuralVisionResult.calibration_status,
           model_confidence: neuralVisionResult.confidence,
           counterfeit_probability: null,
-          evidence_provenance: neuralVisionResult.evidence_provenance || 'VERIFIED_OFFICIAL_CATALOG_SPEC',
-          verdict: neuralVisionResult.visual_alignment?.verdict,
+          evidence_provenance: isVerifiedRefMatch
+            ? (neuralVisionResult.evidence_provenance || 'VERIFIED_OFFICIAL_CATALOG_SPEC')
+            : 'STANDALONE_CV_ANALYSIS_REFERENCE_UNAVAILABLE',
+          verdict: normalizedVerdict,
         } : undefined,
         modality_status_note: visualComparison
-          ? visualComparison.visual_similarity_score !== null && visualComparison.visual_similarity_score !== undefined
-            ? `Product photo inspected via CLIP ViT-B/32 ONNX INT8. Quality: ${isSharp ? 'Sharp' : isSharp === false ? 'Soft' : 'UNASSESSED'}. Reference concordance: ${visualComparison.visual_similarity_score}%.`
-            : `Reference metadata linked (${visualComparison.catalog_spec_id || 'Catalog'}); pixel visual similarity UNASSESSED (zero penalty applied).`
-          : (neuralVisionResult?.inference_status === 'REFERENCE_UNAVAILABLE')
-          ? `Product photo inspected (${width}x${height}px). Canonical reference for SKU "${skuCandidate || brand}" is currently unavailable in official catalog. Modality remains neutral (zero penalty applied).`
+          ? `Product photo inspected via CLIP ViT-B/32 ONNX INT8 across ${galleryAnalysis?.images_processed ?? 1} image(s). Quality: ${isSharp ? 'Sharp' : isSharp === false ? 'Soft' : 'UNASSESSED'}. Verified reference concordance: ${visualComparison.visual_similarity_score}%.`
           : hasOcrText
-          ? `Packaging text extracted (${ocrWordCount} words, ${builtOcr.statutory_fields_extracted_count || 0} statutory fields via ${builtOcr.ocr_engine_provenance?.ocr_engine || 'RapidOCR'}).`
-          : 'Product photo inspected (Mode B Forensics). Zero-penalty invariant applied (clean product photo without packaging text is not penalized).',
+          ? `Standalone CV inspected ${galleryAnalysis?.images_processed ?? 1} image(s) (CV score ${computedCvScore ?? 'N/A'}/100) + packaging OCR (${ocrWordCount} words, ${builtOcr.statutory_fields_extracted_count || 0} fields via ${builtOcr.ocr_engine_provenance?.ocr_engine || 'RapidOCR'}). Catalog reference unavailable.`
+          : `Standalone CV analyzed ${galleryAnalysis?.images_processed ?? 1} image(s) for sharpness (${resTier}), pHash uniqueness, and gallery coherence (CV score ${computedCvScore ?? 'N/A'}/100). Verified catalog reference unavailable (neutral trust delta).`,
         image_comparison: visualComparison,
         listing_vs_buyer_photos: listingVsBuyerPhotos,
       };
@@ -1381,6 +1544,13 @@ export class InvestigationOrchestrator {
       : null;
     const effectiveReferenceMarketPrice = (extractedData as any).reference_market_price?.median || peerSellingMedian;
 
+    const ocrStatutoryMap = (visualFindings.packaging_ocr?.statutory_fields || {}) as Record<string, any>;
+    const ocrExtractedFieldNames = Object.entries(ocrStatutoryMap)
+      .filter(([, fObj]) => fObj && fObj.normalized_value !== null && fObj.normalized_value !== undefined)
+      .map(([k]) => k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
+    const ocrFieldsExtractedCount =
+      visualFindings.packaging_ocr?.statutory_fields_extracted_count ?? ocrExtractedFieldNames.length;
+
     const fiveDimensionResult = decoupledTrustEngine.evaluateFiveDimensions({
       url: parsedUrl,
       platformName: marketplace,
@@ -1409,12 +1579,28 @@ export class InvestigationOrchestrator {
       hasVisualComparison: Boolean(visualFindings.image_comparison),
       visualComparisonSimilarity: visualFindings.image_comparison?.visual_similarity_score ?? null,
       hasVisionForensics: visualFindings.evaluation_state === 'COMPLETED' && !visualFindings.image_comparison,
+      cvAnalysisScore: visualFindings.cv_analysis_score ?? null,
+      cvImagesProcessed: visualFindings.images_processed_count ?? (visualFindings.image_uploaded ? 1 : 0),
+      cvDuplicateCount: (visualFindings.duplicate_images_count ?? 0) + (visualFindings.near_duplicate_images_count ?? 0),
+      cvQualitySummary: visualFindings.quality_status ? `${visualFindings.dimensions} · ${visualFindings.quality_status}` : null,
+      buyerPhotoSummary: visualFindings.listing_vs_buyer_photos?.status === 'ASSESSED'
+        ? visualFindings.listing_vs_buyer_photos.summary
+        : null,
       hasVerifiedOcrMetrology: Boolean(
         visualFindings.packaging_ocr?.compliance_status === 'TEXT_EXTRACTED_SUCCESSFULLY' &&
         (visualFindings.packaging_ocr?.evidence_separation?.independently_verified_information?.mrp_matches_listing_claimed_mrp === true ||
          visualFindings.packaging_ocr?.evidence_separation?.independently_verified_information?.manufacturer_matches_listing_brand === true)
       ),
-      hasOcrExtracted: visualFindings.packaging_ocr?.compliance_status === 'TEXT_EXTRACTED_SUCCESSFULLY',
+      hasOcrExtracted: visualFindings.packaging_ocr?.compliance_status === 'TEXT_EXTRACTED_SUCCESSFULLY' || ocrFieldsExtractedCount > 0,
+      ocrFieldsExtractedCount,
+      ocrExtractedFieldNames,
+      ocrComplianceStatus: visualFindings.packaging_ocr?.compliance_status || null,
+      ocrHasBoundingBoxes: (visualFindings.packaging_ocr?.ocr_lines?.length ?? 0) > 0,
+      ocrFailed:
+        visualFindings.packaging_ocr?.compliance_status === 'OCR_FAILED' ||
+        visualFindings.packaging_ocr?.compliance_status === 'OCR_SERVICE_UNAVAILABLE',
+      visionFallbackApplied: Boolean(visualFindings.neural_vision_provenance?.fallback_applied),
+      visionFailed: visualFindings.evaluation_state === 'FAILED',
       reviewCount: eligibleReviewItems.length,
     });
 
@@ -1686,6 +1872,36 @@ export class InvestigationOrchestrator {
         primary_image_url: extractedData.main_image_url || null,
         canonical_url: extractedData.canonical_url,
         slug_identity_conflict: extractedData.slug_identity_conflict,
+        description: extractedData.description || null,
+        model_number: (() => {
+          const sp = extractedData.specs || {};
+          const specHit = Object.entries(sp).find(([k, v]) =>
+            Boolean(v) && /^(?:item\s*model\s*number|model\s*number|model\s*name|part\s*number|style\s*code)$/i.test(k.trim())
+          )?.[1];
+          if (specHit) return specHit;
+          if (extractedData.model && !/^(?:Amazon|Flipkart|Myntra|Ajio|Croma|Decathlon)-/i.test(extractedData.model)) {
+            return extractedData.model;
+          }
+          return null;
+        })(),
+        net_quantity: (() => {
+          const sp = extractedData.specs || {};
+          return Object.entries(sp).find(([k, v]) =>
+            Boolean(v) && /^(?:net\s*quantity|net\s*qty|item\s*weight|unit\s*count|net\s*weight|net\s*contents|package\s*weight)$/i.test(k.trim())
+          )?.[1] || null;
+        })(),
+        manufacturer: (() => {
+          const sp = extractedData.specs || {};
+          return Object.entries(sp).find(([k, v]) =>
+            Boolean(v) && /^(?:manufacturer|manufactured\s*by)$/i.test(k.trim())
+          )?.[1] || null;
+        })(),
+        country_of_origin: (() => {
+          const sp = extractedData.specs || {};
+          return Object.entries(sp).find(([k, v]) =>
+            Boolean(v) && /^(?:country\s*of\s*origin|origin)$/i.test(k.trim())
+          )?.[1] || null;
+        })(),
         specifications: extractedData.specs || {},
         retrieval_timestamp: nowIso,
         provenance: extractedData.extraction_provenance,
@@ -1695,6 +1911,7 @@ export class InvestigationOrchestrator {
       section_3_seller_trust: {
         seller_name: sellerTrust.seller_name,
         seller_tier: sellerTrust.seller_tier,
+        verification_status: sellerTrust.verification_status,
         seller_trust_score: sellerTrust.seller_trust_score,
         risk_tier: sellerTrust.risk_tier,
         fulfillment_channel: sellerTrust.fulfillment_channel,
@@ -1704,6 +1921,8 @@ export class InvestigationOrchestrator {
           ...pricingIntegrity,
           price_intelligence_outcome: priceIntelligenceOutcome,
         },
+        governance_signals: sellerTrust.governance_signals,
+        missing_information: sellerTrust.missing_information,
         supporting_evidence: sellerTrust.supporting_evidence,
         concerning_signals: sellerTrust.concerning_signals,
         explanation: sellerTrust.explanation,

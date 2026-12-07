@@ -84,6 +84,14 @@ apiClient.interceptors.request.use(
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    if (
+      config.url &&
+      (config.url.includes('/api/v1/investigate/pipeline') ||
+        config.url.includes('/api/v1/investigate/image') ||
+        config.url.includes('/api/v1/investigate/compare-buyer-photos'))
+    ) {
+      config.timeout = Math.max(Number(config.timeout || 0), 120000);
+    }
     return config;
   },
   (error) => Promise.reject(error)

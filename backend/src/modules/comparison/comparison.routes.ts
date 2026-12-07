@@ -1,14 +1,26 @@
 import { Router } from 'express';
 import { comparisonController } from './comparison.controller';
 import { validateRequest } from '../../middleware/validator';
-import { createComparisonSchema, comparisonQuerySchema, visualCompareSchema } from './comparison.schemas';
+import { createComparisonSchema, comparisonQuerySchema, visualCompareSchema, criteriaComparisonSchema } from './comparison.schemas';
 import { entityIdParamSchema } from '../catalog/catalog.schemas';
-import { authenticateToken } from '../../middleware/auth';
+import { authenticateToken, optionalAuthentication } from '../../middleware/auth';
 import { heavyOpsRateLimiter } from '../../middleware/rateLimiter';
 
 const router = Router();
 
-// All comparison endpoints require authentication
+// Criteria-based Product Comparison (supports URL retrieval, selected bases, CV & OCR comparison)
+// POST /api/v1/comparisons/evaluate-criteria
+router.post(
+  '/evaluate-criteria',
+  optionalAuthentication,
+  heavyOpsRateLimiter,
+  validateRequest({ body: criteriaComparisonSchema }),
+  (req, res, next) => {
+    comparisonController.evaluateCriteria(req, res, next);
+  }
+);
+
+// All persistent comparison endpoints require authentication
 router.use(authenticateToken);
 
 // POST /api/v1/comparisons/visual-compare (Brand Site vs Marketplace visual comparison)

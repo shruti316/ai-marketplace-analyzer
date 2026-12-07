@@ -13,14 +13,18 @@ export interface OcrOverlayViewerProps {
 }
 
 const STATUTORY_LABELS: Record<string, string> = {
+  brand_name: 'Brand Name',
+  product_name: 'Product Name',
   mrp: 'MRP',
   net_quantity: 'Net Quantity',
   batch_number: 'Batch / Lot Code',
   mfg_or_pkd_date: 'Mfg / Packing Date',
+  expiry_or_best_before: 'Expiry Date',
   expiry_date: 'Expiry Date',
   manufacturer: 'Manufacturer',
   packer: 'Packer',
   importer: 'Importer',
+  country_of_origin: 'Country of Origin',
   licence_registrations: 'Licences',
   sku_or_model: 'SKU / Model',
 };
@@ -64,6 +68,7 @@ export const OcrOverlayViewer: React.FC<OcrOverlayViewerProps> = ({
 }) => {
   const [internalIndex, setInternalIndex] = useState<number | null>(null);
   const [naturalDims, setNaturalDims] = useState<[number, number] | null>(null);
+  const [showBoxes, setShowBoxes] = useState<boolean>(true);
 
   const activeIndex = controlledIndex !== undefined ? controlledIndex : internalIndex;
   const handleSelect = (idx: number | null) => {
@@ -109,6 +114,15 @@ export const OcrOverlayViewer: React.FC<OcrOverlayViewerProps> = ({
         </div>
         <div className="flex items-center gap-2 text-[11px] font-mono text-[#6F635B]">
           <span>{lines.length} boxes detected</span>
+          {lines.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowBoxes((v) => !v)}
+              className="px-2 py-0.5 rounded bg-[#F8F4EE] border border-[#E8DED3] text-[#39322D] hover:bg-[#EFE6DB] cursor-pointer"
+            >
+              {showBoxes ? 'Hide Boxes' : 'Show Boxes'}
+            </button>
+          )}
           {activeIndex !== null && (
             <button
               type="button"
@@ -123,7 +137,7 @@ export const OcrOverlayViewer: React.FC<OcrOverlayViewerProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Image Canvas with SVG Bounding Box Overlays */}
-        <div className="lg:col-span-7 rounded-xl bg-[#F8F4EE] border border-[#E8DED3] overflow-hidden p-2 flex justify-center">
+        <div className="lg:col-span-7 rounded-xl bg-[#F8F4EE] border border-[#E8DED3] overflow-hidden p-2 flex flex-col items-center">
           <div className="relative inline-block max-w-full">
             <img
               src={imageSrc}
@@ -136,7 +150,7 @@ export const OcrOverlayViewer: React.FC<OcrOverlayViewerProps> = ({
               }}
               className="max-h-[320px] w-auto max-w-full block rounded-lg select-none"
             />
-            {lines.length > 0 && (
+            {showBoxes && lines.length > 0 && (
               <svg
                 viewBox={`0 0 ${vw} ${vh}`}
                 preserveAspectRatio="none"

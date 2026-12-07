@@ -74,6 +74,8 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
   const [attachedImageName, setAttachedImageName] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [buyerReviewImages, setBuyerReviewImages] = useState<Array<{ name: string; dataUrl: string }>>([]);
+  const buyerFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const navigate = useNavigate();
 
@@ -282,6 +284,29 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  const handleBuyerFilesSelected = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const remaining = Math.max(0, 6 - buyerReviewImages.length);
+    const chosen = Array.from(files).slice(0, remaining);
+    chosen.forEach((file) => {
+      if (!file.type.startsWith('image/') || file.size > 10 * 1024 * 1024) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const b64 = ev.target?.result as string;
+        if (!b64) return;
+        setBuyerReviewImages((prev) =>
+          prev.length >= 6 ? prev : [...prev, { name: file.name, dataUrl: b64 }]
+        );
+      };
+      reader.readAsDataURL(file);
+    });
+    if (buyerFileInputRef.current) buyerFileInputRef.current.value = '';
+  };
+
+  const handleRemoveBuyerImage = (idx: number) => {
+    setBuyerReviewImages((prev) => prev.filter((_, i) => i !== idx));
+  };
+
   // Step 1: Extract Listing Details for Editable Preview
   const handleExtractPreview = async (overrideUrl?: string) => {
     const trimmed = (overrideUrl || url).trim();
@@ -364,6 +389,10 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
       const payload: any = {
         url: trimmed,
         image_base64: attachedImageBase64 || undefined,
+        buyer_review_images:
+          buyerReviewImages.length > 0
+            ? buyerReviewImages.map((img) => ({ image_base64: img.dataUrl, source: 'MANUAL_UPLOAD' as const }))
+            : undefined,
       };
 
       if (preview) {
@@ -706,6 +735,48 @@ export const MarketplaceUrlTab: React.FC<MarketplaceUrlTabProps> = () => {
             />
           </div>
         )}
+
+        {/* Optional Manual Buyer / Customer Review Photos (Up to 6) */}
+        <div className="pt-2 border-t border-[var(--line)]/60 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-[var(--ink)]">
+              Buyer / Customer Photos (Optional · up to 6)
+            </span>
+            <button
+              type="button"
+              onClick={() => buyerFileInputRef.current?.click()}
+              disabled={buyerReviewImages.length >= 6 || isAnalyzing}
+              className="px-2.5 py-1 rounded-lg bg-[var(--canvas)] hover:bg-[var(--heather)]/40 border border-[var(--line)] text-[11px] font-semibold text-[var(--accent)] cursor-pointer disabled:opacity-50"
+            >
+              + Add Buyer Photos ({buyerReviewImages.length}/6)
+            </button>
+            <input
+              ref={buyerFileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={(e) => handleBuyerFilesSelected(e.target.files)}
+            />
+          </div>
+          {buyerReviewImages.length > 0 && (
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+              {buyerReviewImages.map((img, idx) => (
+                <div key={idx} className="relative rounded-lg border border-[var(--line)] bg-white p-1">
+                  <img src={img.dataUrl} alt={img.name} className="h-14 w-full object-contain rounded" />
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveBuyerImage(idx)}
+                    className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-[#39322D] text-white text-[9px] flex items-center justify-center cursor-pointer"
+                    title="Remove photo"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* 5. Validation Error Alert */}
