@@ -9,6 +9,8 @@
     "build": "tsc",
     "start": "node dist/src/index.js",
     "test": "tsx tests/migration_runner.test.ts && tsx tests/seeder.test.ts && tsx tests/app.test.ts && tsx tests/domain_api.test.ts && tsx tests/hardening.test.ts && tsx tests/investigate.test.ts && tsx tests/auth_lifecycle_extended.test.ts && tsx tests/investigations_persistence.test.ts && tsx tests/ingest_adapters.test.ts && tsx tests/ingest_api.test.ts",
+    "test:unit": "tsx tests/migration_runner.test.ts && tsx tests/seeder.test.ts && tsx tests/app.test.ts && tsx tests/ingest_adapters.test.ts && tsx tests/part1_extension_and_ingest_review_photos.test.ts",
+    "test:bridge": "tsx tests/part2_brand_vs_marketplace_visual.test.ts && tsx tests/refinements_verification.test.ts",
     "migrate": "tsx database/migrate.ts up",
     "migrate:status": "tsx database/migrate.ts status",
     "migrate:down": "tsx database/migrate.ts down",
@@ -30,8 +32,8 @@
     "express",
     "typescript"
   ],
-  "author": "Google DeepMind Project Team",
-  "license": "UNLICENSED",
+  "author": "Shruti Joshi",
+  "license": "MIT",
   "dependencies": {
     "@gradio/client": "^2.8.0",
     "@node-rs/argon2": "^2.2.2",

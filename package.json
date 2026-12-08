@@ -10,6 +10,7 @@
     "admin": "npm --prefix backend run admin",
     "admin:reset": "npm --prefix backend run admin:reset",
     "test:backend": "npm --prefix backend run test",
+    "test:backend:unit": "npm --prefix backend run test:unit",
     "test:frontend": "npm --prefix frontend run test",
     "test": "npm run test:backend && npm run test:frontend",
     "build:backend": "npm --prefix backend run build",
@@ -25,6 +26,6 @@
     "express",
     "mysql"
   ],
-  "author": "Google DeepMind Project Team",
-  "license": "UNLICENSED"
+  "author": "Shruti Joshi",
+  "license": "MIT"
 }

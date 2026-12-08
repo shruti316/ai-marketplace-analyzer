@@ -1,11 +1,13 @@
 import assert from 'assert';
 import { execFileSync } from 'child_process';
+import fs from 'fs';
 import path from 'path';
 import { visualCompareSchema } from '../src/modules/comparison/comparison.schemas';
 import { comparisonService } from '../src/modules/comparison/comparison.service';
 
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
-const PYTHON_EXE = path.resolve(PROJECT_ROOT, '.venv/Scripts/python.exe');
+const VENV_PYTHON = path.resolve(PROJECT_ROOT, '.venv/Scripts/python.exe');
+const PYTHON_EXE = fs.existsSync(VENV_PYTHON) ? VENV_PYTHON : 'python';
 
 function makeSyntheticShoeBase64(rgb: [number, number, number]): string {
   const py = `

@@ -2447,7 +2447,7 @@ export class InvestigationOrchestrator {
     </div>
 
     <div style="text-align: center; color: var(--muted); font-size: 12px; margin-top: 36px; padding-top: 20px; border-top: 1px solid var(--border);">
-      TrustSphere Shopping Intelligence Platform · Grounded Multimodal Evidence Engine · Powered by Google DeepMind Technologies
+      TrustSphere Shopping Intelligence Platform · Grounded Multimodal Evidence Engine · Indian E-Commerce Trust Forensics
     </div>
   </div>
 </body>

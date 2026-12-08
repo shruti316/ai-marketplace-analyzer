@@ -1,5 +1,11 @@
 # TrustSphere — AI-Based Marketplace Trust Intelligence Platform
 
+[![CI & Verification](https://github.com/shruti316/ai-marketplace-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/shruti316/ai-marketplace-analyzer/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-7A5448.svg)](LICENSE)
+![React](https://img.shields.io/badge/Frontend-React%2018%20%2B%20Vite%206-39322D)
+![Express](https://img.shields.io/badge/Backend-Express%205%20%2B%20TypeScript-5B7D65)
+![Python ML](https://img.shields.io/badge/ML%20%26%20CV-Python%203.11%20%2B%20ONNX-82776E)
+
 TrustSphere is an evidence-driven product trust, listing verification, and multimodal marketplace intelligence platform tailored for Indian e-commerce (`amazon.in`, `flipkart.com`, `myntra.com`, brand stores) and international catalogs (`amazon.com`, `walmart.com`, `bestbuy.com`).
 
 - **Live Web App (Vercel):** [https://ai-marketplace-analyzer.vercel.app/](https://ai-marketplace-analyzer.vercel.app/)
@@ -87,7 +93,7 @@ ai-based-marketplace-analyzer/
 ├── MODEL_CARDS/                 # Model cards (CLIP, ResNet-18, RapidOCR, ABSA, Fusion, Pricing)
 ├── models/                      # ONNX CLIP ViT-B/32 INT8, RapidOCR weights, joblib artifacts
 ├── notebooks/                   # Exploratory EDA, cleaning, NLP, and CV notebooks
-├── reports/                     # Dataset certification, benchmark, and audit artifacts
+├── reports/                     # Curated ML readiness, V1.1 hardening, & dataset audit reports (see reports/README.md)
 ├── scripts/                     # Training, calibration, ONNX export, and local dev orchestrator
 ├── src/                         # Python ML/CV/OCR packages (cv/, ocr/, nlp/, pricing/, trust_engine/)
 ├── tests/                       # Pytest ML, CV, OCR, invariance, and leakage suites
@@ -152,9 +158,11 @@ npm run dev
 ## 7. Testing & Verification
 
 ```bash
-# Build & test Backend (TypeScript build + Vitest)
+# Build & test Backend (TypeScript build + offline unit tests + full DB integration suite)
 npm --prefix backend run build
-npm --prefix backend run test
+npm --prefix backend run test:unit
+# Full suite (requires local MySQL 8.0 / TiDB configured in backend/.env):
+# npm --prefix backend run test
 
 # Build & test Frontend (TypeScript/Vite build + Vitest)
 npm --prefix frontend run build
