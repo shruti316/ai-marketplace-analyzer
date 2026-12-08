@@ -51,13 +51,37 @@
 }
 
 @layer components {
-  /* Card hover lift micro-animation */
+  /* Card hover lift + subtle cursor spotlight micro-interaction */
   .card-hover-lift {
-    transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 200ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 150ms ease;
+    transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 220ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 160ms ease;
   }
   .card-hover-lift:hover {
     transform: translateY(-2px);
-    box-shadow: 0 10px 26px -6px rgba(57, 50, 45, 0.075);
+    box-shadow: 0 12px 28px -6px rgba(57, 50, 45, 0.085);
+    border-color: #D9C9BC;
+  }
+
+  .cursor-spotlight-card {
+    position: relative;
+    overflow: hidden;
+  }
+  .cursor-spotlight-card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    opacity: 0;
+    transition: opacity 220ms ease;
+    background: radial-gradient(
+      340px circle at var(--mx, 50%) var(--my, 50%),
+      rgba(122, 84, 72, 0.09),
+      rgba(234, 221, 224, 0.06) 40%,
+      transparent 75%
+    );
+  }
+  .cursor-spotlight-card:hover::after {
+    opacity: 1;
   }
 
   /* Warm editorial card */
@@ -191,7 +215,7 @@
 
   body {
     background: #FFFFFF !important;
-    color: #16131F !important;
+    color: #39322D !important;
     font-size: 11pt !important;
     line-height: 1.4 !important;
     -webkit-print-color-adjust: exact !important;

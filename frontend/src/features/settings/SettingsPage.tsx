@@ -1,4 +1,5 @@
-﻿import React from 'react';
+﻿import React, { useState, useEffect } from 'react';
+import { toast } from 'sonner';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { useAuth } from '../../hooks/useAuth';
@@ -6,8 +7,41 @@ import { useQuery } from '@tanstack/react-query';
 import { authService } from '../../services/authService';
 import { ShieldCheck, UserCheck, Key, Server, Bell, Lock, Loader2, RefreshCw } from 'lucide-react';
 
+interface NotificationPrefs {
+  elevatedAnomalies: boolean;
+  priceDiscrepancies: boolean;
+  dailyDigest: boolean;
+}
+
+const PREFS_STORAGE_KEY = 'trustsphere_notification_prefs';
+
 export const SettingsPage: React.FC = () => {
   const { user: localUser, logout } = useAuth();
+  const [prefs, setPrefs] = useState<NotificationPrefs>(() => {
+    try {
+      const saved = localStorage.getItem(PREFS_STORAGE_KEY);
+      if (saved) return JSON.parse(saved) as NotificationPrefs;
+    } catch {
+      // ignore storage errors
+    }
+    return { elevatedAnomalies: true, priceDiscrepancies: true, dailyDigest: false };
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    } catch {
+      // ignore storage errors
+    }
+  }, [prefs]);
+
+  const togglePref = (key: keyof NotificationPrefs, label: string) => {
+    setPrefs((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      toast.success(`${label} ${next[key] ? 'enabled' : 'disabled'}`);
+      return next;
+    });
+  };
 
   const { data: profile, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ['user-profile'],
@@ -128,15 +162,30 @@ export const SettingsPage: React.FC = () => {
 
           <div className="space-y-3 text-xs">
             <label className="flex items-center gap-3 cursor-pointer">
-              <input type="checkbox" defaultChecked className="rounded bg-[var(--canvas)] border-[var(--line)] text-[var(--accent)] focus:ring-[var(--accent)]" />
+              <input
+                type="checkbox"
+                checked={prefs.elevatedAnomalies}
+                onChange={() => togglePref('elevatedAnomalies', 'Elevated anomaly alerts')}
+                className="rounded bg-[var(--canvas)] border-[var(--line)] text-[var(--accent)] focus:ring-[var(--accent)]"
+              />
               <span className="text-[#51463E]">Alert on Tier 3 Elevated Multimodal Anomalies</span>
             </label>
             <label className="flex items-center gap-3 cursor-pointer">
-              <input type="checkbox" defaultChecked className="rounded bg-[var(--canvas)] border-[var(--line)] text-[var(--accent)] focus:ring-[var(--accent)]" />
+              <input
+                type="checkbox"
+                checked={prefs.priceDiscrepancies}
+                onChange={() => togglePref('priceDiscrepancies', 'Pricing discrepancy flags')}
+                className="rounded bg-[var(--canvas)] border-[var(--line)] text-[var(--accent)] focus:ring-[var(--accent)]"
+              />
               <span className="text-[#51463E]">Flag cross-platform pricing discrepancies exceeding 35%</span>
             </label>
             <label className="flex items-center gap-3 cursor-pointer">
-              <input type="checkbox" className="rounded bg-[var(--canvas)] border-[var(--line)] text-[var(--accent)] focus:ring-[var(--accent)]" />
+              <input
+                type="checkbox"
+                checked={prefs.dailyDigest}
+                onChange={() => togglePref('dailyDigest', 'Daily anomaly digest')}
+                className="rounded bg-[var(--canvas)] border-[var(--line)] text-[var(--accent)] focus:ring-[var(--accent)]"
+              />
               <span className="text-[#51463E]">Daily anomaly digest summary</span>
             </label>
           </div>

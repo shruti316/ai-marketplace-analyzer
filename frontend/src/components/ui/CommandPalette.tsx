@@ -4,6 +4,7 @@ import { Command } from 'cmdk';
 import {
   LayoutDashboard,
   ScanSearch,
+  ScanEye,
   GitCompare,
   Sparkles,
   Settings,
@@ -11,6 +12,8 @@ import {
   ArrowRight,
   ShieldCheck,
   Package,
+  History,
+  BrainCircuit,
 } from 'lucide-react';
 
 export interface CommandPaletteProps {
@@ -103,6 +106,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
               </Command.Item>
 
               <Command.Item
+                onSelect={() => handleSelect(() => navigate('/vision-lab'))}
+                className="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs text-[var(--ink)] cursor-pointer hover:bg-[var(--heather)]/40 transition-colors aria-selected:bg-[var(--heather)]/60 aria-selected:text-[var(--ink)] font-medium"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-6 h-6 rounded-lg bg-[var(--heather)] text-[var(--accent)] flex items-center justify-center">
+                    <ScanEye className="w-3.5 h-3.5" />
+                  </div>
+                  <span>Computer Vision &amp; OCR Lab</span>
+                </div>
+                <span className="text-[10px] font-mono text-[var(--text-3)]">/vision-lab</span>
+              </Command.Item>
+
+              <Command.Item
                 onSelect={() => handleSelect(() => navigate('/comparisons'))}
                 className="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs text-[var(--ink)] cursor-pointer hover:bg-[var(--heather)]/40 transition-colors aria-selected:bg-[var(--heather)]/60 aria-selected:text-[var(--ink)] font-medium"
               >
@@ -113,6 +129,32 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
                   <span>Comparison Studio</span>
                 </div>
                 <span className="text-[10px] font-mono text-[var(--text-3)]">/comparisons</span>
+              </Command.Item>
+
+              <Command.Item
+                onSelect={() => handleSelect(() => navigate('/investigations'))}
+                className="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs text-[var(--ink)] cursor-pointer hover:bg-[var(--heather)]/40 transition-colors aria-selected:bg-[var(--heather)]/60 aria-selected:text-[var(--ink)] font-medium"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-6 h-6 rounded-lg bg-[var(--heather)] text-[var(--accent)] flex items-center justify-center">
+                    <History className="w-3.5 h-3.5" />
+                  </div>
+                  <span>Investigation Archive</span>
+                </div>
+                <span className="text-[10px] font-mono text-[var(--text-3)]">/investigations</span>
+              </Command.Item>
+
+              <Command.Item
+                onSelect={() => handleSelect(() => navigate('/model-insights'))}
+                className="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs text-[var(--ink)] cursor-pointer hover:bg-[var(--heather)]/40 transition-colors aria-selected:bg-[var(--heather)]/60 aria-selected:text-[var(--ink)] font-medium"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-6 h-6 rounded-lg bg-[var(--heather)] text-[var(--accent)] flex items-center justify-center">
+                    <BrainCircuit className="w-3.5 h-3.5" />
+                  </div>
+                  <span>ML Ablations &amp; Benchmarks</span>
+                </div>
+                <span className="text-[10px] font-mono text-[var(--text-3)]">/model-insights</span>
               </Command.Item>
 
               <Command.Item

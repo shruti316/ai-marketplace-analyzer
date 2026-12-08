@@ -1,5 +1,6 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, Link } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import {
   LayoutDashboard,
   ScanSearch,
@@ -12,10 +13,12 @@ import {
   LogOut,
   LogIn,
   ShieldCheck,
+  History,
+  PackageSearch,
+  BrainCircuit,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { cn } from '../../lib/utils';
-import { Link } from 'react-router-dom';
 
 export interface NavItem {
   name: string;
@@ -31,6 +34,12 @@ export const NAV_ITEMS: NavItem[] = [
   { name: 'Comparisons', to: '/comparisons', icon: GitCompare },
   { name: 'AI Assistant', to: '/assistant', icon: Sparkles },
   { name: 'Settings', to: '/settings', icon: Settings },
+];
+
+export const RESEARCH_NAV_ITEMS: NavItem[] = [
+  { name: 'History', to: '/investigations', icon: History },
+  { name: 'Catalog', to: '/products', icon: PackageSearch },
+  { name: 'Model Insights', to: '/model-insights', icon: BrainCircuit },
 ];
 
 export interface SidebarProps {
@@ -94,7 +103,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Main Navigation */}
-      <nav aria-label="Main Navigation" className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">
+      <nav aria-label="Main Navigation" className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           return (
@@ -104,23 +113,76 @@ export const Sidebar: React.FC<SidebarProps> = ({
               end={item.to === '/' || item.to === '/dashboard'}
               className={({ isActive }) =>
                 cn(
-                  'flex items-center gap-3 px-3.5 py-2.5 rounded-[12px] text-xs font-medium transition-all duration-150 group relative',
+                  'flex items-center gap-3 px-3.5 py-2.5 rounded-[12px] text-xs font-medium transition-colors duration-150 group relative z-10',
                   isActive
-                    ? 'bg-[#EADDE0] text-[#39322D] font-semibold border border-[#DDD0D3] shadow-2xs'
-                    : 'text-[#51463E] hover:bg-[#F7F0E9] hover:text-[#39322D]',
+                    ? 'text-[#39322D] font-semibold'
+                    : 'text-[#51463E] hover:bg-[#F7F0E9]/80 hover:text-[#39322D]',
                   isCollapsed && 'justify-center px-2'
                 )
               }
               title={isCollapsed ? item.name : undefined}
             >
-              <Icon className="w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-105" />
-              {!isCollapsed && <span className="truncate">{item.name}</span>}
-              {isCollapsed && (
-                <span className="sr-only">{item.name}</span>
+              {({ isActive }) => (
+                <>
+                  {isActive && (
+                    <motion.span
+                      layoutId="sidebar-active-pill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                      className="absolute inset-0 rounded-[12px] bg-[#EADDE0] border border-[#DDD0D3] shadow-2xs -z-10"
+                    />
+                  )}
+                  <Icon className="w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-105" />
+                  {!isCollapsed && <span className="truncate">{item.name}</span>}
+                  {isCollapsed && <span className="sr-only">{item.name}</span>}
+                </>
               )}
             </NavLink>
           );
         })}
+
+        <div className="pt-3 mt-3 border-t border-[#E8DCD0]">
+          {!isCollapsed && (
+            <span className="px-3.5 pb-1.5 block text-[10px] font-mono uppercase tracking-wider text-[#82776E] font-semibold">
+              Explore
+            </span>
+          )}
+          <div className="space-y-1">
+            {RESEARCH_NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={({ isActive }) =>
+                    cn(
+                      'flex items-center gap-3 px-3.5 py-2 rounded-[12px] text-xs font-medium transition-colors duration-150 group relative z-10',
+                      isActive
+                        ? 'text-[#39322D] font-semibold'
+                        : 'text-[#51463E] hover:bg-[#F7F0E9]/80 hover:text-[#39322D]',
+                      isCollapsed && 'justify-center px-2'
+                    )
+                  }
+                  title={isCollapsed ? item.name : undefined}
+                >
+                  {({ isActive }) => (
+                    <>
+                      {isActive && (
+                        <motion.span
+                          layoutId="sidebar-active-pill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                          className="absolute inset-0 rounded-[12px] bg-[#EADDE0] border border-[#DDD0D3] shadow-2xs -z-10"
+                        />
+                      )}
+                      <Icon className="w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-105" />
+                      {!isCollapsed && <span className="truncate">{item.name}</span>}
+                      {isCollapsed && <span className="sr-only">{item.name}</span>}
+                    </>
+                  )}
+                </NavLink>
+              );
+            })}
+          </div>
+        </div>
       </nav>
 
       {/* User Profile & Account Area */}

@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import { useQuery } from '@tanstack/react-query';
 import {
   ScanSearch,
@@ -303,8 +304,15 @@ export const DashboardPage: React.FC = () => {
 
   const aiServices = healthData?.ai_services;
 
+  const handleSpotlightMove = useCallback((e: React.MouseEvent<HTMLElement>) => {
+    const target = e.currentTarget;
+    const rect = target.getBoundingClientRect();
+    target.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+    target.style.setProperty('--my', `${e.clientY - rect.top}px`);
+  }, []);
+
   return (
-    <div className="space-y-5 sm:space-y-6 animate-fadeIn pb-14 max-w-[1380px] mx-auto">
+    <div className="space-y-5 sm:space-y-6 pb-14 max-w-[1380px] mx-auto">
       {/* 1. COMPACT EDITORIAL HEADER */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-1">
         <div>
@@ -320,7 +328,14 @@ export const DashboardPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <Link
+            to="/investigate/demo_listing"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-[12px] bg-[#F7F0E9] hover:bg-[#EADDE0] border border-[#E8DED3] text-xs font-semibold text-[#39322D] transition-colors shadow-2xs"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[#7A5448]" />
+            Sample Audit
+          </Link>
           <Link
             to="/comparisons"
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-[12px] bg-[#FFFCF8] hover:bg-[#F7F0E9] border border-[#E8DED3] text-xs font-semibold text-[#51463E] transition-colors shadow-2xs"
@@ -338,13 +353,19 @@ export const DashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. 4 COMPACT EDITORIAL KPI CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* 2. 4 COMPACT EDITORIAL KPI CARDS (cursor spotlight + stagger motion) */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+      >
         <button
           type="button"
+          onMouseMove={handleSpotlightMove}
           onClick={() => setFilterVerdict('All')}
           className={cn(
-            'text-left bg-[#FFFCF8] rounded-[18px] border p-4 sm:p-5 transition-all card-hover-lift cursor-pointer shadow-[0_4px_16px_rgba(57,50,45,0.04)]',
+            'text-left bg-[#FFFCF8] rounded-[18px] border p-4 sm:p-5 transition-all card-hover-lift cursor-spotlight-card cursor-pointer shadow-[0_4px_16px_rgba(57,50,45,0.04)]',
             filterVerdict === 'All' ? 'border-[#7A5448] ring-2 ring-[#EADDE0]' : 'border-[#E8DED3]'
           )}
         >
@@ -367,9 +388,10 @@ export const DashboardPage: React.FC = () => {
 
         <button
           type="button"
+          onMouseMove={handleSpotlightMove}
           onClick={() => setFilterVerdict(filterVerdict === 'Verified' ? 'All' : 'Verified')}
           className={cn(
-            'text-left bg-[#FFFCF8] rounded-[18px] border p-4 sm:p-5 transition-all card-hover-lift cursor-pointer shadow-[0_4px_16px_rgba(57,50,45,0.04)]',
+            'text-left bg-[#FFFCF8] rounded-[18px] border p-4 sm:p-5 transition-all card-hover-lift cursor-spotlight-card cursor-pointer shadow-[0_4px_16px_rgba(57,50,45,0.04)]',
             filterVerdict === 'Verified' ? 'border-[#5B7D65] ring-2 ring-[#DCE3D8]' : 'border-[#E8DED3]'
           )}
         >
@@ -394,9 +416,10 @@ export const DashboardPage: React.FC = () => {
 
         <button
           type="button"
+          onMouseMove={handleSpotlightMove}
           onClick={() => setFilterVerdict(filterVerdict === 'Double-Check' ? 'All' : 'Double-Check')}
           className={cn(
-            'text-left bg-[#FFFCF8] rounded-[18px] border p-4 sm:p-5 transition-all card-hover-lift cursor-pointer shadow-[0_4px_16px_rgba(57,50,45,0.04)]',
+            'text-left bg-[#FFFCF8] rounded-[18px] border p-4 sm:p-5 transition-all card-hover-lift cursor-spotlight-card cursor-pointer shadow-[0_4px_16px_rgba(57,50,45,0.04)]',
             filterVerdict === 'Double-Check' ? 'border-[#B88641] ring-2 ring-[#F5E9D3]' : 'border-[#E8DED3]'
           )}
         >
@@ -421,9 +444,10 @@ export const DashboardPage: React.FC = () => {
 
         <button
           type="button"
+          onMouseMove={handleSpotlightMove}
           onClick={() => setFilterVerdict(filterVerdict === 'Flagged' ? 'All' : 'Flagged')}
           className={cn(
-            'text-left bg-[#FFFCF8] rounded-[18px] border p-4 sm:p-5 transition-all card-hover-lift cursor-pointer shadow-[0_4px_16px_rgba(57,50,45,0.04)]',
+            'text-left bg-[#FFFCF8] rounded-[18px] border p-4 sm:p-5 transition-all card-hover-lift cursor-spotlight-card cursor-pointer shadow-[0_4px_16px_rgba(57,50,45,0.04)]',
             filterVerdict === 'Flagged' ? 'border-[#B65D4F] ring-2 ring-[#F4DFDB]' : 'border-[#E8DED3]'
           )}
         >
@@ -445,7 +469,7 @@ export const DashboardPage: React.FC = () => {
             High-risk triggers and insufficient-evidence scans
           </p>
         </button>
-      </div>
+      </motion.div>
 
       {/* 3. MAIN COMPACT BENTO WORKSPACE */}
       <div className="space-y-5">
@@ -733,14 +757,24 @@ export const DashboardPage: React.FC = () => {
                   {isLoadingScans ? (
               <div className="h-32 rounded-xl animate-shimmer border border-[#E8DCD0]" />
             ) : totalCount === 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => navigate('/scanner')}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#39322D] hover:bg-[#51463E] text-[#FFFFFF] text-xs font-semibold cursor-pointer"
-                    >
-                      <span>Open Product Scanner</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex flex-wrap items-center justify-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => navigate('/scanner')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#39322D] hover:bg-[#51463E] text-[#FFFFFF] text-xs font-semibold cursor-pointer"
+                      >
+                        <span>Open Product Scanner</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/investigate/demo_listing')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FFFCF8] hover:bg-[#EADDE0]/60 border border-[#E8DED3] text-[#39322D] text-xs font-semibold cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-[#7A5448]" />
+                        <span>Explore Sample Audit</span>
+                      </button>
+                    </div>
                   ) : (
                     <button
                       type="button"
