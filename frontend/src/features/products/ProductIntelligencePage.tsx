@@ -38,12 +38,12 @@ export const ProductIntelligencePage: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E8DED3]">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#39322D] flex items-center gap-2">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#39322D] font-editorial flex items-center gap-2">
             <PackageSearch className="w-5 h-5 text-[#7A5448]" />
-            <span>Product Intelligence Catalog</span>
+            <span>Reference Benchmark Catalog</span>
           </h1>
           <p className="text-xs text-[#82776E] mt-1">
-            Browse and audit 3,643 verified canonical marketplace products across Amazon India, Flipkart, and Myntra
+            Pre-seeded baseline library of 3,643 canonical marketplace SKUs powering price corridors (your personal scans appear in History)
           </p>
         </div>
 

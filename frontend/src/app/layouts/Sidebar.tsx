@@ -38,7 +38,7 @@ export const NAV_ITEMS: NavItem[] = [
 
 export const RESEARCH_NAV_ITEMS: NavItem[] = [
   { name: 'History', to: '/investigations', icon: History },
-  { name: 'Catalog', to: '/products', icon: PackageSearch },
+  { name: 'Benchmarks', to: '/products', icon: PackageSearch },
   { name: 'Model Insights', to: '/model-insights', icon: BrainCircuit },
 ];
 

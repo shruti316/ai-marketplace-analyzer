@@ -132,6 +132,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
               </Command.Item>
 
               <Command.Item
+                onSelect={() => handleSelect(() => navigate('/products'))}
+                className="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs text-[var(--ink)] cursor-pointer hover:bg-[var(--heather)]/40 transition-colors aria-selected:bg-[var(--heather)]/60 aria-selected:text-[var(--ink)] font-medium"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-6 h-6 rounded-lg bg-[var(--heather)] text-[var(--accent)] flex items-center justify-center">
+                    <Package className="w-3.5 h-3.5" />
+                  </div>
+                  <span>Reference Benchmark Catalog (3,643 SKUs)</span>
+                </div>
+                <span className="text-[10px] font-mono text-[var(--text-3)]">/products</span>
+              </Command.Item>
+
+              <Command.Item
                 onSelect={() => handleSelect(() => navigate('/investigations'))}
                 className="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs text-[var(--ink)] cursor-pointer hover:bg-[var(--heather)]/40 transition-colors aria-selected:bg-[var(--heather)]/60 aria-selected:text-[var(--ink)] font-medium"
               >

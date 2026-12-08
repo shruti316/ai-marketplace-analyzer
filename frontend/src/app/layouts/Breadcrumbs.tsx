@@ -8,7 +8,7 @@ const ROUTE_LABELS: Record<string, string> = {
   scanner: 'Scanner',
   'vision-lab': 'Vision Lab',
   investigations: 'Investigation History',
-  products: 'Product Intelligence',
+  products: 'Reference Benchmarks',
   evidence: 'Evidence Explorer',
   comparisons: 'Comparisons',
   annotations: 'Annotation Studio',
