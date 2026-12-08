@@ -156,11 +156,14 @@ jobs:
           })().catch((e) => { console.error(e); process.exit(1); });
           "
 
-      - name: Run SQL Migrations & Historical Seed
+      - name: Run SQL Migrations, Seed & Admin Provisioning
         run: |
           cp backend/.env.example backend/.env
           npm --prefix backend run migrate
           npm --prefix backend run seed:live
+          cd backend
+          npx tsx -e "import { provisionAdmin } from './src/scripts/provision_admin'; import { closeApplicationPool } from './src/config/database'; provisionAdmin({ email: 'admin@marketplace.internal', fullName: 'CI TrustSphere Admin', password: 'TrustAdmin#2026!', force: true }).finally(() => closeApplicationPool());"
+          cd ..
 
       - name: Run Full Backend Integration Suite Against MySQL 8.0
         run: npm --prefix backend run test
