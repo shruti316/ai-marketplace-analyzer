@@ -640,9 +640,16 @@ export class InvestigateService {
     const canTryHfRemote = Boolean(process.env.HF_SPACE_URL || process.env.HF_SPACE_ID || process.env.NODE_ENV === 'production');
     const hfExplicitlyEnabled = process.env.USE_HF_GRADIO_INSPECT === 'true';
     const hfExplicitlyDisabled = process.env.USE_HF_GRADIO_INSPECT === 'false';
+    const hasLocalPythonVenv =
+      Boolean(process.env.PYTHON_EXECUTABLE && fs.existsSync(process.env.PYTHON_EXECUTABLE)) ||
+      fs.existsSync(path.resolve(process.cwd(), '.venv/Scripts/python.exe')) ||
+      fs.existsSync(path.resolve(process.cwd(), '../.venv/Scripts/python.exe')) ||
+      fs.existsSync(path.resolve(process.cwd(), '.venv/bin/python')) ||
+      fs.existsSync(path.resolve(process.cwd(), '../.venv/bin/python'));
     const hasLocalCvRuntime =
-      fs.existsSync(path.resolve(process.cwd(), '../models/clip_onnx/clip_vision_int8.onnx')) ||
-      fs.existsSync(path.resolve(process.cwd(), 'models/clip_onnx/clip_vision_int8.onnx'));
+      hasLocalPythonVenv &&
+      (fs.existsSync(path.resolve(process.cwd(), '../models/clip_onnx/clip_vision_int8.onnx')) ||
+        fs.existsSync(path.resolve(process.cwd(), 'models/clip_onnx/clip_vision_int8.onnx')));
 
     const enrichHfResult = (hfResult: any) => {
       const mW = hfResult.image_metadata?.width ?? headerCheck.dimensions?.[0] ?? null;
@@ -650,6 +657,23 @@ export class InvestigateService {
       const mAspect =
         hfResult.image_metadata?.aspect_ratio ??
         (mW && mH && mH > 0 ? Number((mW / mH).toFixed(3)) : null);
+      const qFindings = hfResult.quality_findings || {};
+      const blurVal = typeof qFindings.blur_score === 'number' ? qFindings.blur_score : null;
+      const minSide = mW && mH ? Math.min(mW, mH) : null;
+      const enrichedGate = qFindings.quality_gate || {
+        gate_status: blurVal === null ? 'UNASSESSED' : blurVal >= 100 ? 'PASS' : 'WARN_BLURRY',
+        blur_score_fixed_800: blurVal,
+        blur_eval_width: 800,
+        blur_status: blurVal === null ? 'UNASSESSED' : blurVal >= 100 ? 'SHARP' : 'SOFT_BLUR',
+        glare_pct: null,
+        glare_hotspot_count: null,
+        glare_status: 'UNASSESSED',
+        resolution_min_side_px: minSide,
+        resolution_status: minSide === null ? 'UNASSESSED' : minSide >= 400 ? 'ACCEPTABLE' : 'LOW_RESOLUTION',
+        issues: [],
+        retake_advice: [],
+        thresholds_status: 'PROVISIONAL_PENDING_USER_CALIBRATION',
+      };
       return {
         ...hfResult,
         image_metadata: {
@@ -659,6 +683,10 @@ export class InvestigateService {
           height: mH,
           aspect_ratio: mAspect,
           size_bytes: decodedBuf!.length,
+        },
+        quality_findings: {
+          ...qFindings,
+          quality_gate: enrichedGate,
         },
         warnings: Array.isArray(hfResult.warnings) ? hfResult.warnings : [],
         zero_penalty_applied: true,
@@ -671,7 +699,8 @@ export class InvestigateService {
         const hfResult = await hfGradioClient.inspectImage(
           input.image_base64,
           input.product_title || 'Product Inspection Item',
-          input.canonical_brand || 'Generic'
+          input.canonical_brand || 'Generic',
+          typeof input.listing_mrp === 'number' ? input.listing_mrp : undefined
         );
         if (hfResult.processing_status === 'COMPLETED') {
           return enrichHfResult(hfResult);
