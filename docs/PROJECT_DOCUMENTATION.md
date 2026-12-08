@@ -473,7 +473,10 @@ The self-contained Hugging Face Space deployment files reside in `deploy/hugging
      ```bash
      git clone https://huggingface.co/spaces/<your-username>/trustphere-ml hf-space-repo
      ```
-   - Copy all contents from `deploy/huggingface-space/` into `hf-space-repo/`.
+   - Stage fresh `app.py`, `src/`, `models/`, and verified dataset snapshots directly from root into `hf-space-repo/`:
+     ```bash
+     python deploy/huggingface-space/sync_space.py --target hf-space-repo
+     ```
    - Commit and push to Hugging Face:
      ```bash
      cd hf-space-repo

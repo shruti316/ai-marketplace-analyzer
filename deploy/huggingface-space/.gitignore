@@ -1,0 +1,6 @@
+# Synced runtime artifacts populated on demand by sync_space.py
+src/
+data/
+models/
+__pycache__/
+*.pyc
