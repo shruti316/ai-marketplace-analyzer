@@ -1,14 +1,64 @@
-import React, { useRef, useState } from 'react';
-import { UploadCloud, Eye, X, AlertCircle } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { UploadCloud, Eye, X, AlertCircle, Sparkles, Cpu, Info } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { investigateService, ImageInspectionResult } from '../../services/investigateService';
+import { healthService } from '../../services/healthService';
+import { PlatformHealth } from '../../types/trust';
 import { OcrOverlayViewer } from '../../components/vision/OcrOverlayViewer';
 import { QualityGatePanel } from '../../components/vision/QualityGatePanel';
 import { ListingPackagingCheckPanel } from '../../components/vision/ListingPackagingCheckPanel';
 import { BarcodeQrPanel } from '../../components/vision/BarcodeQrPanel';
 
+function createSamplePackagingFile(): Promise<File> {
+  return new Promise((resolve) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 920;
+    canvas.height = 560;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = '#D6CFC7';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(20, 20, canvas.width - 40, canvas.height - 40);
+
+      ctx.fillStyle = '#1E1B18';
+      ctx.font = 'bold 34px sans-serif';
+      ctx.fillText('boAt Rockerz 450 Wireless Headphones', 56, 95);
+
+      ctx.font = '24px monospace';
+      ctx.fillStyle = '#39322D';
+      ctx.fillText('Model: Rockerz 450 Pro', 56, 160);
+      ctx.fillText('MRP: Rs. 1,499.00 (Incl. of all taxes)', 56, 215);
+      ctx.fillText('Net Qty: 1 Unit', 56, 270);
+      ctx.fillText('Batch No: BT26A09', 56, 325);
+      ctx.fillText('Mfg Date: 09/2026', 56, 380);
+      ctx.fillText('Mfd by: Imagine Marketing Ltd., Mumbai 400093', 56, 435);
+      ctx.fillText('Country of Origin: India', 56, 490);
+    }
+    canvas.toBlob((blob) => {
+      const f = new File([blob || new Blob([])], 'sample_boat_packaging_label.png', { type: 'image/png' });
+      resolve(f);
+    }, 'image/png');
+  });
+}
+
 export const VisionLabPage: React.FC = () => {
+  const [healthData, setHealthData] = useState<PlatformHealth | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    healthService
+      .getHealth()
+      .then((res) => {
+        if (active) setHealthData(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [listingBrand, setListingBrand] = useState('');
@@ -75,6 +125,19 @@ export const VisionLabPage: React.FC = () => {
     }
   };
 
+  const handleLoadSampleLabel = async () => {
+    const file = await createSamplePackagingFile();
+    setListingBrand('boAt');
+    setListingMrpInput('1499');
+    setSellingPriceInput('1299');
+    setListingNetQtyInput('1 Unit');
+    handleFile(file);
+  };
+
+  const mlOnline =
+    healthData?.ai_services?.vision_clip === 'ready_onnx_int8' ||
+    healthData?.ai_services?.packaging_ocr === 'ready_rapidocr';
+
   const dimsText =
     result?.image_metadata.width !== null &&
     result?.image_metadata.width !== undefined &&
@@ -94,19 +157,31 @@ export const VisionLabPage: React.FC = () => {
             Upload product or packaging photos to inspect measured CV telemetry and interactive OCR bounding boxes.
           </p>
         </div>
-        {result && (
-          <Badge
-            variant={result.processing_status === 'COMPLETED' ? 'risk-low' : 'risk-moderate'}
-            size="sm"
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono border ${
+              mlOnline
+                ? 'bg-[#DCE3D8] text-[#35543E] border-[#C1D0BC]'
+                : 'bg-[#F5E9D3]/70 text-[#7F531D] border-[#E5CFA8]'
+            }`}
           >
-            {result.processing_status}
-          </Badge>
-        )}
+            <Cpu className="w-3.5 h-3.5" />
+            {mlOnline ? 'CLIP & RapidOCR Active' : 'HF ZeroGPU / On-Demand Worker'}
+          </span>
+          {result && (
+            <Badge
+              variant={result.processing_status === 'COMPLETED' ? 'risk-low' : 'risk-moderate'}
+              size="sm"
+            >
+              {result.processing_status}
+            </Badge>
+          )}
+        </div>
       </div>
 
       <div className="p-5 sm:p-6 rounded-2xl bg-[#FFFCF8] border border-[#E8DED3] shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <input
               ref={fileInputRef}
               type="file"
@@ -124,6 +199,16 @@ export const VisionLabPage: React.FC = () => {
               leftIcon={<UploadCloud className="w-4 h-4 text-[#7A5448]" />}
             >
               {selectedFile ? 'Change Image' : 'Upload Packaging Image'}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={handleLoadSampleLabel}
+              disabled={isProcessing}
+              leftIcon={<Sparkles className="w-4 h-4 text-[#7A5448]" />}
+            >
+              Try Sample Label
             </Button>
             {selectedFile && (
               <span className="text-xs font-mono text-[#6F635B]">{selectedFile.name}</span>
@@ -209,6 +294,16 @@ export const VisionLabPage: React.FC = () => {
             />
           </label>
         </div>
+
+        {result && result.warnings && result.warnings.length > 0 && result.processing_status !== 'COMPLETED' && (
+          <div className="p-3 rounded-xl bg-[#F5E9D3]/60 border border-[#E5CFA8] text-xs text-[#7F531D] flex items-start gap-2">
+            <Info className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-semibold">Partial / Unassessed ML Telemetry:</span>{' '}
+              <span>{result.warnings.join(' · ')}</span>
+            </div>
+          </div>
+        )}
 
         {result && (
           <div className="space-y-3 pt-2 border-t border-[#E8DED3] text-xs">

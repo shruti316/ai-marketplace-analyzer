@@ -655,7 +655,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
                   </span>
                 )}
                 {priceVerificationStatus === 'UNVERIFIED' && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-700 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full" title="Derived from URL parameters">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#51463E] bg-[#F1E8DD] border border-[#E8DED3] px-2.5 py-0.5 rounded-full" title="Derived from URL parameters">
                     Unverified / Provisional
                   </span>
                 )}
@@ -663,19 +663,21 @@ export const InvestigationWorkspacePage: React.FC = () => {
             )}
           </div>
 
-          {/* Price Not Found Banner */}
+          {/* Live Price Protected / Extension Capture Banner */}
           {priceNotFound && (
-            <div className="p-3 sm:p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 font-medium mt-1 shadow-xs">
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-[#F5E9D3]/65 border border-[#E5CFA8] text-xs text-[#39322D] flex flex-col sm:flex-row sm:items-center justify-between gap-3 mt-1 shadow-2xs">
               <div className="flex items-start sm:items-center gap-2.5">
-                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
+                <AlertTriangle className="w-4 h-4 text-[#7F531D] shrink-0 mt-0.5 sm:mt-0" />
                 <div className="space-y-0.5">
-                  <p className="font-semibold text-amber-950">Marketplace Anti-Bot Protection Active</p>
-                  <p className="text-[11px] text-amber-800 leading-relaxed">
-                    {priceDiagnosticsNote || 'Amazon/marketplace anti-bot challenge prevented live DOM price extraction. Enter observed price below or upload packaging/screenshot for OCR verification.'}
+                  <p className="font-semibold text-[#39322D]">
+                    {detectedPlatform || 'Marketplace'} Firewall Restricted Live Price — Best Captured via Chrome Extension
+                  </p>
+                  <p className="text-[11px] text-[#51463E] leading-relaxed">
+                    {priceDiagnosticsNote || `${detectedPlatform || 'This marketplace'} blocks live price & review scraping from cloud server IPs. Run the TrustSphere Chrome Extension directly on the product tab for full DOM capture, or enter the price manually below.`}
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -685,14 +687,14 @@ export const InvestigationWorkspacePage: React.FC = () => {
                       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     }
                   }}
-                  className="px-3 py-1.5 rounded-xl bg-white border border-amber-300 text-[11px] font-bold text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-[#FFFCF8] border border-[#E8DED3] text-[11px] font-semibold text-[#39322D] hover:bg-[#F7F0E9] transition-colors cursor-pointer"
                 >
                   Enter Price Manually
                 </button>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-xl bg-amber-600 text-white text-[11px] font-bold hover:bg-amber-700 transition-colors cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-[#39322D] text-[#FFFFFF] text-[11px] font-semibold hover:bg-[#51463E] transition-colors cursor-pointer"
                 >
                   Upload OCR Image
                 </button>
