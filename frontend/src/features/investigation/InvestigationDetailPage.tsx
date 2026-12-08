@@ -159,8 +159,9 @@ export const InvestigationDetailPage: React.FC = () => {
   // 1. Check if report was passed via router navigation state
   const stateReport = location.state?.report as ProductIntelligenceReport | undefined;
 
-  // 2. If no state report and id starts with "inv_", fetch from MySQL persistence
-  const isPipelineInv = investigationId.startsWith('inv_');
+  // 2. If no state report and id starts with "inv_" (excluding demo), fetch from MySQL persistence
+  const isDemoListing = investigationId.startsWith('demo_') || investigationId.startsWith('inv_demo');
+  const isPipelineInv = investigationId.startsWith('inv_') && !isDemoListing;
   const { data: invRecord, isLoading: isInvLoading } = useQuery<InvestigationRecord>({
     queryKey: ['investigation-record', investigationId],
     queryFn: () => investigateService.getInvestigationById(investigationId),
@@ -169,7 +170,7 @@ export const InvestigationDetailPage: React.FC = () => {
   });
 
   // 3. Fallback for legacy pre-seeded catalog product IDs (e.g. amazon_rec_...)
-  const isCatalogProduct = !isPipelineInv && Boolean(investigationId);
+  const isCatalogProduct = !isPipelineInv && !isDemoListing && Boolean(investigationId);
   const { data: catalogProduct, isLoading: isCatalogLoading } = useQuery({
     queryKey: ['catalog-product', investigationId],
     queryFn: () => catalogService.getProductById(investigationId),
