@@ -93,6 +93,78 @@ jobs:
           cp backend/.env.example backend/.env
           npm --prefix backend run test:unit
 
+  backend-db-integration:
+    name: Backend MySQL 8.0 Integration Suite
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_password_2026
+          MYSQL_DATABASE: marketplace_trust_intelligence
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci_root_password_2026"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_NAME: marketplace_trust_intelligence
+      DB_USER: marketplace_app
+      DB_PASSWORD: ci_app_password_2026
+      DB_SSL: "false"
+      MIGRATION_DB_USER: marketplace_migrator
+      MIGRATION_DB_PASSWORD: ci_migrator_password_2026
+      JWT_SECRET: ci_test_jwt_signing_secret_at_least_32_characters_long
+      NODE_ENV: test
+      CI_MYSQL_LIVE: "true"
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install Backend Dependencies
+        run: npm --prefix backend ci
+
+      - name: Provision CI MySQL Users & Privileges
+        run: |
+          node -e "
+          const mysql = require('./backend/node_modules/mysql2/promise');
+          (async () => {
+            const conn = await mysql.createConnection({
+              host: '127.0.0.1', port: 3306, user: 'root', password: 'ci_root_password_2026'
+            });
+            await conn.query(\"CREATE USER IF NOT EXISTS 'marketplace_migrator'@'%' IDENTIFIED BY 'ci_migrator_password_2026'\");
+            await conn.query(\"GRANT ALL PRIVILEGES ON marketplace_trust_intelligence.* TO 'marketplace_migrator'@'%'\");
+            await conn.query(\"CREATE USER IF NOT EXISTS 'marketplace_app'@'%' IDENTIFIED BY 'ci_app_password_2026'\");
+            await conn.query(\"GRANT SELECT, INSERT, UPDATE, DELETE ON marketplace_trust_intelligence.* TO 'marketplace_app'@'%'\");
+            await conn.query('FLUSH PRIVILEGES');
+            await conn.end();
+            console.log('Provisioned CI MySQL users successfully.');
+          })().catch((e) => { console.error(e); process.exit(1); });
+          "
+
+      - name: Run SQL Migrations & Historical Seed
+        run: |
+          cp backend/.env.example backend/.env
+          npm --prefix backend run migrate
+          npm --prefix backend run seed:live
+
+      - name: Run Full Backend Integration Suite Against MySQL 8.0
+        run: npm --prefix backend run test
+
   frontend-ci:
     name: Frontend Build & Vitest Suite
     runs-on: ubuntu-latest
