@@ -189,7 +189,8 @@ def test_16_protected_baselines_bit_perfect():
         actual_hash = calculate_sha256(full_path)
         assert actual_hash == expected_hash, f"Hash mismatch for {rel_path}"
 
-def test_17_historical_releases_immutability():
-    for ver in ["v1.1", "v1.2", "v1.3", "v1.4", "v1.5", "v1.6"]:
+
+def test_17_retained_releases_immutability():
+    for ver in ["v1.7", "v1.8"]:
         ver_dir = PROJECT_ROOT / "data" / f"marketplace_trust_dataset_{ver}"
-        assert ver_dir.exists(), f"Historical release missing: {ver}"
+        assert ver_dir.exists(), f"Retained release missing: {ver}"

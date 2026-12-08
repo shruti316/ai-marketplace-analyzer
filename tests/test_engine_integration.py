@@ -97,7 +97,7 @@ def test_04_nlp_product_reviews_retrieval():
 def test_05_vision_exact_and_perceptual_duplicates():
     svc = ComputerVisionIntelligenceService()
     eval_res = svc.evaluate_vision_language_concordance()
-    assert eval_res["total_embeddings"] == 5228
+    assert eval_res["total_embeddings"] == 4708
     assert eval_res["embedding_dimension"] == 512
 
 

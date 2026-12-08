@@ -207,11 +207,11 @@ def test_product_subgraph_unknown_product_returns_404(api_server):
 
 def test_environment_based_server_configuration(monkeypatch):
     """Verifies host and port resolution from environment variables and explicit overrides."""
-    # 1. Default resolution (no env vars, no args) -> 127.0.0.1:8000
+    # 1. Default resolution (no env vars, no args) -> 0.0.0.0:8000
     monkeypatch.delenv("SERVICE_HOST", raising=False)
     monkeypatch.delenv("SERVICE_PORT", raising=False)
     server_default = create_app_server(bind_socket=False)
-    assert server_default.host == "127.0.0.1"
+    assert server_default.host == "0.0.0.0"
     assert server_default.port == 8000
 
     # 2. Environment override
