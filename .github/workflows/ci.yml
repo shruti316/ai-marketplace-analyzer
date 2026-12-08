@@ -46,6 +46,8 @@ jobs:
 
       - name: Execute Python ML & Invariant Test Suite
         shell: powershell
+        env:
+          PYTHONUTF8: "1"
         run: |
           python -m pytest tests/ -q --durations=10
 

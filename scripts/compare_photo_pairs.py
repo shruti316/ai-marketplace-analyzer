@@ -54,6 +54,11 @@ def discover_pairs(folder: Path) -> List[Tuple[str, Path, Path]]:
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
     parser = argparse.ArgumentParser(description="Run provisional image comparator across a folder of photo pairs")
     parser.add_argument("--folder", type=str, required=True, help="Directory of listing/buyer photo pairs")
     parser.add_argument("--buyer-variant-known", action="store_true", help="Set if buyer variant is explicitly known")

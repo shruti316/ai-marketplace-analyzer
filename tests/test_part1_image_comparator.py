@@ -136,6 +136,7 @@ def test_calibration_folder_script_runs(tmp_path: Path):
         [sys.executable, str(script_path), "--folder", str(tmp_path)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=True,
     )
     assert "pair_demo" in proc.stdout
