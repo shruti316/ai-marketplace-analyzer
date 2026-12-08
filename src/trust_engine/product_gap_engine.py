@@ -185,11 +185,12 @@ class ProductGapEngine:
         claimed_mrp: float,
         review_summary: Optional[ReviewAnalysisSummary] = None,
         visual_report: Optional[VisualInspectionReport] = None,
-        seller_info: Optional[Dict[str, Any]] = None
+        seller_info: Optional[Dict[str, Any]] = None,
+        category: str = "shoes",
     ) -> ComprehensiveProductDiagnosis:
         """Runs multi-angle diagnosis to uncover what is lacking and what action to take."""
         # 1. Pricing Corridor
-        pricing = self.evaluate_pricing_corridor(listing_price, claimed_mrp, brand, "shoes")
+        pricing = self.evaluate_pricing_corridor(listing_price, claimed_mrp, brand, category)
 
         identified_gaps: List[ProductGapItem] = []
         why_not_best: List[str] = []

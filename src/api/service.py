@@ -204,12 +204,14 @@ class TrustIntelligenceDispatcher:
                     available_mods += 1
 
                 resp_data["available_modalities_count"] = available_mods
-                resp_data["confidence_score"] = round(0.55 + (available_mods * 0.13), 2)
-                resp_data["overall_risk_tier"] = diagnosis.risk_tier
+                critical_flags = [g.title for g in diagnosis.identified_gaps if g.severity == "CRITICAL_BLOCKER"]
+                is_sparse_unassessed = available_mods < 2 and len(critical_flags) == 0
+                resp_data["confidence_score"] = 0.50 if is_sparse_unassessed else round(0.55 + (available_mods * 0.13), 2)
+                resp_data["overall_risk_tier"] = "UNASSESSED_SPARSE_DATA" if is_sparse_unassessed else diagnosis.risk_tier
                 resp_data["overall_trust_score"] = float(diagnosis.overall_trust_score)
                 resp_data["trust_score"] = float(diagnosis.overall_trust_score)
-                resp_data["flags"] = [g.title for g in diagnosis.identified_gaps if g.severity == "CRITICAL_BLOCKER"]
-                resp_data["zero_penalty_invariant_applied"] = False
+                resp_data["flags"] = critical_flags
+                resp_data["zero_penalty_invariant_applied"] = is_sparse_unassessed
                 resp_data["charts"] = {
                     "price_corridor": c_price,
                     "aspect_sentiment": c_aspect,

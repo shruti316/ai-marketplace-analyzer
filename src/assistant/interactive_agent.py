@@ -67,7 +67,8 @@ class TrustSphereAIAssistant:
             listing_price=listing_price,
             claimed_mrp=claimed_mrp,
             review_summary=review_summary,
-            visual_report=visual_report
+            visual_report=visual_report,
+            category=category,
         )
 
         self.last_diagnosis = diagnosis

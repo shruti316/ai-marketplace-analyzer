@@ -50,6 +50,14 @@ class ComputerVisionIntelligenceService:
             img_path = self.v17_dir / "evidence" / "images.parquet"
             vis_path = self.v17_dir / "derived_evidence" / "image_integrity_features.parquet"
             emb_path = self.project_root / "data" / "processed_v1_7" / "visual_embeddings_v1_7.npz"
+            if not emb_path.exists():
+                emb_path = (
+                    self.project_root
+                    / "data"
+                    / "indian_marketplace_trust_dataset_v1_7"
+                    / "derived_evidence"
+                    / "visual_embeddings_resnet18.npz"
+                )
 
             if img_path.exists() and vis_path.exists():
                 logger.info(f"Loading cached visual evidence tables from {self.v17_dir}...")
@@ -72,8 +80,8 @@ class ComputerVisionIntelligenceService:
             if emb_path.exists():
                 logger.info(f"Loading visual embeddings from {emb_path}...")
                 data = np.load(emb_path, allow_pickle=True)
-                self._embeddings = data["embeddings"]
                 self._normalized_embeddings = data["normalized_embeddings"]
+                self._embeddings = data["embeddings"] if "embeddings" in data else self._normalized_embeddings
                 self._image_ids = data["image_ids"]
                 self._canonical_product_ids = data["canonical_product_ids"]
 

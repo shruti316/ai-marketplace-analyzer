@@ -55,6 +55,14 @@ class MarketplaceDriftMonitoringService:
             rev_path = self.v17_dir / "evidence" / "reviews.parquet"
             prod_path = self.v17_dir / "entities" / "products.parquet"
             emb_path = self.project_root / "data" / "processed_v1_7" / "visual_embeddings_v1_7.npz"
+            if not emb_path.exists():
+                emb_path = (
+                    self.project_root
+                    / "data"
+                    / "indian_marketplace_trust_dataset_v1_7"
+                    / "derived_evidence"
+                    / "visual_embeddings_resnet18.npz"
+                )
 
             if price_path.exists():
                 df_p = pd.read_parquet(price_path)
