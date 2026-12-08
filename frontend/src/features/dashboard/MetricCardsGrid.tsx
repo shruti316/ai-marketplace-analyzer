@@ -28,7 +28,7 @@ export const MetricCardsGrid: React.FC<MetricCardsGridProps> = ({
       <StatCard
         title="Products In Catalog"
         value={isLoading ? '...' : formatNumber(totalProducts)}
-        icon={<Package className="w-5 h-5 text-[#3D7584]" />}
+        icon={<Package className="w-5 h-5 text-[#7A5448]" />}
         subtitle="Historical canonical baselines"
         badge={{
           text: 'Verified Benchmark',
@@ -41,7 +41,7 @@ export const MetricCardsGrid: React.FC<MetricCardsGridProps> = ({
       <StatCard
         title="Historical Evidence Pool"
         value={isLoading ? '...' : '16,897'}
-        icon={<Database className="w-5 h-5 text-[#3D7584]" />}
+        icon={<Database className="w-5 h-5 text-[#7A5448]" />}
         subtitle="Across 16 relational tables"
         badge={{
           text: 'Preserved Intact',
@@ -54,7 +54,7 @@ export const MetricCardsGrid: React.FC<MetricCardsGridProps> = ({
       <StatCard
         title="Marketplace Coverage"
         value={isLoading ? '...' : activePlatforms}
-        icon={<Store className="w-5 h-5 text-[#3D7584]" />}
+        icon={<Store className="w-5 h-5 text-[#7A5448]" />}
         subtitle="Amazon India, Flipkart, Myntra"
         badge={{
           text: '3 Active Sources',

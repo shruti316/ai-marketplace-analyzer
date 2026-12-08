@@ -36,7 +36,7 @@ interface CustomTooltipProps {
 const CustomTooltip: React.FC<CustomTooltipProps> = ({ active, payload, label }) => {
   if (active && payload && payload.length) {
     return (
-      <div className="bg-[#0D1B2A] text-white p-3 rounded-xl shadow-lg border border-slate-700 text-xs space-y-1.5">
+      <div className="bg-[#39322D] text-white p-3 rounded-xl shadow-lg border border-slate-700 text-xs space-y-1.5">
         <p className="font-semibold text-slate-200">{label}</p>
         {payload.map((item) => (
           <div key={item.name} className="flex items-center justify-between gap-4 text-slate-300">
@@ -65,14 +65,14 @@ export const MarketplaceComparisonChart: React.FC<MarketplaceComparisonChartProp
 
   return (
     <Card className="flex flex-col h-full">
-      <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+      <div className="flex items-center justify-between pb-3 border-b border-[#E8DCD0]">
         <div>
-          <h3 className="text-sm font-semibold text-[#0D1B2A]">Marketplace Coverage Comparison</h3>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <h3 className="text-sm font-semibold text-[#39322D]">Marketplace Coverage Comparison</h3>
+          <p className="text-xs text-[#82776E] mt-0.5">
             Cross-platform product catalog and active listings volume
           </p>
         </div>
-        <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[#FAF7F2] text-slate-600 border border-[#DCE5E7]">
+        <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[#F7F0E9] text-[#51463E] border border-[#E8DED3]">
           3 Major Marketplaces
         </span>
       </div>
@@ -85,17 +85,17 @@ export const MarketplaceComparisonChart: React.FC<MarketplaceComparisonChartProp
         ) : (
           <ResponsiveContainer width="100%" height={260}>
             <BarChart data={chartData} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E8EFF0" />
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1E8DD" />
               <XAxis
                 dataKey="platform"
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: '#64748B', fontSize: 11 }}
+                tick={{ fill: '#82776E', fontSize: 11 }}
               />
               <YAxis
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: '#64748B', fontSize: 11 }}
+                tick={{ fill: '#82776E', fontSize: 11 }}
                 tickFormatter={(val) => (val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val)}
               />
               <Tooltip content={<CustomTooltip />} />
@@ -105,7 +105,7 @@ export const MarketplaceComparisonChart: React.FC<MarketplaceComparisonChartProp
                 iconType="circle"
                 iconSize={8}
                 formatter={(value: string) => (
-                  <span className="text-[11px] font-medium text-slate-600 ml-1">
+                  <span className="text-[11px] font-medium text-[#51463E] ml-1">
                     {value}
                   </span>
                 )}
@@ -113,14 +113,14 @@ export const MarketplaceComparisonChart: React.FC<MarketplaceComparisonChartProp
               <Bar
                 dataKey="products"
                 name="Canonical Products"
-                fill="#3D7584"
+                fill="#7A5448"
                 radius={[6, 6, 0, 0]}
                 barSize={20}
               />
               <Bar
                 dataKey="listings"
                 name="Marketplace Listings"
-                fill="#89BBBE"
+                fill="#B8A99A"
                 radius={[6, 6, 0, 0]}
                 barSize={20}
               />

@@ -25,7 +25,7 @@ const TIER_COLORS: Record<string, string> = {
   LOW: '#4D7C5B', // Sage
   MODERATE: '#C67D3B', // Muted Amber
   ELEVATED: '#B84A4A', // Terracotta
-  SPARSE: '#94A3B8', // Mist Slate
+  SPARSE: '#8C7B6E', // Mist Slate
 };
 
 interface CustomTooltipProps {
@@ -41,7 +41,7 @@ const CustomTooltip: React.FC<CustomTooltipProps> = ({ active, payload }) => {
   if (active && payload && payload.length) {
     const item = payload[0];
     return (
-      <div className="bg-[#0D1B2A] text-white p-3 rounded-xl shadow-lg border border-slate-700 text-xs space-y-1">
+      <div className="bg-[#39322D] text-white p-3 rounded-xl shadow-lg border border-slate-700 text-xs space-y-1">
         <p className="font-semibold text-slate-200">{item.name}</p>
         <p className="text-slate-300">
           Evaluated Products:{' '}
@@ -69,14 +69,14 @@ export const RiskDistributionChart: React.FC<RiskDistributionChartProps> = ({
 
   return (
     <Card className="flex flex-col h-full">
-      <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+      <div className="flex items-center justify-between pb-3 border-b border-[#E8DCD0]">
         <div>
-          <h3 className="text-sm font-semibold text-[#0D1B2A]">Risk & Anomaly Distribution</h3>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <h3 className="text-sm font-semibold text-[#39322D]">Risk & Anomaly Distribution</h3>
+          <p className="text-xs text-[#82776E] mt-0.5">
             Calibrated multimodal risk classifications across catalog
           </p>
         </div>
-        <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[#EBF2F4] text-[#3D7584] border border-[#D0E2E5]">
+        <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[#F1E8DD] text-[#7A5448] border border-[#E8DED3]">
           {totalAssessed.toLocaleString()} Assessed
         </span>
       </div>
@@ -98,13 +98,13 @@ export const RiskDistributionChart: React.FC<RiskDistributionChartProps> = ({
                 innerRadius={60}
                 outerRadius={88}
                 paddingAngle={3}
-                stroke="#FAF7F2"
+                stroke="#F7F0E9"
                 strokeWidth={2}
               >
                 {chartData.map((entry) => (
                   <Cell
                     key={entry.name}
-                    fill={TIER_COLORS[entry.tier] || '#94A3B8'}
+                    fill={TIER_COLORS[entry.tier] || '#8C7B6E'}
                   />
                 ))}
               </Pie>
@@ -115,7 +115,7 @@ export const RiskDistributionChart: React.FC<RiskDistributionChartProps> = ({
                 iconType="circle"
                 iconSize={8}
                 formatter={(value: string) => (
-                  <span className="text-[11px] font-medium text-slate-600 ml-1">
+                  <span className="text-[11px] font-medium text-[#51463E] ml-1">
                     {value}
                   </span>
                 )}

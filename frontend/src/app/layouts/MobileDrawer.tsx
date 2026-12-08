@@ -99,11 +99,11 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ isOpen, onClose }) =
         <div className="p-4 border-t border-[#E8DCD0] bg-[#F7F0E9]/70">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5 truncate">
-              <div className="h-9 w-9 rounded-full bg-[#F0D9E4] border border-[#C1A0AC]/40 flex items-center justify-center text-xs font-bold text-[#16131F] shrink-0">
+              <div className="h-9 w-9 rounded-full bg-[#EADDE0] border border-[#E8DED3] flex items-center justify-center text-xs font-bold text-[#39322D] shrink-0">
                 {user?.fullName?.charAt(0) || user?.email?.charAt(0) || 'U'}
               </div>
               <div className="flex flex-col truncate">
-                <span className="text-xs font-semibold text-[#16131F] truncate">
+                <span className="text-xs font-semibold text-[#39322D] truncate">
                   {user?.fullName || (isAuthenticated ? 'Consumer' : 'Guest')}
                 </span>
                 <span className="text-[10px] text-[var(--text-3)] uppercase tracking-wider font-mono">

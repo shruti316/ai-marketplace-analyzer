@@ -40,12 +40,12 @@ export const OverviewPage: React.FC = () => {
   return (
     <div className="space-y-6 animate-fadeIn pb-12">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200/80">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-[#E8DED3]/80">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0D1B2A]">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#39322D]">
             Trust Intelligence Overview
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-[#82776E] mt-1">
             Real-time multimodal anomaly surveillance across Amazon India, Flipkart, and Myntra
           </p>
         </div>

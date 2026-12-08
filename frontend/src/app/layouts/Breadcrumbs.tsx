@@ -6,6 +6,8 @@ const ROUTE_LABELS: Record<string, string> = {
   '': 'Scanner',
   dashboard: 'Dashboard',
   scanner: 'Scanner',
+  'vision-lab': 'Vision Lab',
+  investigations: 'Investigation History',
   products: 'Product Intelligence',
   evidence: 'Evidence Explorer',
   comparisons: 'Comparisons',
@@ -37,9 +39,9 @@ export const Breadcrumbs: React.FC = () => {
 
         return (
           <React.Fragment key={routeTo}>
-            <ChevronRight className="w-3 h-3 text-[#C1A0AC] shrink-0" />
+            <ChevronRight className="w-3 h-3 text-[#B8A99A] shrink-0" />
             {isLast ? (
-              <span className="font-semibold text-[#16131F] truncate max-w-[200px]" aria-current="page">
+              <span className="font-semibold text-[#39322D] truncate max-w-[200px]" aria-current="page">
                 {label}
               </span>
             ) : (

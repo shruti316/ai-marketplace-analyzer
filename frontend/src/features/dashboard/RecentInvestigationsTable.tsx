@@ -18,16 +18,16 @@ export const RecentInvestigationsTable: React.FC<RecentInvestigationsTableProps>
 }) => {
   return (
     <Card className="p-0 overflow-hidden">
-      <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="p-5 border-b border-[#E8DCD0] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold text-[#0D1B2A]">Catalog Investigations & Monitored Products</h3>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <h3 className="text-sm font-semibold text-[#39322D]">Catalog Investigations & Monitored Products</h3>
+          <p className="text-xs text-[#82776E] mt-0.5">
             Active canonical entities under trust evaluation and price surveillance
           </p>
         </div>
         <Link
           to="/products"
-          className="inline-flex items-center gap-1 text-xs font-semibold text-[#3D7584] hover:text-[#32606D] transition-colors"
+          className="inline-flex items-center gap-1 text-xs font-semibold text-[#7A5448] hover:text-[#32606D] transition-colors"
         >
           <span>View All Catalog Items</span>
           <ChevronRight className="w-4 h-4" />
@@ -51,7 +51,7 @@ export const RecentInvestigationsTable: React.FC<RecentInvestigationsTableProps>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs whitespace-nowrap">
-            <thead className="bg-[#FAF7F2] text-slate-500 font-semibold border-b border-slate-200/80">
+            <thead className="bg-[#F7F0E9] text-[#82776E] font-semibold border-b border-[#E8DED3]/80">
               <tr>
                 <th className="py-3 px-5">Product Name & Category</th>
                 <th className="py-3 px-4">Brand</th>
@@ -60,7 +60,7 @@ export const RecentInvestigationsTable: React.FC<RecentInvestigationsTableProps>
                 <th className="py-3 px-5 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
+            <tbody className="divide-y divide-[#E8DCD0] text-[#39322D]">
               {products.map((product, idx) => {
                 // Tier assignment for visualization
                 const tiers = [
@@ -74,19 +74,19 @@ export const RecentInvestigationsTable: React.FC<RecentInvestigationsTableProps>
                 const rowKey = product.canonical_product_id || product.id || `product-${idx}`;
 
                 return (
-                  <tr key={rowKey} className="hover:bg-slate-50/70 transition-colors">
+                  <tr key={rowKey} className="hover:bg-[#F7F0E9]/70 transition-colors">
                     <td className="py-3.5 px-5 max-w-xs truncate">
                       <div className="font-semibold text-slate-900 truncate" title={displayTitle}>
                         {displayTitle}
                       </div>
-                      <div className="text-[11px] text-slate-400 capitalize">
+                      <div className="text-[11px] text-[#82776E] capitalize">
                         {product.category || 'Consumer Goods'}
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 font-medium text-slate-800">
+                    <td className="py-3.5 px-4 font-medium text-[#39322D]">
                       {product.brand_name || product.brand_id || 'Canonical Brand'}
                     </td>
-                    <td className="py-3.5 px-4 font-mono text-[11px] text-slate-500">
+                    <td className="py-3.5 px-4 font-mono text-[11px] text-[#82776E]">
                       {product.canonical_product_id.substring(0, 16)}...
                     </td>
                     <td className="py-3.5 px-4">
@@ -95,7 +95,7 @@ export const RecentInvestigationsTable: React.FC<RecentInvestigationsTableProps>
                     <td className="py-3.5 px-5 text-right">
                       <Link
                         to={`/products`}
-                        className="inline-flex items-center gap-1 font-semibold text-[#3D7584] hover:underline text-xs"
+                        className="inline-flex items-center gap-1 font-semibold text-[#7A5448] hover:underline text-xs"
                       >
                         <span>Audit</span>
                         <ExternalLink className="w-3 h-3" />

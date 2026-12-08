@@ -21,17 +21,17 @@ export const MarketplaceCoverageCard: React.FC<MarketplaceCoverageCardProps> = (
 
   return (
     <Card className="flex flex-col h-full">
-      <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+      <div className="flex items-center justify-between pb-3 border-b border-[#E8DCD0]">
         <div>
-          <h3 className="text-sm font-semibold text-[#0D1B2A]">Marketplace Ingestion Feeds</h3>
-          <p className="text-xs text-slate-500 mt-0.5">Active retail platform integrations</p>
+          <h3 className="text-sm font-semibold text-[#39322D]">Marketplace Ingestion Feeds</h3>
+          <p className="text-xs text-[#82776E] mt-0.5">Active retail platform integrations</p>
         </div>
         <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[#F0F4EC] text-[#2F6B3E] border border-[#C3DFCA]">
           3 Connected
         </span>
       </div>
 
-      <div className="divide-y divide-slate-100 flex-1 flex flex-col justify-around py-1">
+      <div className="divide-y divide-[#E8DCD0] flex-1 flex flex-col justify-around py-1">
         {isLoading ? (
           <div className="space-y-3 py-3">
             <Skeleton className="h-10 w-full" />
@@ -45,15 +45,15 @@ export const MarketplaceCoverageCard: React.FC<MarketplaceCoverageCardProps> = (
             return (
               <div key={platformKey} className="py-3 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="h-8 w-8 rounded-lg bg-[#EBF2F4] text-[#3D7584] flex items-center justify-center font-bold text-xs border border-[#DCE5E7]">
+                  <div className="h-8 w-8 rounded-lg bg-[#F1E8DD] text-[#7A5448] flex items-center justify-center font-bold text-xs border border-[#E8DED3]">
                     {displayName.charAt(0).toUpperCase()}
                   </div>
                   <div>
-                    <h4 className="text-xs font-semibold text-[#0D1B2A] flex items-center gap-1.5">
+                    <h4 className="text-xs font-semibold text-[#39322D] flex items-center gap-1.5">
                       {displayName}
                       <CheckCircle2 className="w-3.5 h-3.5 text-[#4D7C5B]" />
                     </h4>
-                    <p className="text-[11px] text-slate-400 font-mono">
+                    <p className="text-[11px] text-[#82776E] font-mono">
                       {platform.currency || 'INR'} • {platform.country || 'IN'}
                     </p>
                   </div>
@@ -64,7 +64,7 @@ export const MarketplaceCoverageCard: React.FC<MarketplaceCoverageCardProps> = (
                     href={platform.base_url}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-slate-400 hover:text-[#3D7584] transition-colors p-1"
+                    className="text-[#82776E] hover:text-[#7A5448] transition-colors p-1"
                     aria-label={`Visit ${displayName}`}
                   >
                     <ExternalLink className="w-3.5 h-3.5" />

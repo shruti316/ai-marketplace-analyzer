@@ -36,27 +36,27 @@ export const ProductIntelligencePage: React.FC = () => {
   return (
     <div className="space-y-6 animate-fadeIn pb-16 max-w-6xl mx-auto">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E8DED3]">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0D1B2A] flex items-center gap-2">
-            <PackageSearch className="w-5 h-5 text-[#3D7584]" />
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#39322D] flex items-center gap-2">
+            <PackageSearch className="w-5 h-5 text-[#7A5448]" />
             <span>Product Intelligence Catalog</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-[#82776E] mt-1">
             Browse and audit 3,643 verified canonical marketplace products across Amazon India, Flipkart, and Myntra
           </p>
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-slate-600 bg-white px-3.5 py-1.5 rounded-xl border border-slate-200 shadow-xs">
-          <Database className="w-4 h-4 text-[#3D7584]" />
+        <div className="flex items-center gap-2 text-xs text-[#51463E] bg-[#FFFCF8] px-3.5 py-1.5 rounded-xl border border-[#E8DED3] shadow-xs">
+          <Database className="w-4 h-4 text-[#7A5448]" />
           <span>Showing {formatNumber(totalItems)} Canonical Products</span>
         </div>
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-[#DCE5E7] shadow-soft">
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#FFFCF8] p-4 rounded-2xl border border-[#E8DED3] shadow-soft">
         <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
+          <Search className="w-4 h-4 text-[#82776E] absolute left-3 top-2.5 pointer-events-none" />
           <input
             type="text"
             value={search}
@@ -65,7 +65,7 @@ export const ProductIntelligencePage: React.FC = () => {
               setPage(1);
             }}
             placeholder="Search products by title or brand..."
-            className="w-full bg-[#FAF7F2] text-xs text-slate-800 placeholder:text-slate-400 rounded-xl pl-9 pr-3 py-2 border border-[#BAC7CA] focus:border-[#3D7584] outline-none"
+            className="w-full bg-[#F7F0E9] text-xs text-[#39322D] placeholder:text-[#82776E] rounded-xl pl-9 pr-3 py-2 border border-[#E8DED3] focus:border-[#7A5448] outline-none"
           />
         </div>
 
@@ -80,8 +80,8 @@ export const ProductIntelligencePage: React.FC = () => {
               }}
               className={`px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all ${
                 selectedCategory === cat
-                  ? 'bg-[#0D1B2A] text-white shadow-xs'
-                  : 'bg-[#FAF7F2] text-slate-600 hover:bg-slate-200 border border-slate-200'
+                  ? 'bg-[#39322D] text-white shadow-xs'
+                  : 'bg-[#F7F0E9] text-[#51463E] hover:bg-[#EADDE0] border border-[#E8DED3]'
               }`}
             >
               {cat === 'ALL' ? 'All Categories' : cat}
@@ -94,10 +94,10 @@ export const ProductIntelligencePage: React.FC = () => {
       {isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div key={i} className="p-5 rounded-2xl bg-white border border-slate-200 animate-pulse space-y-3">
-              <div className="h-4 bg-slate-200 rounded w-1/3" />
-              <div className="h-4 bg-slate-200 rounded w-full" />
-              <div className="h-10 bg-slate-100 rounded w-full mt-4" />
+            <div key={i} className="p-5 rounded-2xl bg-[#FFFCF8] border border-[#E8DED3] animate-pulse space-y-3">
+              <div className="h-4 bg-[#EADDE0] rounded w-1/3" />
+              <div className="h-4 bg-[#EADDE0] rounded w-full" />
+              <div className="h-10 bg-[#F1E8DD] rounded w-full mt-4" />
             </div>
           ))}
         </div>
@@ -106,29 +106,29 @@ export const ProductIntelligencePage: React.FC = () => {
           {productsData.items.map((prod) => (
             <div
               key={prod.canonical_product_id}
-              className="p-5 rounded-2xl bg-white border border-[#DCE5E7] hover:border-[#3D7584] hover:shadow-soft transition-all flex flex-col justify-between space-y-4 group"
+              className="p-5 rounded-2xl bg-[#FFFCF8] border border-[#E8DED3] hover:border-[#7A5448] hover:shadow-soft transition-all flex flex-col justify-between space-y-4 group"
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-[#3D7584] truncate max-w-[150px]">
+                  <span className="font-semibold text-[#7A5448] truncate max-w-[150px]">
                     {prod.brand_name || 'Brand Verified'}
                   </span>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#FAF7F2] text-slate-600 border border-slate-200">
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#F7F0E9] text-[#51463E] border border-[#E8DED3]">
                     {prod.category}
                   </span>
                 </div>
 
                 <h3
                   onClick={() => navigate(`/investigate/${prod.canonical_product_id}`)}
-                  className="text-xs sm:text-sm font-semibold text-[#0D1B2A] line-clamp-2 leading-snug cursor-pointer group-hover:text-[#3D7584] transition-colors"
+                  className="text-xs sm:text-sm font-semibold text-[#39322D] line-clamp-2 leading-snug cursor-pointer group-hover:text-[#7A5448] transition-colors"
                   title={prod.product_title || prod.title}
                 >
                   {prod.product_title || prod.title}
                 </h3>
               </div>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                <span className="font-mono text-[10px] text-slate-400 truncate max-w-[120px]">
+              <div className="pt-3 border-t border-[#E8DCD0] flex items-center justify-between text-xs">
+                <span className="font-mono text-[10px] text-[#82776E] truncate max-w-[120px]">
                   {prod.canonical_product_id}
                 </span>
 
@@ -146,15 +146,15 @@ export const ProductIntelligencePage: React.FC = () => {
           ))}
         </div>
       ) : (
-        <div className="p-12 text-center bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+        <div className="p-12 text-center bg-[#FFFCF8] rounded-2xl border border-[#E8DED3] text-xs text-[#82776E]">
           No products found matching your search.
         </div>
       )}
 
       {/* Pagination Controls */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-between pt-4 border-t border-slate-200 text-xs">
-          <span className="text-slate-500">
+        <div className="flex items-center justify-between pt-4 border-t border-[#E8DED3] text-xs">
+          <span className="text-[#82776E]">
             Page {page} of {totalPages}
           </span>
           <div className="flex items-center gap-2">

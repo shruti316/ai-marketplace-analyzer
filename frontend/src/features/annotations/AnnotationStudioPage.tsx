@@ -37,32 +37,32 @@ export const AnnotationStudioPage: React.FC = () => {
       case 'IN_REVIEW':
         return { label: 'In Review', class: 'bg-amber-50 text-amber-800 border-amber-200' };
       default:
-        return { label: 'Pending Queue', class: 'bg-slate-100 text-slate-700 border-slate-200' };
+        return { label: 'Pending Queue', class: 'bg-[#F1E8DD] text-[#39322D] border-[#E8DED3]' };
     }
   };
 
   return (
     <div className="space-y-6 animate-fadeIn pb-16 max-w-6xl mx-auto">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E8DED3]">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0D1B2A] flex items-center gap-2">
-            <Tag className="w-5 h-5 text-[#3D7584]" />
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#39322D] flex items-center gap-2">
+            <Tag className="w-5 h-5 text-[#7A5448]" />
             <span>Human-in-the-Loop Annotation Studio</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-[#82776E] mt-1">
             Ground-truth curation queue, expert consensus scoring, and anomaly adjudication workflow
           </p>
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-slate-600 bg-white px-3.5 py-1.5 rounded-xl border border-slate-200 shadow-xs">
-          <UserCheck className="w-4 h-4 text-[#3D7584]" />
+        <div className="flex items-center gap-2 text-xs text-[#51463E] bg-[#FFFCF8] px-3.5 py-1.5 rounded-xl border border-[#E8DED3] shadow-xs">
+          <UserCheck className="w-4 h-4 text-[#7A5448]" />
           <span>{totalTasks} Curated Evaluation Tasks</span>
         </div>
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-[#DCE5E7] shadow-soft">
+      <div className="flex items-center justify-between gap-3 bg-[#FFFCF8] p-4 rounded-2xl border border-[#E8DED3] shadow-soft">
         <div className="flex items-center gap-2 overflow-x-auto text-xs">
           {['ALL', 'ADJUDICATED', 'IN_REVIEW', 'PENDING'].map((st) => (
             <button
@@ -73,8 +73,8 @@ export const AnnotationStudioPage: React.FC = () => {
               }}
               className={`px-3.5 py-1.5 rounded-xl font-medium whitespace-nowrap transition-all border ${
                 selectedStatus === st
-                  ? 'bg-[#0D1B2A] text-white border-transparent'
-                  : 'bg-[#FAF7F2] text-slate-600 hover:bg-slate-200 border-slate-200'
+                  ? 'bg-[#39322D] text-white border-transparent'
+                  : 'bg-[#F7F0E9] text-[#51463E] hover:bg-[#EADDE0] border-[#E8DED3]'
               }`}
             >
               {st === 'ALL' ? 'All Task Queues' : st.replace('_', ' ')}
@@ -82,7 +82,7 @@ export const AnnotationStudioPage: React.FC = () => {
           ))}
         </div>
 
-        <span className="text-[11px] font-mono text-slate-400 hidden sm:block">
+        <span className="text-[11px] font-mono text-[#82776E] hidden sm:block">
           Guidelines: v1.4_ONTOLOGY
         </span>
       </div>
@@ -94,9 +94,9 @@ export const AnnotationStudioPage: React.FC = () => {
           {isLoading ? (
             <div className="space-y-3">
               {[1, 2, 3, 4, 5].map((i) => (
-                <div key={i} className="p-5 rounded-2xl bg-white border border-slate-200 animate-pulse space-y-2">
-                  <div className="h-4 bg-slate-200 rounded w-1/3" />
-                  <div className="h-3 bg-slate-100 rounded w-2/3" />
+                <div key={i} className="p-5 rounded-2xl bg-[#FFFCF8] border border-[#E8DED3] animate-pulse space-y-2">
+                  <div className="h-4 bg-[#EADDE0] rounded w-1/3" />
+                  <div className="h-3 bg-[#F1E8DD] rounded w-2/3" />
                 </div>
               ))}
             </div>
@@ -110,16 +110,16 @@ export const AnnotationStudioPage: React.FC = () => {
                 onClick={() => setSelectedTask(task)}
                 className={`p-5 rounded-2xl border transition-all cursor-pointer ${
                   isSelected
-                    ? 'bg-white border-[#3D7584] shadow-md ring-1 ring-[#3D7584]/20'
-                    : 'bg-white border-[#DCE5E7] hover:border-slate-300 hover:shadow-soft'
+                    ? 'bg-[#FFFCF8] border-[#7A5448] shadow-md ring-1 ring-[#7A5448]/20'
+                    : 'bg-[#FFFCF8] border-[#E8DED3] hover:border-[#D9C9BC] hover:shadow-soft'
                 }`}
               >
-                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                <div className="flex items-center justify-between pb-2 border-b border-[#E8DCD0]">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-[10px] font-bold text-[#3D7584] bg-[#EBF2F4] px-2 py-0.5 rounded">
+                    <span className="font-mono text-[10px] font-bold text-[#7A5448] bg-[#F1E8DD] px-2 py-0.5 rounded">
                       {task.id}
                     </span>
-                    <span className="text-[11px] font-semibold uppercase text-slate-500">
+                    <span className="text-[11px] font-semibold uppercase text-[#82776E]">
                       {task.target_entity_type} • {task.marketplace}
                     </span>
                   </div>
@@ -129,10 +129,10 @@ export const AnnotationStudioPage: React.FC = () => {
                 </div>
 
                 <div className="pt-2 space-y-1">
-                  <p className="text-xs font-semibold text-[#0D1B2A] line-clamp-1">
+                  <p className="text-xs font-semibold text-[#39322D] line-clamp-1">
                     {task.product_title || task.canonical_product_id}
                   </p>
-                  <p className="text-[11px] font-mono text-slate-400">
+                  <p className="text-[11px] font-mono text-[#82776E]">
                     Target: {task.target_entity_id}
                   </p>
                 </div>
@@ -141,8 +141,8 @@ export const AnnotationStudioPage: React.FC = () => {
           })}
 
           {/* Pagination */}
-          <div className="flex items-center justify-between p-4 bg-white rounded-2xl border border-slate-200 text-xs">
-            <span className="text-slate-500">
+          <div className="flex items-center justify-between p-4 bg-[#FFFCF8] rounded-2xl border border-[#E8DED3] text-xs">
+            <span className="text-[#82776E]">
               Page {page} of {totalPages}
             </span>
             <div className="flex items-center gap-2">
@@ -167,34 +167,34 @@ export const AnnotationStudioPage: React.FC = () => {
         </div>
 
         {/* Task Detail Inspector (5 cols) */}
-        <div className="lg:col-span-5 bg-white rounded-3xl border border-[#DCE5E7] shadow-soft p-6 space-y-5 sticky top-20">
+        <div className="lg:col-span-5 bg-[#FFFCF8] rounded-3xl border border-[#E8DED3] shadow-soft p-6 space-y-5 sticky top-20">
           {selectedTask ? (
             <div className="space-y-4">
-              <div className="pb-3 border-b border-slate-200">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">
+              <div className="pb-3 border-b border-[#E8DED3]">
+                <span className="text-[10px] uppercase font-bold tracking-wider text-[#82776E] block">
                   Task Inspection Panel
                 </span>
-                <h3 className="text-sm font-bold text-[#0D1B2A] font-mono mt-0.5">
+                <h3 className="text-sm font-bold text-[#39322D] font-mono mt-0.5">
                   {selectedTask.id}
                 </h3>
               </div>
 
               <div className="space-y-2 text-xs">
                 <div>
-                  <span className="text-slate-500 font-medium">Canonical Product:</span>
-                  <p className="font-mono text-[#3D7584] font-semibold mt-0.5">
+                  <span className="text-[#82776E] font-medium">Canonical Product:</span>
+                  <p className="font-mono text-[#7A5448] font-semibold mt-0.5">
                     {selectedTask.canonical_product_id}
                   </p>
                 </div>
                 <div>
-                  <span className="text-slate-500 font-medium">Target Entity:</span>
-                  <p className="font-semibold text-slate-800 mt-0.5">
+                  <span className="text-[#82776E] font-medium">Target Entity:</span>
+                  <p className="font-semibold text-[#39322D] mt-0.5">
                     {selectedTask.target_entity_type} ({selectedTask.target_entity_id})
                   </p>
                 </div>
                 <div>
-                  <span className="text-slate-500 font-medium">Target Guidelines Version:</span>
-                  <p className="font-mono text-slate-600 mt-0.5">
+                  <span className="text-[#82776E] font-medium">Target Guidelines Version:</span>
+                  <p className="font-mono text-[#51463E] mt-0.5">
                     {selectedTask.target_guidelines_version}
                   </p>
                 </div>
@@ -202,17 +202,17 @@ export const AnnotationStudioPage: React.FC = () => {
 
               {/* Task Payload JSON Inspector */}
               <div className="space-y-1.5">
-                <span className="text-xs font-semibold text-slate-700 block">
+                <span className="text-xs font-semibold text-[#39322D] block">
                   Ground Truth Evidence Payload:
                 </span>
-                <pre className="p-3.5 rounded-xl bg-[#FAF7F2] border border-[#BAC7CA] text-[11px] font-mono text-slate-800 overflow-x-auto max-h-60">
+                <pre className="p-3.5 rounded-xl bg-[#F7F0E9] border border-[#E8DED3] text-[11px] font-mono text-[#39322D] overflow-x-auto max-h-60">
                   {JSON.stringify(selectedTask.task_payload_json, null, 2)}
                 </pre>
               </div>
 
               {/* Adjudication Status Info */}
-              <div className="p-3.5 rounded-xl bg-[#EBF2F4] border border-[#BAC7CA] text-xs text-[#1E3E47] space-y-1">
-                <div className="flex items-center gap-1.5 font-semibold text-[#3D7584]">
+              <div className="p-3.5 rounded-xl bg-[#F1E8DD] border border-[#E8DED3] text-xs text-[#51463E] space-y-1">
+                <div className="flex items-center gap-1.5 font-semibold text-[#7A5448]">
                   <ShieldCheck className="w-4 h-4" />
                   <span>Gold Standard Consensus</span>
                 </div>
@@ -224,8 +224,8 @@ export const AnnotationStudioPage: React.FC = () => {
           ) : (
             <div className="text-center py-12 space-y-2">
               <FileText className="w-8 h-8 text-slate-300 mx-auto" />
-              <h4 className="text-xs font-bold text-slate-700">Select a Task to Inspect</h4>
-              <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
+              <h4 className="text-xs font-bold text-[#39322D]">Select a Task to Inspect</h4>
+              <p className="text-[11px] text-[#82776E] max-w-xs mx-auto">
                 Choose any annotation task from the queue to view its forensic payload, review metadata, and consensus record.
               </p>
             </div>
