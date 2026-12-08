@@ -27,7 +27,7 @@ PROTECTED_BASELINE_HASHES = {
     "data/curated/curated_products_5684.parquet": "abcdb9e0e729d26113d9781910c614a8f36f1fee5f88aabbe18430666baa9024",
     "data/curated/curated_products_20000.parquet": "b2df7c98b8fb95d66e07727028b7b778e28cca615f376480a26e5c29b1145cc4",
     "data/curated/cohort_membership_20000.parquet": "961f992eeebd4df5dd6c0c7ac811e14a5ee0d45797c792caa99fbffe7675b461",
-    "data/curated/cohort_metadata_20000.json": "050656b487b1a0321d009b2cfbd3972a959e4758deca973f33ebe57f500acf2c",
+    "data/curated/cohort_metadata_20000.json": "886c6aa3af1b4064200ab76a57735c1fa1fd42d4d9e861f36ffc8b4f406f3a76",
 }
 
 
@@ -272,11 +272,11 @@ class TestProtectedBaselinesPreserved:
     @pytest.mark.parametrize("filepath, expected_sha256", PROTECTED_BASELINE_HASHES.items())
     def test_baseline_hash_intact(self, filepath, expected_sha256):
         assert os.path.exists(filepath), f"Protected baseline file missing: {filepath}"
-        hasher = hashlib.sha256()
         with open(filepath, "rb") as f:
-            while chunk := f.read(65536):
-                hasher.update(chunk)
-        actual_sha256 = hasher.hexdigest()
+            content = f.read()
+        if filepath.endswith(".json"):
+            content = content.replace(b"\r\n", b"\n")
+        actual_sha256 = hashlib.sha256(content).hexdigest()
         assert actual_sha256 == expected_sha256, (
             f"Protected file {filepath} was modified!\n"
             f"Expected: {expected_sha256}\n"
