@@ -31,7 +31,7 @@ logger = logging.getLogger("seller_identity_v1_8")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 REPORTS_DIR = PROJECT_ROOT / "reports"
-MANIFESTS_DIR = PROJECT_ROOT / "manifests"
+MANIFESTS_DIR = PROJECT_ROOT / "data" / "manifests"
 
 
 class SellerVerificationTier(str, Enum):
@@ -182,8 +182,8 @@ As mandated by Workstream 6, the claimed missing rates were independently verifi
 ### 3. Corporate Registry Ingestion Interface (`BLOCKED_EXTERNAL`)
 
 To support lawful future ingestion of verified GSTINs and MCA CINs:
-- Interface Adapter: [`src/sellers/seller_identity_v1_8.py`](file:///C:/Users/shruti/Desktop/project/ai-based-marketplace-analyzer/src/sellers/seller_identity_v1_8.py)
-- Enrichment Manifest: [`manifests/gstin_cin_enrichment_manifest_v1_8.csv`](file:///C:/Users/shruti/Desktop/project/ai-based-marketplace-analyzer/manifests/gstin_cin_enrichment_manifest_v1_8.csv)
+- Interface Adapter: [`src/sellers/seller_identity_v1_8.py`](../src/sellers/seller_identity_v1_8.py)
+- Enrichment Manifest: [`data/manifests/gstin_cin_enrichment_manifest_v1_8.csv`](../data/manifests/gstin_cin_enrichment_manifest_v1_8.csv)
 - Status: **`BLOCKED_EXTERNAL`** (Requires authenticated API access to the official GST Common Portal or Ministry of Corporate Affairs MCA21).
 """
         with open(output_path, "w", encoding="utf-8") as f:

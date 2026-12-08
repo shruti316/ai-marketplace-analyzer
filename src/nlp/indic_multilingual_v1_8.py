@@ -30,7 +30,7 @@ logger = logging.getLogger("indic_multilingual_v1_8")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 REPORTS_DIR = PROJECT_ROOT / "reports"
-MANIFESTS_DIR = PROJECT_ROOT / "manifests"
+MANIFESTS_DIR = PROJECT_ROOT / "data" / "manifests"
 
 # Unicode blocks for Indic scripts
 UNICODE_RANGES = {
@@ -342,7 +342,7 @@ The service [`src/nlp/indic_multilingual_v1_8.py`](file:///C:/Users/shruti/Deskt
 ### 3. Native Indic Review Collection Manifest (`BLOCKED_EXTERNAL`)
 
 To expand native Indic language representation in prospective releases, a collection manifest has been established:
-- Manifest File: [`manifests/native_indic_review_collection_manifest_v1_8.csv`](file:///C:/Users/shruti/Desktop/project/ai-based-marketplace-analyzer/manifests/native_indic_review_collection_manifest_v1_8.csv)
+- Manifest File: [`data/manifests/native_indic_review_collection_manifest_v1_8.csv`](../data/manifests/native_indic_review_collection_manifest_v1_8.csv)
 - Status: **`BLOCKED_EXTERNAL`**
 - Requirements: Live authenticated egress to Amazon India vernacular endpoints (`review_language=hi_IN`, `ta_IN`, `te_IN`) and Flipkart multilingual interfaces.
 """

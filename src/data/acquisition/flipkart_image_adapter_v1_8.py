@@ -33,8 +33,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger("flipkart_image_adapter_v1_8")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-MANIFEST_PATH = PROJECT_ROOT / "manifests" / "flipkart_127_image_target_manifest.csv"
-OUTPUT_MANIFEST_PATH = PROJECT_ROOT / "manifests" / "flipkart_127_image_manifest_v1_8.csv"
+MANIFEST_PATH = PROJECT_ROOT / "data" / "manifests" / "flipkart_127_image_target_manifest.csv"
+OUTPUT_MANIFEST_PATH = PROJECT_ROOT / "data" / "manifests" / "flipkart_127_image_manifest_v1_8.csv"
 OUTPUT_REPORT_PATH = PROJECT_ROOT / "reports" / "indian_multimodal_coverage_v1.8.md"
 LOCAL_CACHE_DIR = PROJECT_ROOT / "data" / "raw" / "images" / "cache"
 
@@ -257,7 +257,7 @@ The 127 Flipkart products bearing 4,379 rich customer reviews were independently
 #### Root Cause of Missing Images:
 1. **Source Corpus Omission:** The upstream raw review file (`data/raw/flipkart/flipkart_reviews_raw.csv`) only contains `product_name`, `product_price`, `Rate`, and `Review` text. Unlike the catalog file (`flipkart_products_raw.csv`), it **did not capture or preserve product listing image URLs**.
 2. **Network Sandbox Boundary (`BLOCKED_EXTERNAL`):** Resolving the primary image URLs requires live querying of `flipkart.com` by product name. In accordance with platform governance, all outbound network downloads remain disabled without explicit elevated manual authorization.
-3. **Integrity Invariant Preserved:** In strict accordance with the Master Engineering Rules, **zero fake images or mock URLs were fabricated**. The 127 records are registered in [`manifests/flipkart_127_image_manifest_v1_8.csv`](file:///C:/Users/shruti/Desktop/project/ai-based-marketplace-analyzer/manifests/flipkart_127_image_manifest_v1_8.csv) with status `BLOCKED_EXTERNAL`.
+3. **Integrity Invariant Preserved:** In strict accordance with the Master Engineering Rules, **zero fake images or mock URLs were fabricated**. The 127 records are registered in [`data/manifests/flipkart_127_image_manifest_v1_8.csv`](../data/manifests/flipkart_127_image_manifest_v1_8.csv) with status `BLOCKED_EXTERNAL`.
 
 ---
 

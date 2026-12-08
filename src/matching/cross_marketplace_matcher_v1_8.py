@@ -30,7 +30,7 @@ logger = logging.getLogger("cross_marketplace_matcher_v1_8")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 REPORTS_DIR = PROJECT_ROOT / "reports"
-MANIFESTS_DIR = PROJECT_ROOT / "manifests"
+MANIFESTS_DIR = PROJECT_ROOT / "data" / "manifests"
 
 
 @dataclass
@@ -221,7 +221,7 @@ The audit across `relationships/cross_marketplace_matches.parquet` reveals:
 ### 3. Standardized 500-SKU Targeted Sampling Manifest (`BLOCKED_EXTERNAL`)
 
 To systematically identify true exact cross-marketplace matches across Amazon India and Flipkart:
-- Sampling Manifest: [`manifests/standardized_500_sku_sampling_manifest_v1_8.csv`](file:///C:/Users/shruti/Desktop/project/ai-based-marketplace-analyzer/manifests/standardized_500_sku_sampling_manifest_v1_8.csv)
+- Sampling Manifest: [`data/manifests/standardized_500_sku_sampling_manifest_v1_8.csv`](../data/manifests/standardized_500_sku_sampling_manifest_v1_8.csv)
 - Target Universe: 500 standardized FMCG and consumer electronics items.
 - Status: **`BLOCKED_EXTERNAL`** (Pending network authorization to query counter-marketplace live catalog search).
 """
