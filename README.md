@@ -35,28 +35,63 @@ TrustSphere is an evidence-driven product trust, listing verification, and multi
 
 ## 2. System Architecture
 
-```text
-+-----------------------------------------------------------------------+
-|  Frontend SPA (React 18, Vite 6, TypeScript, Tailwind CSS)            |
-|  Hosted on Vercel  |  Same-origin proxy: /api/* -> api/proxy.js       |
-+-----------------------------------+-----------------------------------+
-                                    | HTTPS (x-forwarded + SSRF guards)
-                                    v
-+-----------------------------------------------------------------------+
-|  Backend API Gateway (Node.js 20, Express 5, TypeScript, Zod)         |
-|  Hosted on Render Free Web Service (rootDir: backend)                 |
-|  - URL Extraction Waterfall (JSON-LD -> Embedded State -> DOM -> Slug)|
-|  - Decoupled Trust Engine & Comparison Service                        |
-|  - Optional local Python CV/OCR workers (.venv) in full-stack mode    |
-+-------------------+-------------------------------+-------------------+
-                    |                               |
-                    v                               v
-+---------------------------------------+  +----------------------------+
-|  TiDB Cloud / MySQL 8.0 Database      |  | Hugging Face Spaces        |
-|  - Parameterized SQL + Migrations     |  | 06Remontada06/trustphere-ml|
-|  - Investigations, Auth, Audit Logs   |  | ZeroGPU CLIP & RapidOCR    |
-+---------------------------------------+  +----------------------------+
+```mermaid
+flowchart TB
+    Shopper((Shopper / Analyst))
+
+    subgraph Client["Client Surfaces"]
+        WebApp["Web App (React 18 + Vite 6)"]
+        Extension["Chrome Extension (Manifest V3)"]
+        CompareLab["Comparison & Vision Lab Views"]
+        WebApp --> CompareLab
+    end
+
+    subgraph EdgeAPI["Edge Proxy & Backend Orchestration"]
+        Proxy["Vercel Serverless Proxy (/api/*)"]
+        Express["Express 5 API Gateway (Render)"]
+        Ingest["Listing Ingest & SSRF Guard"]
+        Orchestrator["Investigation Orchestrator"]
+        Proxy --> Express
+        Express --> Ingest
+        Express --> Orchestrator
+        Ingest --> Orchestrator
+    end
+
+    subgraph Signals["Trust & Multimodal Signal Engines"]
+        Trust5D["Decoupled 5D Trust Engine"]
+        NLP["Multilingual ABSA Review NLP"]
+        Pricing["Seller & Price Corridor Analytics"]
+        VisionOCR["CLIP ViT-B/32 INT8 + OpenCV + RapidOCR"]
+    end
+
+    subgraph DataML["Persistence & ML Research Pipeline"]
+        DB[("TiDB Cloud / MySQL 8.0")]
+        Registry[("ONNX & Joblib Model Artifacts")]
+        Pipeline["Offline Curation & Calibration (src/)"]
+    end
+
+    Shopper --> WebApp
+    Shopper --> Extension
+    WebApp --> Proxy
+    Extension --> Express
+
+    Orchestrator --> Trust5D
+    Orchestrator --> NLP
+    Orchestrator --> Pricing
+    Orchestrator --> VisionOCR
+    Orchestrator --> DB
+    Pipeline --> Registry
+    Registry --> VisionOCR
 ```
+
+### Monorepo Boundaries: Production Runtime vs. ML Research
+
+| Layer | Paths | Purpose |
+| :--- | :--- | :--- |
+| **Production Frontend & Edge** | `frontend/`, `api/`, `extension/` | React 18 SPA on Vercel, same-origin proxy (`api/proxy.js`), and MV3 browser extension |
+| **Production Backend Gateway** | `backend/` | Express 5 REST API, SSRF-hardened URL extractor, 5D trust engine, TiDB persistence |
+| **Live Vision / OCR Workers** | `src/api/`, `src/cv/`, `src/ocr/`, `scripts/compare_photo_pairs.py` | FastAPI + ONNX CLIP + OpenCV + RapidOCR inference & HF ZeroGPU Space (`deploy/huggingface-space/`) |
+| **Offline ML Research & Audits** | `src/data/`, `src/trust_engine/`, `src/evaluation/`, `models/`, `notebooks/`, `reports/` | Reproducible dataset curation, cross-validation benchmarks, ONNX quantization, and invariant reports |
 
 > **Note on Epistemic Separation:** Computer Vision quality/similarity checks evaluate image clarity, perceptual uniqueness, and visual consistency (`±0 pts` trust penalty). Visual similarity alone never certifies a product as physically authentic or counterfeit (`counterfeit_probability = null`).
 
@@ -84,16 +119,14 @@ ai-based-marketplace-analyzer/
 │   ├── database/migrations/     # Versioned SQL migrations and runners
 │   ├── src/modules/             # investigate, comparison, trust, auth, assistant, ingest
 │   └── tests/                   # Vitest unit, integration, & contract suites
-├── data/                        # Curated & Indian marketplace multimodal datasets & OCR benchmarks
-├── deploy/huggingface-space/    # Gradio ML inference service deployed to HF Spaces
-├── docs/                        # Extended technical project documentation
+├── data/                        # Curated & Indian marketplace multimodal datasets & manifests/
+├── deploy/huggingface-space/    # Gradio ML inference config (app.py) & sync_space.py bundler
+├── docs/                        # Project architecture docs & model-cards/
 ├── extension/                   # Chrome Manifest V3 DOM + buyer-photo capture extension
 ├── frontend/                    # React 18 + Vite 6 + Tailwind SPA & Vitest tests
-├── manifests/                   # Stratified image/SKU sampling manifests
-├── MODEL_CARDS/                 # Model cards (CLIP, ResNet-18, RapidOCR, ABSA, Fusion, Pricing)
 ├── models/                      # ONNX CLIP ViT-B/32 INT8, RapidOCR weights, joblib artifacts
 ├── notebooks/                   # Exploratory EDA, cleaning, NLP, and CV notebooks
-├── reports/                     # Curated ML readiness, V1.1 hardening, & dataset audit reports (see reports/README.md)
+├── reports/                     # Curated ML readiness, V1.1 hardening, & dataset audit reports
 ├── scripts/                     # Training, calibration, ONNX export, and local dev orchestrator
 ├── src/                         # Python ML/CV/OCR packages (cv/, ocr/, nlp/, pricing/, trust_engine/)
 ├── tests/                       # Pytest ML, CV, OCR, invariance, and leakage suites
@@ -178,7 +211,7 @@ python -m pytest tests/ -q
 
 1. **Frontend (Vercel):** Connects to the `main` branch via `vercel.json` (`outputDirectory: frontend/dist`). Configure `BACKEND_HOST` in Vercel Environment Variables so `/api/*` proxies seamlessly via `api/proxy.js` without third-party cookie or CORS issues.
 2. **Backend (Render Free Tier):** Blueprint defined in `render.yaml` (`rootDir: backend`, `buildCommand: npm install --include=dev && npm run build`, `startCommand: npm run start`, `healthCheckPath: /live`). Set TiDB Cloud DB credentials, `JWT_SECRET`, `CORS_ALLOWED_ORIGINS`, and `HF_SPACE_URL` in Render Environment Variables.
-3. **ML Space (Hugging Face ZeroGPU):** Deploy files under `deploy/huggingface-space/` to `06Remontada06/trustphere-ml` for remote CLIP + OCR execution on demand.
+3. **ML Space (Hugging Face ZeroGPU):** Run `python deploy/huggingface-space/sync_space.py --target <hf-space-repo>` to stage fresh `app.py`, `src/`, `models/`, and verified datasets for `06Remontada06/trustphere-ml`.
 
 ---
 
