@@ -31,6 +31,8 @@ import {
   PackagingOCRResult,
 } from './neural_ocr_service';
 import { FetchBatchMetrics, safeFetchSingleImage } from './ssrf_image_fetcher';
+import { ingestedListingEvaluator, IngestEvaluationResult } from './ingested_listing_evaluator';
+import type { IngestPayload, IngestReviewItem } from '../ingest/ingest.schemas';
 
 const DIRECT_IMAGE_URL_RE = /^https?:\/\/[^\s"'<>]+\.(?:jpg|jpeg|png|webp|avif)(?:\?[^\s"'<>]*)?$/i;
 
@@ -2462,6 +2464,38 @@ export class InvestigationOrchestrator {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  /**
+   * Delegates browser-extension / external ingest evaluation through the
+   * orchestrator so all downstream engines flow through a single boundary.
+   */
+  async evaluateIngestedListing(
+    payload: IngestPayload,
+    parsedUrl: URL,
+    validateUrlSafe: (rawUrl: string) => URL,
+    userId?: string | null
+  ): Promise<IngestEvaluationResult> {
+    return ingestedListingEvaluator.evaluate(payload, parsedUrl, validateUrlSafe, userId);
+  }
+
+  analyzeIngestedReviewsNlp(
+    reviews: IngestReviewItem[],
+    url: string,
+    categoryGuess?: string,
+    title?: string,
+    sourceTag?: string
+  ) {
+    return ingestedListingEvaluator.analyzeReviewsNlp(reviews, url, categoryGuess, title, sourceTag);
+  }
+
+  async analyzeIngestedImagesCv(
+    imageUrls: string[],
+    title: string,
+    brand: string,
+    validateUrlSafe: (rawUrl: string) => URL
+  ) {
+    return ingestedListingEvaluator.analyzeImagesCv(imageUrls, title, brand, validateUrlSafe);
   }
 }
 
