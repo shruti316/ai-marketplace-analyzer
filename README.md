@@ -35,54 +35,11 @@ TrustSphere is an evidence-driven product trust, listing verification, and multi
 
 ## 2. System Architecture
 
-```mermaid
-flowchart TB
-    Shopper((Shopper / Analyst))
+TrustSphere runs as a decoupled three-tier pipeline designed for zero-cost cloud hosting and strict evidence isolation:
 
-    subgraph Client["Client Surfaces"]
-        WebApp["Web App (React 18 + Vite 6)"]
-        Extension["Chrome Extension (Manifest V3)"]
-        CompareLab["Comparison & Vision Lab Views"]
-        WebApp --> CompareLab
-    end
-
-    subgraph EdgeAPI["Edge Proxy & Backend Orchestration"]
-        Proxy["Vercel Serverless Proxy (/api/*)"]
-        Express["Express 5 API Gateway (Render)"]
-        Ingest["Listing Ingest & SSRF Guard"]
-        Orchestrator["Investigation Orchestrator"]
-        Proxy --> Express
-        Express --> Ingest
-        Express --> Orchestrator
-        Ingest --> Orchestrator
-    end
-
-    subgraph Signals["Trust & Multimodal Signal Engines"]
-        Trust5D["Decoupled 5D Trust Engine"]
-        NLP["Multilingual ABSA Review NLP"]
-        Pricing["Seller & Price Corridor Analytics"]
-        VisionOCR["CLIP ViT-B/32 INT8 + OpenCV + RapidOCR"]
-    end
-
-    subgraph DataML["Persistence & ML Research Pipeline"]
-        DB[("TiDB Cloud / MySQL 8.0")]
-        Registry[("ONNX & Joblib Model Artifacts")]
-        Pipeline["Offline Curation & Calibration (src/)"]
-    end
-
-    Shopper --> WebApp
-    Shopper --> Extension
-    WebApp --> Proxy
-    Extension --> Express
-
-    Orchestrator --> Trust5D
-    Orchestrator --> NLP
-    Orchestrator --> Pricing
-    Orchestrator --> VisionOCR
-    Orchestrator --> DB
-    Pipeline --> Registry
-    Registry --> VisionOCR
-```
+1. **Client & Intake Layer (`frontend/`, `extension/`, `api/proxy.js`):** React 18 SPA on Vercel forwards API traffic via the same-origin `/api/*` serverless proxy (`api/proxy.js`), while the Manifest V3 Chrome extension captures live DOM listings and buyer review photos directly from browser sessions.
+2. **Orchestration & Trust API (`backend/`):** Express 5 gateway on Render enforces SSRF guards, extracts marketplace data via a structured waterfall (`JSON-LD` → embedded state → DOM → slug), and routes both live investigations and extension captures through `InvestigationOrchestrator` to evaluate independent Pricing, Seller, Website, Review ABSA, and Visual/OCR signals.
+3. **Computer Vision, OCR & Persistence (`src/`, `deploy/huggingface-space/`, TiDB Cloud):** Remote Hugging Face ZeroGPU Space (`06Remontada06/trustphere-ml`) or local `.venv` Python workers execute quantized `CLIP ViT-B/32` INT8, OpenCV quality gates, perceptual hashing, and dual-script RapidOCR, while parameterized SQL persistence stores audit history in TiDB Cloud / MySQL 8.0.
 
 ### Monorepo Boundaries: Production Runtime vs. ML Research
 
