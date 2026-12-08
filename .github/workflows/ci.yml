@@ -59,6 +59,7 @@ jobs:
       - name: Run Backend-Python CV Bridge Tests
         shell: powershell
         run: |
+          Copy-Item backend/.env.example backend/.env -Force
           npm --prefix backend ci
           npm --prefix backend run test:bridge
 
@@ -84,7 +85,9 @@ jobs:
         run: npm --prefix backend run build
 
       - name: Run Offline Backend Unit Tests
-        run: npm --prefix backend run test:unit
+        run: |
+          cp backend/.env.example backend/.env
+          npm --prefix backend run test:unit
 
   frontend-ci:
     name: Frontend Build & Vitest Suite
