@@ -94,7 +94,11 @@ async function runTests() {
     assert.strictEqual(unindexedAmazonJson.data.catalogue_match, false);
     assert.strictEqual(unindexedAmazonJson.data.recognized_platform, 'Amazon India');
     assert.strictEqual(unindexedAmazonJson.data.extracted_identifier, 'B000000000');
-    assert.ok(unindexedAmazonJson.data.message.includes('not present in the indexed 3,643'));
+    assert.ok(
+      unindexedAmazonJson.data.retrieval_blocked
+        ? unindexedAmazonJson.data.message.includes('blocked automatic retrieval')
+        : unindexedAmazonJson.data.message.includes('not present in the indexed 3,643')
+    );
     console.log('PASS: Unindexed Amazon ASIN recognized and reported as unmatched with 200.');
 
     // 2.3 Matched Marketplace Listing from real MySQL database

@@ -268,8 +268,8 @@ export class InvestigateService {
       // gracefully continue with deterministic fallback
     }
 
-    // Check if the marketplace challenged or blocked automated server fetch
-    if (extracted?.retrieval_status === 'retrieval_blocked' || extracted?.price_verification_status === 'BLOCKED') {
+    // Check if an unindexed marketplace listing was challenged or blocked by anti-bot protections
+    if (!matchedListing && (extracted?.retrieval_status === 'retrieval_blocked' || extracted?.price_verification_status === 'BLOCKED')) {
       return {
         catalogue_match: false,
         is_live_scraped: false,
@@ -286,17 +286,22 @@ export class InvestigateService {
     }
 
     if (matchedListing) {
-      const rawLivePrice = (extracted && extracted.observed_price) ? extracted.observed_price : (matchedListing.selling_price_inr ? Number(matchedListing.selling_price_inr) : null);
-      const rawLiveMrp = (extracted && extracted.mrp) ? extracted.mrp : (matchedListing.mrp_inr ? Number(matchedListing.mrp_inr) : null);
+      const hasValidLiveExtract = Boolean(
+        extracted &&
+          extracted.retrieval_status !== 'retrieval_blocked' &&
+          extracted.price_verification_status !== 'BLOCKED'
+      );
+      const rawLivePrice = (hasValidLiveExtract && extracted?.observed_price) ? extracted.observed_price : (matchedListing.selling_price_inr ? Number(matchedListing.selling_price_inr) : null);
+      const rawLiveMrp = (hasValidLiveExtract && extracted?.mrp) ? extracted.mrp : (matchedListing.mrp_inr ? Number(matchedListing.mrp_inr) : null);
       const priceValResult = validatePriceAndDiscount(rawLivePrice, rawLiveMrp, 'VERIFIED');
       const livePrice = priceValResult.price;
       const liveMrp = priceValResult.mrp;
       const liveDiscount = priceValResult.discount_percent;
-      const liveTitle = (extracted && extracted.title && !extracted.title.includes('Marketplace Listing')) ? extracted.title : matchedListing.product_title;
+      const liveTitle = (hasValidLiveExtract && extracted?.title && !extracted.title.includes('Marketplace Listing')) ? extracted.title : matchedListing.product_title;
 
       return {
         catalogue_match: true,
-        is_live_scraped: Boolean(extracted && extracted.observed_price),
+        is_live_scraped: Boolean(hasValidLiveExtract && extracted?.observed_price),
         recognized_platform: matchedListing.platform_name,
         extracted_identifier: extractedIdentifier || matchedListing.marketplace_product_id,
         canonical_product_id: matchedListing.canonical_product_id,
