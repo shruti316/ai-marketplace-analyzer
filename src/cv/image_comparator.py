@@ -569,6 +569,11 @@ def compare_image_sets(
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
     parser = argparse.ArgumentParser(description="Pairwise Listing vs Buyer Photo Comparator")
     parser.add_argument("--input-json", type=str, required=True, help="JSON file with listing_images, target_images, buyer_variant_known")
     args = parser.parse_args()
@@ -579,7 +584,7 @@ def main():
         target_images=payload.get("target_images") or [],
         buyer_variant_known=bool(payload.get("buyer_variant_known", False)),
     )
-    print(json.dumps(res, ensure_ascii=False))
+    print(json.dumps(res, ensure_ascii=True))
 
 
 if __name__ == "__main__":

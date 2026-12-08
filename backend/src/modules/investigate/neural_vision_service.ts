@@ -545,8 +545,9 @@ export class NeuralVisionService {
       );
 
       const pythonPath = NeuralVisionService.resolvePythonPath();
+      const childEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' };
       return await new Promise<ImageSetComparisonResult>((resolve) => {
-        const proc = spawn(pythonPath, [scriptPath, '--input-json', tempJsonPath!]);
+        const proc = spawn(pythonPath, [scriptPath, '--input-json', tempJsonPath!], { env: childEnv });
         let timedOut = false;
         let stdout = '';
         let stderr = '';
@@ -662,7 +663,9 @@ export class NeuralVisionService {
       if (params.expectedBrand) args.push('--brand', params.expectedBrand);
 
       return await new Promise<ListingGalleryAnalysisResult | null>((resolve) => {
-        const proc = spawn(pythonPath, args);
+        const proc = spawn(pythonPath, args, {
+          env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
+        });
         let timedOut = false;
         let stdout = '';
         const timer = setTimeout(() => {
@@ -747,7 +750,9 @@ export class NeuralVisionService {
         }
       };
 
-      const pythonProcess = spawn(pythonPath, args);
+      const pythonProcess = spawn(pythonPath, args, {
+        env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
+      });
 
       const timer = setTimeout(() => {
         timedOut = true;

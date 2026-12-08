@@ -60,6 +60,8 @@ jobs:
 
       - name: Run Backend-Python CV Bridge Tests
         shell: powershell
+        env:
+          PYTHONUTF8: "1"
         run: |
           Copy-Item backend/.env.example backend/.env -Force
           npm --prefix backend ci
