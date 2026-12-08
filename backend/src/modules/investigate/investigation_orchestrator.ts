@@ -32,6 +32,7 @@ import {
 } from './neural_ocr_service';
 import { FetchBatchMetrics, safeFetchSingleImage } from './ssrf_image_fetcher';
 import { ingestedListingEvaluator, IngestEvaluationResult } from './ingested_listing_evaluator';
+import { computeImageSha256, ImageReuseMatch, imageReuseService } from './image_reuse_service';
 import type { IngestPayload, IngestReviewItem } from '../ingest/ingest.schemas';
 
 const DIRECT_IMAGE_URL_RE = /^https?:\/\/[^\s"'<>]+\.(?:jpg|jpeg|png|webp|avif)(?:\?[^\s"'<>]*)?$/i;
@@ -432,10 +433,12 @@ export interface ProductIntelligenceReport {
       title_consistency_match: boolean | null;
     };
     image_reuse?: {
-      phash: string;
+      phash: string | null;
+      hash_algorithm?: 'DHASH_64' | 'SHA256_CONTENT' | 'NONE';
       duplicates_found_in_catalogue: number;
       reuse_status: string;
       explanation: string;
+      matched_listings?: ImageReuseMatch[];
     };
     modality_status_note: string;
     image_comparison?: {
@@ -1377,6 +1380,40 @@ export class InvestigationOrchestrator {
       const failedListingImagesCount =
         (combinedFetchMetrics?.failed ?? 0) + (listingVsBuyerPhotos.failed_listing_urls_count ?? 0);
 
+      const rawB64Body = imageBase64ToInspect!.includes(',')
+        ? imageBase64ToInspect!.split(',')[1]
+        : imageBase64ToInspect!;
+      const primaryImageSha256 = computeImageSha256(Buffer.from(rawB64Body, 'base64'));
+      const measuredGalleryDhash = galleryAnalysis?.per_image_metrics?.[0]?.dhash || null;
+      const crossReuse = await imageReuseService.evaluateAndRecordReuse({
+        imageSha256: primaryImageSha256,
+        perceptualDhash: measuredGalleryDhash,
+        listingUrl: input.url || extractedData.main_image_url || null,
+        marketplace,
+        productTitle: title,
+        investigationId,
+      });
+      const galleryDupCount = (galleryAnalysis?.duplicate_images_count ?? 0) + (galleryAnalysis?.near_duplicate_images_count ?? 0);
+      const totalReuseCount = galleryDupCount + crossReuse.duplicates_found_in_catalogue;
+      const combinedReuseStatus =
+        crossReuse.reuse_status === 'REUSED_ACROSS_LISTINGS'
+          ? 'REUSED_ACROSS_LISTINGS'
+          : galleryDupCount > 0
+          ? 'NEAR_DUPLICATE_IN_GALLERY'
+          : crossReuse.reuse_status === 'UNASSESSED_DB_OFFLINE'
+          ? 'UNASSESSED_DB_OFFLINE'
+          : 'UNIQUE_LISTING_ASSETS';
+      const combinedReuseExplanation =
+        crossReuse.reuse_status === 'REUSED_ACROSS_LISTINGS'
+          ? galleryDupCount > 0
+            ? `${crossReuse.explanation} Also detected ${galleryDupCount} duplicate image(s) inside the listing gallery.`
+            : crossReuse.explanation
+          : galleryDupCount > 0
+          ? `Detected ${galleryAnalysis?.duplicate_images_count ?? 0} exact and ${galleryAnalysis?.near_duplicate_images_count ?? 0} near-duplicate image(s) within listing gallery.`
+          : crossReuse.reuse_status === 'UNASSESSED_DB_OFFLINE'
+          ? 'Within-gallery images are unique; cross-listing image reuse index is currently unreachable.'
+          : crossReuse.explanation;
+
       visualFindings = {
         evaluation_state: 'COMPLETED',
         image_uploaded: true,
@@ -1418,14 +1455,12 @@ export class InvestigationOrchestrator {
           failed_buyer_images_count: listingVsBuyerPhotos.failed_buyer_urls_count ?? 0,
         },
         image_reuse: {
-          phash: galleryAnalysis?.per_image_metrics?.[0]?.dhash || dHash,
-          duplicates_found_in_catalogue: (galleryAnalysis?.duplicate_images_count ?? 0) + (galleryAnalysis?.near_duplicate_images_count ?? 0),
-          reuse_status: ((galleryAnalysis?.duplicate_images_count ?? 0) + (galleryAnalysis?.near_duplicate_images_count ?? 0)) > 0
-            ? 'NEAR_DUPLICATE_IN_GALLERY'
-            : 'UNIQUE_LISTING_ASSETS',
-          explanation: ((galleryAnalysis?.duplicate_images_count ?? 0) + (galleryAnalysis?.near_duplicate_images_count ?? 0)) > 0
-            ? `Detected ${galleryAnalysis?.duplicate_images_count ?? 0} exact and ${galleryAnalysis?.near_duplicate_images_count ?? 0} near-duplicate image(s) within listing gallery.`
-            : 'All inspected listing gallery images show unique 64-bit perceptual hashes.',
+          phash: measuredGalleryDhash || crossReuse.phash || dHash,
+          hash_algorithm: measuredGalleryDhash ? 'DHASH_64' : crossReuse.hash_algorithm,
+          duplicates_found_in_catalogue: totalReuseCount,
+          reuse_status: combinedReuseStatus,
+          explanation: combinedReuseExplanation,
+          matched_listings: crossReuse.matched_listings,
         },
         packaging_ocr: builtOcr,
         zero_shot_vision: {

@@ -11,7 +11,7 @@ console.log('Running backend unit tests...');
 // Test 1: Migration discovery and checksum validation
 // -----------------------------------------------------------------------------
 const migrations = discoverMigrations(path.resolve(__dirname, '../database/migrations'));
-assert.strictEqual(migrations.length, 3, 'Should discover exactly 3 migration file pairs');
+assert.strictEqual(migrations.length, 4, 'Should discover exactly 4 migration file pairs');
 
 const m1 = migrations[0];
 assert.strictEqual(m1.version, 1, 'Migration version must be 1');
@@ -36,6 +36,14 @@ assert.ok(m3.upPath.endsWith('003_widen_brand_id.up.sql'), 'upPath must target 0
 assert.ok(m3.downPath && m3.downPath.endsWith('003_widen_brand_id.down.sql'), 'downPath must target 003_widen_brand_id.down.sql');
 assert.strictEqual(typeof m3.checksum, 'string', 'Checksum must be a string');
 assert.strictEqual(m3.checksum.length, 64, 'SHA-256 checksum must be exactly 64 hexadecimal characters');
+
+const m4 = migrations[3];
+assert.strictEqual(m4.version, 4, 'Migration version must be 4');
+assert.strictEqual(m4.name, 'image_phash_index', 'Migration name must be image_phash_index');
+assert.ok(m4.upPath.endsWith('004_image_phash_index.up.sql'), 'upPath must target 004_image_phash_index.up.sql');
+assert.ok(m4.downPath && m4.downPath.endsWith('004_image_phash_index.down.sql'), 'downPath must target 004_image_phash_index.down.sql');
+assert.strictEqual(typeof m4.checksum, 'string', 'Checksum must be a string');
+assert.strictEqual(m4.checksum.length, 64, 'SHA-256 checksum must be exactly 64 hexadecimal characters');
 
 // -----------------------------------------------------------------------------
 // Test 2: Checksum immutability

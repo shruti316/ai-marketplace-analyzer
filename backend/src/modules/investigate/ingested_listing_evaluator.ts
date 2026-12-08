@@ -13,6 +13,7 @@ import { sellerTrustService } from './seller_trust_service';
 import { inspectImageBufferHeader, safeFetchSingleImage } from './ssrf_image_fetcher';
 import { urlRetrieverService, validatePriceAndDiscount } from './url_retriever';
 import { websiteTrustService } from './website_trust_service';
+import { computeImageSha256, imageReuseService } from './image_reuse_service';
 
 const HINGLISH_DICTIONARY: Record<string, { sentiment: 'NEGATIVE' | 'POSITIVE'; meaning: string }> = {
   bekar: { sentiment: 'NEGATIVE', meaning: 'Substandard / completely useless' },
@@ -67,14 +68,6 @@ export interface IngestEvaluationResult {
  * using the unified investigate domain engines.
  */
 export class IngestedListingEvaluator {
-  private computeDifferenceHash(buffer: Buffer): string {
-    try {
-      return crypto.createHash('sha256').update(buffer.slice(0, 4096)).digest('hex').slice(0, 16);
-    } catch {
-      return '0000000000000000';
-    }
-  }
-
   private async downloadImageSafe(
     imageUrl: string,
     validateUrlSafe: (rawUrl: string) => URL
@@ -240,7 +233,8 @@ export class IngestedListingEvaluator {
     imageUrls: string[],
     title: string,
     brand: string,
-    validateUrlSafe: (rawUrl: string) => URL
+    validateUrlSafe: (rawUrl: string) => URL,
+    context?: { listingUrl?: string | null; marketplace?: string | null; investigationId?: string | null }
   ) {
     const urlsToInspect = (imageUrls || []).slice(0, 5);
     const downloaded: Array<{ buffer: Buffer; base64: string; mimeType: string }> = [];
@@ -287,7 +281,8 @@ export class IngestedListingEvaluator {
           mfg_date: null,
         },
         image_reuse: {
-          phash: '0000000000000000',
+          phash: null as string | null,
+          hash_algorithm: 'NONE' as const,
           duplicates_found_in_catalogue: 0,
           reuse_status: 'NOT_EVALUATED',
           explanation: 'No image provided for perceptual hash matching.',
@@ -297,7 +292,7 @@ export class IngestedListingEvaluator {
     }
 
     const primary = downloaded[0];
-    const phash = this.computeDifferenceHash(primary.buffer);
+    const imageSha256 = computeImageSha256(primary.buffer);
 
     let mlResponse: any = null;
     try {
@@ -431,17 +426,18 @@ export class IngestedListingEvaluator {
       if (mfgMatch) mfgDateFound = mfgMatch[1];
     }
 
-    let duplicatesInCatalogue = 0;
-    try {
-      const pool = getApplicationPool();
-      await pool.query<any[]>(
-        'SELECT COUNT(*) as count FROM listings WHERE primary_image_url IS NOT NULL AND primary_image_url != ? LIMIT 1',
-        [urlsToInspect[0]]
-      );
-      duplicatesInCatalogue = 0;
-    } catch {
-      duplicatesInCatalogue = 0;
-    }
+    const measuredDhash: string | null =
+      mlResponse?.perceptual_hash_dhash || mlResponse?.quality_findings?.dhash || null;
+
+    const imageReuse = await imageReuseService.evaluateAndRecordReuse({
+      imageBuffer: primary.buffer,
+      imageSha256,
+      perceptualDhash: measuredDhash,
+      listingUrl: context?.listingUrl || urlsToInspect[0] || null,
+      marketplace: context?.marketplace || null,
+      productTitle: title,
+      investigationId: context?.investigationId || null,
+    });
 
     return {
       quality: {
@@ -476,15 +472,7 @@ export class IngestedListingEvaluator {
         batch_code: batchCodeFound,
         mfg_date: mfgDateFound,
       },
-      image_reuse: {
-        phash,
-        duplicates_found_in_catalogue: duplicatesInCatalogue,
-        reuse_status: duplicatesInCatalogue > 0 ? 'REUSED_IN_MULTIPLE_LISTINGS' : 'UNIQUE_LISTING_PHOTO',
-        explanation:
-          duplicatesInCatalogue > 0
-            ? `Perceptual hash matches ${duplicatesInCatalogue} other listings across our database.`
-            : 'Unique listing photo. No matching perceptual hash found in other monitored listings.',
-      },
+      image_reuse: imageReuse,
       images_analyzed_count: downloaded.length,
     };
   }
@@ -497,10 +485,17 @@ export class IngestedListingEvaluator {
       try {
         const pool = getApplicationPool();
         const [rows] = await pool.query<any[]>(
-          'SELECT observed_price FROM listings WHERE (category LIKE ? OR title LIKE ?) AND observed_price > 100 LIMIT 50',
+          `SELECT ph.selling_price_inr
+           FROM price_history ph
+           INNER JOIN marketplace_listings ml ON ph.listing_id = ml.listing_id
+           INNER JOIN canonical_products cp ON ml.canonical_product_id = cp.canonical_product_id
+           WHERE ph.selling_price_inr > 100
+             AND (cp.category LIKE ? OR cp.product_title LIKE ?)
+           ORDER BY ph.observation_timestamp DESC
+           LIMIT 50`,
           [`%${category}%`, `%${category}%`]
         );
-        peerPrices = (rows || []).map((r) => parseFloat(r.observed_price)).filter((p) => !isNaN(p) && p > 0);
+        peerPrices = (rows || []).map((r) => parseFloat(r.selling_price_inr)).filter((p) => !isNaN(p) && p > 0);
       } catch (err: any) {
         console.warn('[IngestedListingEvaluator] Peer pricing lookup fallback:', err.message);
       }
@@ -657,7 +652,13 @@ export class IngestedListingEvaluator {
       sourceTag
     );
 
-    const cvFindings = await this.analyzeImagesCv(resolvedImages, resolvedTitle, resolvedBrand, validateUrlSafe);
+    const investigationId = `inv_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+
+    const cvFindings = await this.analyzeImagesCv(resolvedImages, resolvedTitle, resolvedBrand, validateUrlSafe, {
+      listingUrl: rawUrl,
+      marketplace: websiteTrust.domain,
+      investigationId,
+    });
     const listingVsBuyerPhotos = await compareListingAndBuyerPhotos({
       listingUrls: resolvedImages,
       buyerInputs: payload.review_images || [],
@@ -734,7 +735,6 @@ export class IngestedListingEvaluator {
     else if (fiveDimensionResult.overall_risk_level === 'HIGH_OBSERVED_RISK') mlRiskTier = 'HIGH';
     else if (fiveDimensionResult.overall_risk_level === 'MODERATE_RISK') mlRiskTier = 'MODERATE';
 
-    const investigationId = `inv_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
     const nowIso = new Date().toISOString();
     const discountPct =
       resolvedPrice && resolvedMrp && resolvedMrp > resolvedPrice
