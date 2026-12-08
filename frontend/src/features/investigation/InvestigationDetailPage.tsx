@@ -174,7 +174,7 @@ export const InvestigationDetailPage: React.FC = () => {
   const { data: catalogProduct, isLoading: isCatalogLoading } = useQuery({
     queryKey: ['catalog-product', investigationId],
     queryFn: () => catalogService.getProductById(investigationId),
-    enabled: !stateReport && !isPipelineInv && Boolean(investigationId),
+    enabled: !stateReport && isCatalogProduct,
   });
   const { data: catalogTrust } = useQuery({
     queryKey: ['catalog-trust', investigationId],
