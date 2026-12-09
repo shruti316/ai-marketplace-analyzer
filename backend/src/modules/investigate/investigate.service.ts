@@ -7,6 +7,7 @@ import { hfGradioClient } from '../trust/hf_gradio.client';
 import { AppError } from '../../middleware/errorHandler';
 import { compareListingAndBuyerPhotos, neuralVisionService } from './neural_vision_service';
 import { evaluateListingPackagingConflicts, neuralOcrService } from './neural_ocr_service';
+import { enrichHfOcrFindings } from './hf_ocr_enrichment';
 import { inspectImageBufferHeader } from './ssrf_image_fetcher';
 import { urlRetrieverService, validatePriceAndDiscount } from './url_retriever';
 import { getCategoryFallbackImage } from './marketplace_adapters/adapter_interface';
@@ -676,6 +677,13 @@ export class InvestigateService {
       };
       return {
         ...hfResult,
+        ocr_findings: enrichHfOcrFindings({
+          ocrFindings: hfResult.ocr_findings,
+          productTitle: input.product_title || 'Product Inspection Item',
+          canonicalBrand: input.canonical_brand || 'Generic',
+          listingMrp: typeof input.listing_mrp === 'number' ? input.listing_mrp : undefined,
+          timestampIso: hfResult.inspection_timestamp,
+        }),
         image_metadata: {
           ...hfResult.image_metadata,
           format: headerCheck.format ?? null,
